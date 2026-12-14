@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unnamed Annihilation</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="loading">
+  <div class="title">UNNAMED ANNIHILATION</div>
+  <div class="bar"><div id="loading-fill"></div></div>
+  <div id="loading-text">Loading…</div>
+</div>
+
+<pre id="debug"></pre>
+<div id="help">WASD / arrows / screen edge: pan &nbsp;·&nbsp; wheel: zoom &nbsp;·&nbsp; middle-drag: pan &nbsp;·&nbsp; H: home &nbsp;·&nbsp; N: new map &nbsp;·&nbsp; G: grid &nbsp;·&nbsp; F3: debug</div>
+
+<script>
+  // Browsers refuse to load JavaScript modules from file:// pages.
+  if (location.protocol === 'file:') {
+    document.getElementById('loading-text').textContent =
+      'This page needs a web server. In the project folder run: node tools/serve.mjs';
+  }
+</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

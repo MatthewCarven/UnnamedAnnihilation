@@ -1,0 +1,11 @@
+{
+  "name": "unnamed-annihilation",
+  "private": true,
+  "type": "module",
+  "description": "Browser RTS. No build step and no dependencies: game/ is the whole game.",
+  "scripts": {
+    "serve": "node tools/serve.mjs",
+    "test": "node tools/headless.mjs",
+    "preview-map": "node tools/map-preview.mjs"
+  }
+}

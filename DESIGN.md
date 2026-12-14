@@ -173,6 +173,12 @@ their code yet.
 ## Decided
 
 - **2026-12-15 — View: 2D top-down canvas** (Matthew). Not 3D.
+- **2026-12-15 — Maps are generated from a seed, mirrored for fairness** (Claude,
+  M0). Every map has 180° rotational symmetry, so both players get the same
+  ground, deposits and vents. Sizes: small 128, medium 192, large 256 tiles of 32
+  world units. Each start sits on a flat pad with four Alloy deposits; Rift vents
+  sit dead centre and as a midfield pair; one geothermal vent pair per map.
+  Hand-made maps can come later in the same format.
 
 ## Open questions
 
