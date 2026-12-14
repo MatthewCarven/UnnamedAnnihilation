@@ -1,0 +1,182 @@
+# Unnamed Annihilation — design plan
+
+*Draft 1, 2026-12-15. Working title. Nothing built yet; this is the plan to argue with.*
+
+## The pitch
+
+A browser RTS in the spirit of the late-90s big-battle games: hundreds of units, an
+economy that flows instead of ticking in lumps, real projectiles over real terrain,
+and long-range guns that shell the far side of the map. Three tech levels. Every big
+gun comes in a **rotary (gatling) version**.
+
+Total Annihilation is the inspiration for the *feel*. The world, faction, unit names,
+resources and look are our own — nothing lifted from it.
+
+## Pillars
+
+1. **Scale.** 300+ units fighting at once, smoothly, in a browser tab.
+2. **Physical combat.** Shots travel and can miss. Artillery arcs over hills, hills
+   block direct fire, high ground adds range. Dead units leave wrecks.
+3. **Flow economy.** Income and spending are rates per second. Nothing costs a lump
+   sum up front; if you overspend, everything slows down together.
+4. **Big guns.** The late game is artillery and superweapons, answered by raids,
+   jammers, shields and counter-battery fire.
+5. **Rotary everything.** Single-barrel for the alpha strike, rotary for the
+   sustained hose. Both, for most weapons.
+
+## Resources — three, not two
+
+| Resource | Where it comes from | What it's for | What it does to the game |
+|---|---|---|---|
+| **Alloy** | Extractors on fixed deposits; reclaiming wrecks and rocks | Everything | Map control: deposits are worth fighting over |
+| **Power** | Solar, wind (varies by map), geothermal vents, fusion (T2) | Building drains it; lasers, rotary spin-up and the commander's Overcharge spend it per shot | Big guns need big generators, which are big targets |
+| **Isotope** | Isotope Taps on a few Rift vents (T2); or a Synthesizer that turns lots of Power into a trickle | T3 units, superweapons, shields | A late-game objective in the middle of the map |
+
+**Flow rules.** A builder has a work rate. Building something drains its cost spread
+over its build time, scaled by how much work is being put in. When demand outruns
+income plus storage, every consumer gets the same fraction (a proportional stall).
+Storage has a cap; overflow is wasted.
+
+## Tech levels
+
+No research tree. Tech is *buildings that build buildings*.
+
+| Tier | How you reach it | What it's about |
+|---|---|---|
+| **T1 Field** | You start with the Prime (commander) | Expand, grab deposits, light skirmishes |
+| **T2 Advanced** | A T1 factory builds an Advanced Builder (pricey), which builds T2 factories | Heavy units, artillery, the first rotary heavies, radar war, Isotope |
+| **T3 Experimental** | An Advanced Builder builds a Gantry; everything there costs Isotope | Giant walkers, superweapons, shields |
+
+## The rotary (gatling) line
+
+- **Spin-up.** Rate of fire ramps from about 20% to 100% over a couple of seconds of
+  firing, and winds back down when idle.
+- **Heat.** Sustained fire builds heat; at max the weapon must vent and goes quiet
+  for a few seconds. Micro: pull back to vent, push in spun-up.
+- **Spread.** Wider scatter than the single-barrel version. Great into crowds and
+  areas, poor at sniping one target far away.
+- **Upkeep.** Roughly 1.4× the cost, and it draws Power while spinning.
+
+The trade: single-barrel wins the first second of a fight and the long shot; rotary
+wins the tenth second. A rotary unit caught cold is in trouble.
+
+## Roster (v1: one faction, both sides mirror it)
+
+Names are placeholders we can rename freely. Range bands: short / medium / long /
+extreme (the superweapons reach most of the map).
+
+### T1 Field
+
+| Unit | Role | Rotary version |
+|---|---|---|
+| **Prime** (commander) | Builds all of T1. Rifle, plus Overcharge: one huge shot for a big gulp of Power. Explodes hard. Lose it, lose the game (default mode) | — |
+| Builder Bot / Builder Rover | Construction; bot is cheap and climbs, rover is faster and tougher | — |
+| Trooper | Light rifle bot, cheap swarm | **Chatter** — minigun bot |
+| Rocketeer | Rocket bot, good vs vehicles, can shoot at air later | — |
+| Skimmer | Fast scout buggy | — |
+| Brawler | Light tank | **Grinder** — light gatling tank |
+| Flak Wagon | Mobile anti-air (matters once air arrives) | — |
+| Pulse Tower | Light laser turret, Power per shot | **Spinner Post** — light gatling turret |
+| Barricade, Radar Mast | Wall segment; radar | — |
+| Extractor, Solar Array, Wind Turbine, Geothermal Tap, Alloy Silo, Battery | Economy and storage | — |
+| Bot Yard, Vehicle Plant | Factories | — |
+
+### T2 Advanced
+
+| Unit | Role | Rotary version |
+|---|---|---|
+| Advanced Builder Bot / Rover | Build T2 and the Gantry | — |
+| Juggernaut | Heavy tank | **Shredder** — heavy gatling tank |
+| Howler | Mobile artillery truck | **Drumfire** — rotary mortar carrier |
+| Volley | Long-range missile truck, kills structures | — |
+| Lancer | Long-range laser bot, sniper | — |
+| Veil | Radar-jammer vehicle | — |
+| Bastion | Heavy laser tower | **Thresher** — heavy gatling emplacement |
+| **Longreach** | **The big long-range cannon.** Fixed. Shells targets about a third of the map away: slow, huge hit, big Power per shot | **Hailstorm** — six barrels, spins up, hurls a stream of smaller shells with wide scatter. Area denial |
+| Skyguard | Missile anti-air battery | — |
+| Long-range Radar, Jammer Tower | Radar war | — |
+| Deep Extractor, Fusion Plant, Isotope Tap, Synthesizer, big storage | Economy | — |
+| Advanced Bot Yard, Heavy Vehicle Plant | Factories | — |
+
+### T3 Experimental (costs Isotope)
+
+| Unit | Role | Rotary version |
+|---|---|---|
+| Gantry | The experimental factory | — |
+| Behemoth | Giant assault walker, heavy cannons, steps over walls | **Ravager** — twin gatling arms |
+| Siegebreaker | Slow crawler carrying a long-range cannon: artillery that walks | — |
+| **Skybreaker** | Extreme-range cannon, most of the map | **Tempest** — the rotary Skybreaker. Enormous upkeep, wide scatter, terrifying |
+| Sunfall Silo / Aegis | Strategic missile / anti-missile | — |
+| Bulwark | Shield bubble: stops projectiles, drains Power per hit. The answer to the big guns | — |
+
+**Counters to artillery:** fast raids, Veil jammers (it can't hit what it can't see),
+Bulwark shields, and your own guns firing back.
+
+## Under the hood
+
+- **Plain HTML and JavaScript (ES modules).** No build step, no framework, no
+  libraries. The folder drops straight into `site/games/<name>/`. ES modules don't
+  load from `file://`, so local play goes through a tiny static server.
+- **Canvas 2D, top-down**, with heightmap-shaded terrain. Units drawn as vectors in
+  code (no sprite files): team colours, turning turrets, recoil, muzzle flash,
+  particles. The renderer is separate from the sim, so WebGL can replace it later
+  without touching game logic.
+- **Simulation apart from rendering.** Fixed 20 ticks a second; the screen
+  interpolates between ticks. The sim touches no DOM and uses a seeded RNG, so it is
+  deterministic: it runs headless in Node for AI-vs-AI test matches, and it gives us
+  replays and lockstep multiplayer later for free-ish. To keep that true across
+  browsers, sim code never calls `Math.random`, `Math.sin/cos/tan/atan2/exp/pow/log`
+  (engines may round those differently); it uses `+ - * /`, `Math.sqrt`,
+  `Math.floor/abs/min/max` and our own lookup-table trig.
+- **Map:** tile grid with a heightmap; slope limits per movement class (bots climb
+  steeper than vehicles).
+- **Pathfinding:** flow fields for group moves, A* for lone units, a spatial hash for
+  neighbours and crowd separation.
+- **Projectiles in 2.5D** (x, y, height): ballistic arcs for artillery, straight
+  lines for lasers, terrain line-of-sight for direct fire, range bonus from height.
+- **Fog of war and radar.** Radar shows blips, not identities; jammers hide blips.
+- **Data-driven.** Every unit, building and weapon lives in one defs file. A gatling
+  version is a copied row with a `rotary: {...}` block.
+- **AI opponent:** build order, expands to deposits, techs up, attacks in waves.
+  Difficulty via handicap and reaction delay.
+- **Sound:** synthesized with WebAudio (no audio files): cannon thumps, the rotary
+  whine climbing as it spins up.
+
+### Left out of v1 (on purpose)
+
+Air units (first thing after v1: fighters, bombers, transports), naval, a second
+faction, multiplayer, campaign.
+
+## Milestones
+
+Each is roughly one session, and each ends with something you can run.
+
+| # | Milestone | Ends with |
+|---|---|---|
+| M0 | Skeleton | Page, canvas, camera pan/zoom, generated terrain drawn, fixed-tick loop, Node headless runner |
+| M1 | Movement | Select, move, shift-queue, pathfinding, collisions, minimap |
+| M2 | Combat | Weapons, projectiles, damage, death, wrecks, the rotary mechanic |
+| M3 | Economy and building | The three resources, flow economy, builders, factories, construction, reclaim |
+| M4 | **T1 playable** | Full T1 roster, AI opponent, win/lose, menu. **First upload to the site (alpha)** |
+| M5 | T2 | Tech-up, artillery, Longreach and Hailstorm, fog/radar/jamming, Isotope |
+| M6 | T3 | Gantry, experimentals, superweapons, shields |
+| M7 | Polish and release | Sound, balance passes via headless AI-vs-AI, more maps, hotkeys, performance |
+
+## Earlier attempts in the Programming folder
+
+`Gemini TA Html` (a built bundle), `Gemini Total Annihilation` (Three.js + TypeScript
++ Vite, about 6,400 lines) and `Gemini WebRTS` (plain JS, about 4,500 lines). Two are
+already on the site as `gemini-ta` and `web-rts-gemini`. The plan is to start fresh
+with the architecture above, and mine those for ideas where useful. I haven't read
+their code yet.
+
+## Decided
+
+- **2026-12-15 — View: 2D top-down canvas** (Matthew). Not 3D.
+
+## Open questions
+
+1. **Third resource:** happy with Isotope as the T3 gate? Names OK?
+2. **Air:** in v1, or first thing after (as planned)?
+3. **Factions:** one mirrored faction for v1 (recommended), or two from the start?
+4. **Name:** keep "Unnamed Annihilation", or pick something?
