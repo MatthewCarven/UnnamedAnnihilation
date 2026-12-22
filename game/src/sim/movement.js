@@ -2,6 +2,10 @@
 // along the flow field), turn towards it at the unit's turn rate, speed up or
 // brake, drive forward along the facing, slide along impassable tiles, then
 // push overlapping units apart.
+//
+// Combat (combat.js) has two says in this, both set on the tick before:
+// `halt` stops a unit that is where it wants to shoot from, and `face` turns a
+// standing unit whose gun can't swing far enough.
 
 import { TILE } from './constants.js';
 import { UNIT_DEFS } from './defs.js';
@@ -19,6 +23,8 @@ const UNSTICK_TICKS = 60;
 const GIVE_UP_TICKS = 50;        // 2.5 s without progress near the goal: the slot is taken, stop
 const GIVE_UP_RANGE = 200;
 const PROGRESS_STEP = 4;         // world units of improvement that count as progress
+const CHASE_STUCK_TICKS = 160;   // 8 s in one place on an attack order: it can't be reached, drop it
+const CHASE_STUCK_RANGE = 24;
 const NEAR_GOAL_COST = 6 * STEP_COST; // within ~6 tiles of the goal, progress is distance to the slot
 const PUSH_RATE = 0.4;           // share of an overlap removed per tick
 const PUSH_MAX = 3;              // world units per tick, per unit
@@ -78,7 +84,7 @@ export class Mover {
     const w = this.world, def = UNIT_DEFS[u.type], grid = w.grids[def.cls];
     const order = u.orders[0];
     let targetSpeed = 0;
-    if (order) {
+    if (order && !u.halt) {
       if (w.tick >= u.retargetAt) this.retarget(u, def, grid, order);
       const dx = u.tgtX - u.x, dy = u.tgtY - u.y;
       const dist = Math.sqrt(dx * dx + dy * dy);
@@ -94,6 +100,9 @@ export class Mover {
         // Brake to stop on the slot: v^2 = 2 a d.
         targetSpeed = Math.min(targetSpeed, Math.sqrt(2 * def.brakeT * dist));
       }
+    } else if (u.face >= 0) {
+      const diff = angleDiff(u.angle, u.face);
+      u.angle = (u.angle + Math.max(-def.turnT, Math.min(def.turnT, diff))) & ANGLE_MASK;
     }
     const dv = targetSpeed - u.speed;
     u.speed += dv > 0 ? Math.min(dv, def.accelT) : Math.max(dv, -def.brakeT);
@@ -261,6 +270,14 @@ export class Mover {
     const order = u.orders[0];
     if (!order) return;
     const w = this.world, def = UNIT_DEFS[u.type];
+    if (u.halt) {
+      u.progTick = w.tick; // standing to shoot is not being stuck
+      return;
+    }
+    if (order.kind === 'attack' || order.kind === 'overcharge') {
+      this.checkChase(u, def, order);
+      return;
+    }
     const dx = order.x - u.x, dy = order.y - u.y;
     const d = Math.sqrt(dx * dx + dy * dy);
 
@@ -287,6 +304,33 @@ export class Mover {
       return;
     }
     if (stalled >= STALL_TICKS && w.tick >= u.unstickUntil) {
+      u.unstickUntil = w.tick + UNSTICK_TICKS;
+      u.retargetAt = w.tick;
+    }
+  }
+
+  /** An attacker on its way never "arrives": combat halts it in range. Watch only for being stuck. */
+  checkChase(u, def, order) {
+    const w = this.world;
+    const dx = u.x - u.stuckX, dy = u.y - u.stuckY;
+    if (u.progMode !== 2 || dx * dx + dy * dy > CHASE_STUCK_RANGE * CHASE_STUCK_RANGE) {
+      u.progMode = 2;
+      u.stuckX = u.x;
+      u.stuckY = u.y;
+      u.progTick = w.tick;
+      return;
+    }
+    const stalled = w.tick - u.progTick;
+    if (stalled >= CHASE_STUCK_TICKS) {
+      // Held up by a crowd: keep trying. Nowhere to go (it's on an island, or on
+      // a plateau this unit can't climb): give up.
+      const grid = w.grids[def.cls];
+      if (grid.compAt(order.x, order.y) !== grid.compAt(u.x, u.y)) {
+        this.nextOrder(u);
+        return;
+      }
+      u.progTick = w.tick;
+    } else if (stalled >= STALL_TICKS && w.tick >= u.unstickUntil) {
       u.unstickUntil = w.tick + UNSTICK_TICKS;
       u.retargetAt = w.tick;
     }

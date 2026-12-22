@@ -4,8 +4,19 @@
 // Nothing outside the sim changes units directly. Players (and later the AI
 // and the network) submit commands; the world applies them at the next tick
 // boundary and keeps a log, so another world can replay a game exactly.
+//
+// Commands (plain data; `ids` are the units ordered, `queue` adds to the end of
+// their orders instead of replacing them):
+//   { type: 'move', team, ids, x, y, queue }        go there, shooting on the way where the gun allows
+//   { type: 'attackMove', team, ids, x, y, queue }  go there, stopping to fight whatever comes in range
+//   { type: 'attack', team, ids, target, queue }    chase and shoot one enemy unit
+//   { type: 'stop', team, ids }                     drop all orders
+//   { type: 'overcharge', team, ids, x, y, target, queue }  the special shot, at a spot or (target > 0) a unit
+//
+// Each tick leaves `events` behind (shots, hits, deaths, vents) for the renderer
+// and the sound. The sim never reads them back.
 
-import { generateMap, mapChecksum } from './map.js';
+import { generateMap, mapChecksum, groundZ } from './map.js';
 import { Rng, hashWords } from './rng.js';
 import { TILE } from './constants.js';
 import { UNIT_DEFS, CLASS_NAMES } from './defs.js';
@@ -14,29 +25,40 @@ import { buildClassGrids } from './grid.js';
 import { FieldCache } from './flowfield.js';
 import { planFormation } from './formation.js';
 import { Mover, beginLeg, wallMargin } from './movement.js';
+import { Combat } from './combat.js';
 
 // Each side's opening force, laid out from its start towards the map centre:
 // [type, world units forward, world units to the right].
 const STARTING_FORCE = [
   ['prime', 0, 0],
-  ['gadfly', 8, -80], ['gadfly', 8, 80],
-  ['trooper', 64, -60], ['trooper', 64, -20], ['trooper', 64, 20], ['trooper', 64, 60],
-  ['anvil', 112, -48], ['anvil', 112, 0], ['anvil', 112, 48],
+  ['howler', -56, -36], ['drumfire', -56, 36],
+  ['gadfly', 8, -110], ['gadfly', 8, 110],
+  ['rocketeer', 32, -48], ['rocketeer', 32, 48],
+  ['trooper', 72, -100], ['chatter', 72, -60], ['trooper', 72, -20],
+  ['trooper', 72, 20], ['chatter', 72, 60], ['trooper', 72, 100],
+  ['anvil', 118, -92], ['grinder', 118, -46], ['anvil', 118, 0], ['grinder', 118, 46], ['anvil', 118, 92],
 ];
 
 export class World {
-  constructor({ seed = 1, size = 192, startingForces = true } = {}) {
+  /** map: a ready-made map instead of a generated one. combat: false leaves every gun cold (movement tests). */
+  constructor({ seed = 1, size = 192, startingForces = true, map = null, combat = true } = {}) {
     this.seed = seed >>> 0;
-    this.map = generateMap({ seed: this.seed, size });
+    this.map = map ?? generateMap({ seed: this.seed, size });
     this.mapSum = mapChecksum(this.map);
     this.rng = new Rng(this.seed ^ 0x5bd1e995);
     this.tick = 0;
     this.nextId = 1;
     this.entities = [];         // every unit, in id order
     this.byId = new Map();      // lookups only; never iterated
+    this.shots = [];            // in the air, in firing order
+    this.nextShotId = 1;
+    this.wrecks = [];           // { id, type, team, x, y, angle, turret, alloy, tick }: scenery until M3's reclaim
+    this.nextWreckId = 1;
+    this.events = [];           // what happened in the last tick, for the renderer and sound
     this.grids = buildClassGrids(this.map);
     this.fields = new FieldCache(this.grids);
     this.mover = new Mover(this);
+    this.combat = combat ? new Combat(this) : null;
     this.pending = [];          // commands waiting for their tick
     this.commandLog = [];       // { tick, cmd } as applied
     this.seq = 0;
@@ -57,12 +79,22 @@ export class World {
   }
 
   spawnUnit(type, team, x, y, angle = 0) {
-    if (!UNIT_DEFS[type]) throw new Error(`unknown unit type ${type}`);
+    const def = UNIT_DEFS[type];
+    if (!def) throw new Error(`unknown unit type ${type}`);
+    angle &= 0xffff;
     const u = {
       id: this.nextId++, kind: 'unit', type, team,
-      x, y, angle: angle & 0xffff, speed: 0,
-      prevX: x, prevY: y, prevAngle: angle & 0xffff,
-      orders: [],            // [{ x, y, field }]: the first is current
+      x, y, z: groundZ(this.map, x, y), angle, speed: 0,
+      prevX: x, prevY: y, prevAngle: angle,
+      orders: [],            // [{ kind, x, y, field, target }]: the first is current
+      hp: def.hp, dmgIn: 0, dead: false,
+      turret: angle, prevTurret: angle, // absolute heading, not relative to the hull
+      target: 0, scanAt: 0,  // id of what it's shooting at, and when to look again
+      cool: 0,               // ticks (at full rate) until it can fire
+      spin: 0, heat: 0, vent: 0, // rotary only: 0..1, 0..1, ticks of venting left
+      charge: 0,             // ticks until the special is ready
+      halt: false, wasHalted: false, face: -1, // combat's say in movement
+      stuckX: x, stuckY: y,
       tgtX: x, tgtY: y,      // steering point
       direct: false, retargetAt: 0, progBest: Infinity, progTick: 0, progMode: -1, unstickUntil: 0,
     };
@@ -87,16 +119,81 @@ export class World {
   }
 
   applyCommand(cmd) {
-    if (cmd.type === 'move') this.applyMove(cmd);
-  }
-
-  applyMove(cmd) {
     const units = [];
     for (const id of cmd.ids) {
       const u = this.byId.get(id);
       if (u && u.team === cmd.team) units.push(u);
     }
     if (!units.length) return;
+    switch (cmd.type) {
+      case 'move':
+      case 'attackMove': this.applyMove(cmd, units); break;
+      case 'attack': this.applyAttack(cmd, units); break;
+      case 'stop': this.applyStop(units); break;
+      case 'overcharge': this.applyOvercharge(cmd, units); break;
+    }
+  }
+
+  /** Path for one unit towards a point: a field to the nearest tile its region has. Null if it stands nowhere. */
+  fieldTowards(u, fromX, fromY, x, y) {
+    const cls = UNIT_DEFS[u.type].cls, grid = this.grids[cls];
+    const comp = grid.compAt(fromX, fromY);
+    if (comp < 0) return null;
+    return this.fields.get(cls, grid.nearestInComp(x, y, comp));
+  }
+
+  applyAttack(cmd, units) {
+    const foe = this.byId.get(cmd.target);
+    if (!foe || foe.team === cmd.team) return;
+    for (const u of units) {
+      const last = cmd.queue && u.orders.length ? u.orders[u.orders.length - 1] : u;
+      const field = this.fieldTowards(u, last.x, last.y, foe.x, foe.y);
+      if (field) this.giveOrder(u, { kind: 'attack', x: foe.x, y: foe.y, field, target: foe.id }, cmd.queue);
+    }
+  }
+
+  applyStop(units) {
+    for (const u of units) {
+      u.orders.length = 0;
+      beginLeg(u, this.tick);
+    }
+  }
+
+  /**
+   * One Overcharge each from the units that have it. It cuts in ahead of the
+   * current orders, which carry on afterwards; queued, it waits its turn. One
+   * that isn't recharged ignores the order unless it's queued.
+   */
+  applyOvercharge(cmd, units) {
+    let target = 0;
+    let x = Math.min(this.map.worldW - 1e-3, Math.max(0, cmd.x));
+    let y = Math.min(this.map.worldH - 1e-3, Math.max(0, cmd.y));
+    if (cmd.target) {
+      const foe = this.byId.get(cmd.target);
+      if (foe && foe.team !== cmd.team) {
+        target = foe.id;
+        x = foe.x;
+        y = foe.y;
+      }
+    }
+    for (const u of units) {
+      if (!UNIT_DEFS[u.type].special) continue;
+      const last = cmd.queue && u.orders.length ? u.orders[u.orders.length - 1] : u;
+      const field = this.fieldTowards(u, last.x, last.y, x, y);
+      if (!field) continue;
+      const order = { kind: 'overcharge', x, y, field, target };
+      if (cmd.queue) {
+        this.giveOrder(u, order, true);
+      } else if (u.charge <= 0) {
+        if (u.orders.length && u.orders[0].kind === 'overcharge') u.orders.shift(); // re-aimed
+        u.orders.unshift(order);
+        beginLeg(u, this.tick);
+      }
+    }
+  }
+
+  applyMove(cmd, units) {
+    const kind = cmd.type;
     const map = this.map;
     const px = Math.min(map.worldW - 1e-3, Math.max(0, cmd.x));
     const py = Math.min(map.worldH - 1e-3, Math.max(0, cmd.y));
@@ -164,17 +261,15 @@ export class World {
       return true;
     };
     const slots = main.length ? planFormation(main, gx, gy, valid) : [];
-    main.forEach((e, i) => this.giveOrder(e.unit, { x: slots[i].x, y: slots[i].y, field: plans[e.def.cls].field }, cmd.queue));
+    main.forEach((e, i) => this.giveOrder(e.unit, { kind, x: slots[i].x, y: slots[i].y, field: plans[e.def.cls].field, target: 0 }, cmd.queue));
 
     // Units in another region (an island, a plateau only bots reach) go as
     // near the click as their own region allows.
     for (const e of strays) {
-      const grid = this.grids[e.def.cls];
-      const comp = grid.compAt(e.sx, e.sy);
-      if (comp < 0) continue;
-      const goal = grid.nearestInComp(px, py, comp);
-      const c = tileCentre(goal);
-      this.giveOrder(e.unit, { x: c.x, y: c.y, field: this.fields.get(e.def.cls, goal) }, cmd.queue);
+      const field = this.fieldTowards(e.unit, e.sx, e.sy, px, py);
+      if (!field) continue;
+      const c = tileCentre(field.goal);
+      this.giveOrder(e.unit, { kind, x: c.x, y: c.y, field, target: 0 }, cmd.queue);
     }
   }
 
@@ -188,6 +283,7 @@ export class World {
 
   step() {
     this.tick++;
+    this.events = [];
     if (this.pending.length) {
       const due = [], later = [];
       for (const p of this.pending) (p.tick <= this.tick ? due : later).push(p);
@@ -204,39 +300,82 @@ export class World {
       e.prevX = e.x;
       e.prevY = e.y;
       e.prevAngle = e.angle;
+      e.prevTurret = e.turret;
     }
     this.mover.step();
+    if (this.combat) this.combat.step();
   }
 
   /** Hash of the whole simulation state, for determinism checks. */
   checksum() {
-    const words = [this.tick, this.mapSum];
+    const words = [this.tick, this.mapSum, this.rng.state, this.entities.length, this.shots.length, this.wrecks.length];
     const f = new Float64Array(1), w = new Uint32Array(f.buffer);
     const put = (v) => {
       f[0] = v;
       words.push(w[0], w[1]);
     };
     for (const e of this.entities) {
-      words.push(e.id, e.angle, e.orders.length);
+      words.push(
+        e.id, e.team, e.angle, e.turret, e.orders.length, e.target, e.scanAt, e.vent, e.charge,
+        (e.halt ? 1 : 0) | (e.wasHalted ? 2 : 0), e.face,
+      );
       put(e.x);
       put(e.y);
       put(e.speed);
-      if (e.orders.length) {
-        put(e.orders[0].x);
-        put(e.orders[0].y);
+      put(e.hp);
+      put(e.cool);
+      put(e.spin);
+      put(e.heat);
+      for (const o of e.orders) {
+        words.push(ORDER_KINDS.indexOf(o.kind), o.target, o.field.goal);
+        put(o.x);
+        put(o.y);
       }
+    }
+    for (const p of this.shots) {
+      words.push(p.id, p.team, p.owner, p.life);
+      put(p.x);
+      put(p.y);
+      put(p.z);
+      put(p.vx);
+      put(p.vy);
+      put(p.vz);
+    }
+    for (const k of this.wrecks) {
+      words.push(k.id, k.team, k.angle, k.turret, k.alloy);
+      put(k.x);
+      put(k.y);
     }
     return hashWords(words);
   }
 }
 
+const ORDER_KINDS = ['move', 'attackMove', 'attack', 'overcharge'];
+
 /** A validated, copied command, or null. Commands are plain data, so they can be logged and sent. */
 function cleanCommand(cmd) {
-  if (!cmd || cmd.type !== 'move') return null;
-  const team = cmd.team;
+  if (!cmd) return null;
+  const { type, team } = cmd;
   if (!Number.isInteger(team) || team < 0 || team > 15) return null;
-  if (!Array.isArray(cmd.ids) || !Number.isFinite(cmd.x) || !Number.isFinite(cmd.y)) return null;
-  const ids = [...new Set(cmd.ids.filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b);
+  if (!Array.isArray(cmd.ids)) return null;
+  const isId = (id) => Number.isInteger(id) && id > 0;
+  const ids = Object.freeze([...new Set(cmd.ids.filter(isId))].sort((a, b) => a - b));
   if (!ids.length) return null;
-  return Object.freeze({ type: 'move', team, ids: Object.freeze(ids), x: cmd.x, y: cmd.y, queue: !!cmd.queue });
+  const queue = !!cmd.queue;
+  const atPoint = Number.isFinite(cmd.x) && Number.isFinite(cmd.y);
+  switch (type) {
+    case 'move':
+    case 'attackMove':
+      return atPoint ? Object.freeze({ type, team, ids, x: cmd.x, y: cmd.y, queue }) : null;
+    case 'attack':
+      return isId(cmd.target) ? Object.freeze({ type, team, ids, target: cmd.target, queue }) : null;
+    case 'stop':
+      return Object.freeze({ type, team, ids });
+    case 'overcharge':
+      return atPoint
+        ? Object.freeze({ type, team, ids, x: cmd.x, y: cmd.y, target: isId(cmd.target) ? cmd.target : 0, queue })
+        : null;
+    default:
+      return null;
+  }
 }

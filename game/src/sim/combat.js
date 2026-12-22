@@ -1,0 +1,630 @@
+// Combat, one tick at a time, after movement: every unit picks a target, turns
+// its turret and maybe fires; shots in the air fly and hit what they meet; then
+// all of the tick's damage lands at once and the dead leave the game.
+//
+// Damage waits for the end of the tick so that nobody gains from being earlier
+// in the list: two units that kill each other in the same tick both die.
+//
+// Heights (z) are world units above sea level. Direct fire flies dead straight.
+// Arc weapons lob: launch slope fixed, speed solved, so only sqrt is needed.
+
+import { UNIT_DEFS } from './defs.js';
+import { heightAt, groundZ } from './map.js';
+import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
+import { SEA_LEVEL } from './constants.js';
+
+const CELL = 128;                 // spatial hash cell for target and hit searches, world units
+const MAX_RADIUS = 16;            // no unit is wider than this
+const HIGH_GROUND = 0.6;          // extra range per unit of height above the target...
+const HIGH_GROUND_MAX = 0.2;      // ...up to this share of the weapon's range
+const AIM_HEIGHT = 0.55;          // aim this far up the target
+const AIM_TOL = degrees(3);       // fire once the turret is this close to the aim
+const SCAN_TICKS = 6;             // look for a (better) target this often, plus 0-4 ticks at random
+const SCAN_BEST = 6;              // try this many of the best candidates against the terrain
+const KEEP_TARGET = 0.75;         // a target already chosen counts as this much closer
+const CHASE_IN = 0.93;            // a chase ends once this far inside the weapon's range
+const CHASE_REPATH = 16;          // ticks between new paths to a target that moved
+const LOS_STEP = 10;              // world units between line-of-sight samples
+const SHOT_STEP = 9;              // and between terrain samples along a shot's path
+const OVERFLY = 1.2;              // a direct shot that hits nothing goes this far past its range
+const RIM = 0.2;                  // share of splash damage left at the rim
+const STEADY_SPEED = 0.05;        // slower than this (per tick) counts as standing still
+
+export class Combat {
+  constructor(world) {
+    this.world = world;
+    const map = world.map;
+    this.cw = Math.ceil(map.worldW / CELL);
+    this.ch = Math.ceil(map.worldH / CELL);
+    this.head = new Int32Array(this.cw * this.ch);
+    this.next = new Int32Array(64);
+    this.best = new Array(SCAN_BEST).fill(null);
+    this.bestScore = new Float64Array(SCAN_BEST);
+    // The last aim worked out: a heading, how far, the height difference, the arc.
+    this.aim = { angle: 0, dist: 0, dz: 0, x: 0, y: 0, z: 0, climb: 0 };
+  }
+
+  step() {
+    const units = this.world.entities;
+    this.buildHash(units);
+    for (const u of units) this.operate(u);
+    this.flyShots();
+    this.settle();
+  }
+
+  buildHash(units) {
+    const map = this.world.map;
+    if (this.next.length < units.length) this.next = new Int32Array(units.length * 2);
+    this.head.fill(-1);
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      u.z = groundZ(map, u.x, u.y);
+      const c = this.clampY(u.y) * this.cw + this.clampX(u.x);
+      this.next[i] = this.head[c];
+      this.head[c] = i;
+    }
+  }
+
+  clampX(x) { return Math.min(this.cw - 1, Math.max(0, Math.floor(x / CELL))); }
+  clampY(y) { return Math.min(this.ch - 1, Math.max(0, Math.floor(y / CELL))); }
+
+  // --- one unit's turn: target, turret, trigger ---
+
+  operate(u) {
+    const w = this.world, def = UNIT_DEFS[u.type], wp = def.weapon;
+    u.halt = false;
+    u.face = -1;
+    if (u.charge > 0) u.charge--;
+
+    let order = u.orders[0];
+    while (order && order.kind === 'attack' && !w.byId.has(order.target)) {
+      w.mover.nextOrder(u); // it's dead: on to the next order
+      order = u.orders[0];
+    }
+
+    if (order && order.kind === 'overcharge' && this.useSpecial(u, def, order)) {
+      this.coolGun(u, wp);
+      return;
+    }
+
+    // The ordered target if it can be hit from here, else whatever is in range.
+    let t = null;
+    if (order && order.kind === 'attack') {
+      const foe = w.byId.get(order.target);
+      order.x = foe.x;
+      order.y = foe.y;
+      if (this.canHit(u, wp, foe, u.wasHalted ? 1 : CHASE_IN)) {
+        t = foe;
+        u.halt = true;
+        u.target = foe.id;
+      } else if (this.tooClose(u, wp, foe)) {
+        u.halt = true; // under its minimum range: walking up to it won't help
+      } else {
+        this.chase(u, def, order, foe.id);
+      }
+    }
+    if (!t) t = this.autoTarget(u, wp, order);
+    if (t && order && order.kind === 'attackMove') u.halt = true;
+    u.wasHalted = u.halt;
+
+    const standing = u.halt || !order;
+    let aimed = false;
+    if (t) {
+      this.aimAt(u, wp, t);
+      aimed = this.traverse(u, wp, this.aim.angle, standing);
+    } else {
+      this.traverse(u, wp, u.angle, false);
+    }
+    this.trigger(u, wp, aimed && (!wp.steady || u.speed <= STEADY_SPEED));
+  }
+
+  /**
+   * Turn the turret towards an absolute heading. Turrets with a limited swing
+   * stop at its edge; a unit that isn't going anywhere then turns its hull too.
+   * True once the gun bears.
+   */
+  traverse(u, wp, want, turnHull) {
+    if (wp.swingT >= 32768) {
+      const diff = angleDiff(u.turret, want);
+      u.turret = (u.turret + Math.max(-wp.turnT, Math.min(wp.turnT, diff))) & ANGLE_MASK;
+    } else {
+      // Work relative to the hull, so the turret never takes the way round the back.
+      const swing = wp.swingT;
+      const rel = Math.max(-swing, Math.min(swing, angleDiff(u.angle, u.turret)));
+      const relWant = angleDiff(u.angle, want);
+      if (turnHull && (relWant > swing || relWant < -swing)) u.face = want;
+      const goal = Math.max(-swing, Math.min(swing, relWant));
+      u.turret = (u.angle + rel + Math.max(-wp.turnT, Math.min(wp.turnT, goal - rel))) & ANGLE_MASK;
+    }
+    const off = angleDiff(u.turret, want);
+    return off <= AIM_TOL && off >= -AIM_TOL;
+  }
+
+  /** Pull the trigger, or don't: reload, spin and heat all move on by one tick. */
+  trigger(u, wp, firing) {
+    const r = wp.rotary;
+    let rate = 1;
+    if (r) {
+      if (u.vent > 0) {
+        u.vent--;
+        u.heat = u.vent / r.ventT;
+        firing = false;
+      }
+      // POWER HOOK (M3): a rotary draws Power for every tick it spins (u.spin > 0).
+      // When the economy exists, charge it here, and hold the spin down in a stall.
+      u.spin = firing ? Math.min(1, u.spin + r.upT) : Math.max(0, u.spin - r.downT);
+      if (!firing && u.vent === 0) u.heat = Math.max(0, u.heat - r.coolT);
+      rate = r.minRate + (1 - r.minRate) * u.spin;
+    }
+    if (firing) {
+      while (u.cool <= 0) {
+        this.fire(u, wp);
+        u.cool += wp.reloadT;
+        if (r) {
+          u.heat += r.heatPerShot;
+          if (u.heat >= 1) {
+            u.heat = 1;
+            u.vent = r.ventT;
+            this.world.events.push({ type: 'vent', id: u.id, x: u.x, y: u.y, z: u.z });
+            break;
+          }
+        }
+      }
+      u.cool -= rate;
+    } else if (u.cool > 0) {
+      u.cool = Math.max(0, u.cool - rate);
+    } else {
+      u.cool = 0;
+    }
+  }
+
+  coolGun(u, wp) {
+    this.trigger(u, wp, false);
+  }
+
+  // --- choosing targets ---
+
+  /** How far the weapon reaches from u to something at height z. */
+  reach(wp, uz, z) {
+    const up = (uz - z) * HIGH_GROUND;
+    return wp.range + (up > 0 ? Math.min(up, wp.range * HIGH_GROUND_MAX) : 0);
+  }
+
+  /** In range (scaled by `slack`), and no hill in the way? */
+  canHit(u, wp, t, slack = 1) {
+    const d = UNIT_DEFS[t.type];
+    return this.canReach(u, wp, t.x, t.y, t.z, t.z + d.height * AIM_HEIGHT, d.radius, slack);
+  }
+
+  tooClose(u, wp, t) {
+    const dx = t.x - u.x, dy = t.y - u.y;
+    return dx * dx + dy * dy < wp.minRange * wp.minRange;
+  }
+
+  canReach(u, wp, x, y, ground, z, radius, slack) {
+    const dx = x - u.x, dy = y - u.y;
+    const d2 = dx * dx + dy * dy;
+    const far = this.reach(wp, u.z, ground) * slack + radius;
+    if (d2 > far * far || d2 < wp.minRange * wp.minRange) return false;
+    const mz = u.z + wp.muzzle[1];
+    if (wp.arc) return this.pickClimb(wp, u.x, u.y, mz, x, y, z) > 0;
+    return this.lineClear(u.x, u.y, mz, x, y, z);
+  }
+
+  /** Nothing but air on the straight line between two points? */
+  lineClear(x0, y0, z0, x1, y1, z1) {
+    const map = this.world.map;
+    const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+    const n = Math.ceil(Math.sqrt(dx * dx + dy * dy) / LOS_STEP);
+    for (let k = 1; k < n; k++) {
+      const f = k / n;
+      if (groundZ(map, x0 + dx * f, y0 + dy * f) > z0 + dz * f) return false;
+    }
+    return true;
+  }
+
+  /** The unit's own choice of target, looked over every few ticks. */
+  autoTarget(u, wp, order) {
+    const w = this.world;
+    let t = u.target ? w.byId.get(u.target) : null;
+    if (t && !this.canHit(u, wp, t)) t = null;
+    if (!t && u.target) {
+      u.target = 0;
+      u.scanAt = w.tick; // lost it: look again now
+    }
+    if (w.tick < u.scanAt) return t;
+    // Random gaps, so neither side always gets to look first.
+    u.scanAt = w.tick + SCAN_TICKS + w.rng.int(0, 4);
+    const found = this.scan(u, wp, order && order.kind !== 'attackMove', t);
+    if (found) {
+      u.target = found.id;
+      return found;
+    }
+    return t;
+  }
+
+  /** The best enemy that can be hit from here, or null. */
+  scan(u, wp, onTheMove, current) {
+    const units = this.world.entities;
+    const best = this.best, score = this.bestScore;
+    let n = 0;
+    const far = wp.range * (1 + HIGH_GROUND_MAX) + MAX_RADIUS;
+    const limited = onTheMove && wp.swingT < 32768;
+    if (onTheMove && wp.steady) return null;
+    const x0 = this.clampX(u.x - far), x1 = this.clampX(u.x + far);
+    const y0 = this.clampY(u.y - far), y1 = this.clampY(u.y + far);
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let j = this.head[cy * this.cw + cx]; j >= 0; j = this.next[j]) {
+          const o = units[j];
+          if (o.team === u.team) continue;
+          const dx = o.x - u.x, dy = o.y - u.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > far * far || d2 < wp.minRange * wp.minRange) continue;
+          const od = UNIT_DEFS[o.type];
+          let s = Math.sqrt(d2);
+          if (s > this.reach(wp, u.z, o.z) + od.radius) continue;
+          // Under way, a gun that can't turn all the way round only looks where it can point.
+          if (limited && Math.abs(angleDiff(u.angle, atan2(dy, dx))) > wp.swingT) continue;
+          if (wp.vs) s /= wp.vs[od.cls] ?? 1;
+          if (wp.arc) s *= 1 + o.speed * 0.2; // shells are slow: prefer what stands still
+          if (o === current) s *= KEEP_TARGET;
+          // Keep the few best, in order. Equal scores: the lower id.
+          if (n === best.length && (s > score[n - 1] || (s === score[n - 1] && o.id > best[n - 1].id))) continue;
+          let k = n < best.length ? n++ : n - 1;
+          while (k > 0 && (score[k - 1] > s || (score[k - 1] === s && best[k - 1].id > o.id))) {
+            score[k] = score[k - 1];
+            best[k] = best[k - 1];
+            k--;
+          }
+          score[k] = s;
+          best[k] = o;
+        }
+      }
+    }
+    for (let k = 0; k < n; k++) if (this.canHit(u, wp, best[k])) return best[k];
+    return null;
+  }
+
+  /** Keep a path to a moving target fresh. Everyone after one target repaths together and shares the field. */
+  chase(u, def, order, targetId) {
+    const w = this.world;
+    if (u.direct || (w.tick + targetId) % CHASE_REPATH !== 0) return;
+    const grid = w.grids[def.cls];
+    const comp = grid.compAt(u.x, u.y);
+    if (comp < 0) return;
+    const goal = grid.nearestInComp(order.x, order.y, comp);
+    if (goal >= 0 && goal !== order.field.goal) order.field = w.fields.get(def.cls, goal);
+  }
+
+  // --- aiming ---
+
+  /** Where to point to hit a unit, leading it if it moves. Fills this.aim. */
+  aimAt(u, wp, t) {
+    const d = UNIT_DEFS[t.type];
+    const vx = cos(t.angle) * t.speed, vy = sin(t.angle) * t.speed;
+    let x = t.x, y = t.y;
+    if (t.speed > 0) {
+      // Flight time depends on where it will be: a few rounds settle it.
+      for (let k = 0; k < 3; k++) {
+        const time = this.flightTime(u, wp, x, y, t.z);
+        x = t.x + vx * time;
+        y = t.y + vy * time;
+      }
+    }
+    this.aimAtPoint(u, x, y, groundZ(this.world.map, x, y) + d.height * AIM_HEIGHT);
+  }
+
+  aimAtPoint(u, x, y, z) {
+    const a = this.aim;
+    a.x = x;
+    a.y = y;
+    a.z = z;
+    const dx = x - u.x, dy = y - u.y;
+    a.dist = Math.sqrt(dx * dx + dy * dy);
+    a.angle = a.dist > 1e-6 ? atan2(dy, dx) : u.turret;
+  }
+
+  /** Ticks for a shot to reach (x, y). */
+  flightTime(u, wp, x, y, z) {
+    const dx = x - u.x, dy = y - u.y;
+    const d = Math.max(0, Math.sqrt(dx * dx + dy * dy) - wp.muzzle[0]);
+    if (!wp.arc) return d / wp.speedT;
+    const drop = d * wp.arc.climbs[0] - (z - u.z - wp.muzzle[1]);
+    return drop > 0 ? Math.sqrt((2 * drop) / wp.gravityT) : 0;
+  }
+
+  /**
+   * The flattest launch slope whose arc from (x0, y0, z0) to (x1, y1, z1) clears
+   * the ground, or 0 if none does. The arc: height = climb*s - drop*(s/d)^2.
+   */
+  pickClimb(wp, x0, y0, z0, x1, y1, z1) {
+    const map = this.world.map;
+    const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const n = Math.max(8, Math.ceil(d / 24));
+    for (const climb of wp.arc.climbs) {
+      const drop = d * climb - dz;
+      if (drop <= 0) continue;
+      let clear = true;
+      for (let k = 1; k < n && clear; k++) {
+        const f = k / n;
+        clear = groundZ(map, x0 + dx * f, y0 + dy * f) <= z0 + d * climb * f - drop * f * f;
+      }
+      if (clear) return climb;
+    }
+    return 0;
+  }
+
+  // --- firing ---
+
+  /** Fire at this.aim, with the weapon's scatter. */
+  fire(u, wp) {
+    const a = this.aim, rng = this.world.rng;
+    if (!wp.arc) {
+      const off = Math.round((rng.next() + rng.next() - 1) * wp.spreadT);
+      const tilt = (rng.next() + rng.next() - 1) * sin(wp.spreadT) * 0.5;
+      this.launch(u, wp, (a.angle + off) & ANGLE_MASK, a.dist, a.z, tilt);
+      return;
+    }
+    const way = rng.int(0, ANGLE_MASK), r = Math.sqrt(rng.next()) * wp.arc.scatter * a.dist;
+    this.lob(u, wp, a.x + cos(way) * r, a.y + sin(way) * r, a.z);
+  }
+
+  /** A straight shot along `angle` that would be at height z after `dist`. */
+  launch(u, wp, angle, dist, z, tilt = 0) {
+    const c = cos(angle), s = sin(angle);
+    const fwd = wp.muzzle[0];
+    const x = u.x + c * fwd, y = u.y + s * fwd, mz = u.z + wp.muzzle[1];
+    const slope = (z - mz) / Math.max(1, dist - fwd) + tilt;
+    const v = wp.speedT / Math.sqrt(1 + slope * slope);
+    const life = Math.ceil((this.reach(wp, u.z, z) * OVERFLY) / wp.speedT);
+    return this.addShot(u, wp, x, y, mz, c * v, s * v, slope * v, life);
+  }
+
+  /** A lobbed shot that would land on (x, y, z). */
+  lob(u, wp, x, y, z) {
+    let dx = x - u.x, dy = y - u.y;
+    const far = Math.sqrt(dx * dx + dy * dy) || 1;
+    dx /= far;
+    dy /= far;
+    const fwd = Math.min(wp.muzzle[0], far * 0.5);
+    const mx = u.x + dx * fwd, my = u.y + dy * fwd, mz = u.z + wp.muzzle[1];
+    const d = far - fwd;
+    // Prefer an arc that clears the ground; failing that, the steepest one.
+    const climbs = wp.arc.climbs;
+    const climb = this.pickClimb(wp, mx, my, mz, x, y, z) || climbs[climbs.length - 1];
+    const drop = Math.max(1, d * climb - (z - mz));
+    const time = Math.sqrt((2 * drop) / wp.gravityT);
+    const v = d / time;
+    return this.addShot(u, wp, mx, my, mz, dx * v, dy * v, climb * v, Math.ceil(time) + 200);
+  }
+
+  addShot(u, wp, x, y, z, vx, vy, vz, life) {
+    const w = this.world;
+    const p = {
+      id: w.nextShotId++, wp, team: u.team, owner: u.id,
+      x, y, z, vx, vy, vz, prevX: x, prevY: y, prevZ: z, life,
+    };
+    w.shots.push(p);
+    w.events.push({ type: 'shot', id: u.id, weapon: wp.key, shot: p.id, x, y, z, vx, vy });
+    return p;
+  }
+
+  /** The Prime's Overcharge: walk into range, turn to face, fire once. True while it has the turret. */
+  useSpecial(u, def, order) {
+    const w = this.world, sp = def.special;
+    const foe = order.target ? w.byId.get(order.target) : null;
+    if (foe) {
+      order.x = foe.x;
+      order.y = foe.y;
+    }
+    const ground = groundZ(w.map, order.x, order.y);
+    const z = ground + (foe ? UNIT_DEFS[foe.type].height * AIM_HEIGHT : 4);
+    if (!this.canReach(u, sp, order.x, order.y, ground, z, 0, u.wasHalted ? 1 : CHASE_IN)) {
+      if (foe) this.chase(u, def, order, foe.id);
+      u.wasHalted = false;
+      return false;
+    }
+    u.halt = true;
+    u.wasHalted = true;
+    if (u.charge > 0) return false; // queued up and not ready: stand by, and use the rifle meanwhile
+    if (foe) this.aimAt(u, sp, foe);
+    else this.aimAtPoint(u, order.x, order.y, z);
+    if (this.traverse(u, sp, this.aim.angle, true)) {
+      // POWER HOOK (M3): Overcharge costs a big gulp of Power. Until then the
+      // cooldown is the only limit.
+      const p = this.launch(u, sp, this.aim.angle, this.aim.dist, this.aim.z);
+      // Aimed at a spot on the ground: go off there, not somewhere past it.
+      if (!foe) p.life = Math.max(1, Math.ceil((this.aim.dist - sp.muzzle[0]) / sp.speedT));
+      u.charge = sp.cooldownT;
+      w.mover.nextOrder(u);
+    }
+    return true;
+  }
+
+  // --- shots in the air ---
+
+  flyShots() {
+    const shots = this.world.shots;
+    let kept = 0;
+    for (let i = 0; i < shots.length; i++) if (this.fly(shots[i])) shots[kept++] = shots[i];
+    shots.length = kept;
+  }
+
+  /** Move a shot by one tick. False once it has hit something or run out. */
+  fly(p) {
+    const w = this.world, wp = p.wp;
+    const x0 = p.x, y0 = p.y, z0 = p.z;
+    let vz = p.vz;
+    if (wp.arc) {
+      vz -= wp.gravityT / 2;     // exact for constant gravity, whatever the tick length
+      p.vz -= wp.gravityT;
+    }
+    const x1 = x0 + p.vx, y1 = y0 + p.vy, z1 = z0 + vz;
+    p.prevX = x0;
+    p.prevY = y0;
+    p.prevZ = z0;
+    p.x = x1;
+    p.y = y1;
+    p.z = z1;
+    p.life--;
+
+    let f = this.groundHit(x0, y0, z0, x1, y1, z1); // share of the step flown, > 1 if nothing hit
+    let what = 'ground', victim = null;
+    const hit = this.unitHit(p, x0, y0, z0, x1, y1, z1);
+    if (hit && this.hitAt <= f) {
+      f = this.hitAt;
+      what = 'unit';
+      victim = hit;
+    }
+    if (f > 1) {
+      if (p.life > 0) return true;
+      f = 1;
+      what = 'air';
+    }
+    const x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f, z = z0 + (z1 - z0) * f;
+    if (what === 'ground' && heightAt(w.map, x, y) < SEA_LEVEL) what = 'water';
+    if (victim) victim.dmgIn += wp.damage * (wp.vs ? wp.vs[UNIT_DEFS[victim.type].cls] ?? 1 : 1);
+    if (wp.splash) this.splash(x, y, z, wp.damage, wp.splash, wp.vs, wp.hurtsFriends ? -1 : p.team, victim, p.owner);
+    w.events.push({
+      type: 'hit', weapon: wp.key, shot: p.id, what, id: victim ? victim.id : 0,
+      x, y, z, px: x0, py: y0, pz: z0, f,
+    });
+    return false;
+  }
+
+  /** How far along the step the shot meets the ground, or 2 if it doesn't. */
+  groundHit(x0, y0, z0, x1, y1, z1) {
+    const map = this.world.map;
+    const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+    const n = Math.max(1, Math.ceil(Math.sqrt(dx * dx + dy * dy) / SHOT_STEP));
+    let lo = 0;
+    for (let k = 1; k <= n; k++) {
+      const f = k / n;
+      if (groundZ(map, x0 + dx * f, y0 + dy * f) < z0 + dz * f) {
+        lo = f;
+        continue;
+      }
+      let hi = f;
+      for (let j = 0; j < 4; j++) {
+        const mid = (lo + hi) / 2;
+        if (groundZ(map, x0 + dx * mid, y0 + dy * mid) < z0 + dz * mid) lo = mid;
+        else hi = mid;
+      }
+      return hi;
+    }
+    return 2;
+  }
+
+  /** The first enemy the shot meets on this step (units are upright cylinders). Sets this.hitAt. */
+  unitHit(p, x0, y0, z0, x1, y1, z1) {
+    const units = this.world.entities, size = p.wp.size;
+    const pad = MAX_RADIUS + size;
+    const cx0 = this.clampX(Math.min(x0, x1) - pad), cx1 = this.clampX(Math.max(x0, x1) + pad);
+    const cy0 = this.clampY(Math.min(y0, y1) - pad), cy1 = this.clampY(Math.max(y0, y1) + pad);
+    const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+    const a = dx * dx + dy * dy;
+    let best = null, bestF = 2;
+    for (let cy = cy0; cy <= cy1; cy++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (let j = this.head[cy * this.cw + cx]; j >= 0; j = this.next[j]) {
+          const o = units[j];
+          if (o.team === p.team) continue; // shots pass their own side by
+          const d = UNIT_DEFS[o.type];
+          const r = d.radius + size;
+          const ex = x0 - o.x, ey = y0 - o.y;
+          const c = ex * ex + ey * ey - r * r;
+          let tIn = 0, tOut = 1;
+          if (a > 1e-12) {
+            const b = ex * dx + ey * dy;
+            const disc = b * b - a * c;
+            if (disc < 0) continue;
+            const root = Math.sqrt(disc);
+            tIn = Math.max(0, (-b - root) / a);
+            tOut = Math.min(1, (-b + root) / a);
+            if (tIn > tOut) continue;
+          } else if (c > 0) {
+            continue;
+          }
+          const top = o.z + d.height + size;
+          const zIn = z0 + dz * tIn, zOut = z0 + dz * tOut;
+          let f = tIn;
+          if (zIn > top) {
+            if (zOut > top) continue;             // passes overhead
+            f = tIn + ((tOut - tIn) * (zIn - top)) / (zIn - zOut); // comes down on it
+          }
+          if (f < bestF || (f === bestF && o.id < best.id)) {
+            bestF = f;
+            best = o;
+          }
+        }
+      }
+    }
+    this.hitAt = bestF;
+    return best;
+  }
+
+  // --- damage ---
+
+  /** Everything within `radius` takes damage, less towards the rim. Team `spare` is left out (-1: nobody is). */
+  splash(x, y, z, damage, radius, vs, spare, victim, owner) {
+    const units = this.world.entities;
+    const pad = radius + MAX_RADIUS;
+    const cx0 = this.clampX(x - pad), cx1 = this.clampX(x + pad);
+    const cy0 = this.clampY(y - pad), cy1 = this.clampY(y + pad);
+    for (let cy = cy0; cy <= cy1; cy++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (let j = this.head[cy * this.cw + cx]; j >= 0; j = this.next[j]) {
+          const o = units[j];
+          if (o === victim || o.id === owner || o.team === spare || o.dead) continue;
+          const d = UNIT_DEFS[o.type];
+          const dx = o.x - x, dy = o.y - y;
+          const flat = Math.max(0, Math.sqrt(dx * dx + dy * dy) - d.radius);
+          const up = z > o.z + d.height ? z - o.z - d.height : z < o.z ? o.z - z : 0;
+          const dist = Math.sqrt(flat * flat + up * up);
+          if (dist >= radius) continue;
+          const share = 1 - (1 - RIM) * (dist / radius);
+          o.dmgIn += damage * share * (vs ? vs[d.cls] ?? 1 : 1);
+        }
+      }
+    }
+  }
+
+  /** Land the tick's damage all at once. Deaths can set off blasts that kill more, until it's quiet. */
+  settle() {
+    const w = this.world, units = w.entities;
+    let any = false;
+    for (;;) {
+      const dead = [];
+      for (const u of units) {
+        if (u.dmgIn === 0) continue;
+        if (!u.dead) {
+          u.hp -= u.dmgIn;
+          if (u.hp <= 0) {
+            u.dead = true;
+            dead.push(u);
+          }
+        }
+        u.dmgIn = 0;
+      }
+      if (!dead.length) break;
+      any = true;
+      for (const u of dead) this.die(u);
+    }
+    if (!any) return;
+    for (const u of units) if (u.dead) w.byId.delete(u.id);
+    w.entities = units.filter((u) => !u.dead);
+  }
+
+  die(u) {
+    const w = this.world, def = UNIT_DEFS[u.type];
+    u.hp = 0;
+    w.wrecks.push({
+      id: w.nextWreckId++, type: u.type, team: u.team, x: u.x, y: u.y,
+      angle: u.angle, turret: u.turret, alloy: def.wreck, tick: w.tick,
+    });
+    w.events.push({ type: 'death', id: u.id, unit: u.type, team: u.team, x: u.x, y: u.y, z: u.z });
+    if (def.blast) this.splash(u.x, u.y, u.z, def.blast.damage, def.blast.splash, null, -1, u, 0);
+  }
+}

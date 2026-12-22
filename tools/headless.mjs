@@ -1,5 +1,6 @@
 // Headless checks: runs the simulation in Node, no browser.
-//   node tools/headless.mjs
+//   node tools/headless.mjs            everything
+//   node tools/headless.mjs combat     only the combat checks (combat-checks.mjs)
 // Exits 1 if any check fails.
 
 import fs from 'node:fs';
@@ -12,6 +13,7 @@ import { MOVE_CLASSES, CLASS_NAMES, UNIT_DEFS } from '../game/src/sim/defs.js';
 import { buildClassGrids } from '../game/src/sim/grid.js';
 import { FlowField } from '../game/src/sim/flowfield.js';
 import * as F from '../game/src/sim/fmath.js';
+import { combatChecks } from './combat-checks.mjs';
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -21,6 +23,15 @@ const check = (ok, msg) => {
   }
   return ok;
 };
+
+const finish = () => {
+  console.log(failures ? `\n${failures} check(s) FAILED` : '\nall checks passed');
+  process.exit(failures ? 1 : 0);
+};
+if (process.argv[2] === 'combat') {
+  combatChecks(check);
+  finish();
+}
 
 const SEEDS = [1, 2, 3, 42, 1234, 99999, 31337, 4000000000];
 
@@ -138,6 +149,8 @@ for (const [sizeName, size] of Object.entries(MAP_SIZES)) {
 }
 
 // --- Movement: both sides cross the map to the other start. ---
+// These runs are about walking, so the guns are cold (combat: false): the two
+// squads meet halfway, and would otherwise fight instead of arriving.
 
 // Passability and distances computed here, independently of grid.js.
 function testPassable(m, cls) {
@@ -171,7 +184,7 @@ function testBfs(m, pass, goal) {
 
 /** Order team 0 to team 1's start and back the other way; watch every unit every tick. */
 function crossing(seed, limitSeconds) {
-  const w = new World({ seed, size: MAP_SIZES.medium });
+  const w = new World({ seed, size: MAP_SIZES.medium, combat: false });
   const m = w.map, starts = m.starts;
   const tag = `cross seed ${seed}:`;
   const pass = Object.fromEntries(CLASS_NAMES.map((c) => [c, testPassable(m, c)]));
@@ -179,6 +192,9 @@ function crossing(seed, limitSeconds) {
   for (const team of [0, 1]) {
     const goal = starts[1 - team];
     w.submit({ type: 'move', team, ids: w.entities.filter((u) => u.team === team).map((u) => u.id), x: goal.x, y: goal.y });
+  }
+  for (const u of w.entities) {
+    check(pass[UNIT_DEFS[u.type].cls][tileIndexAt(m, u.x, u.y)], `${tag} ${u.type} #${u.id} starts on an impassable tile`);
   }
   const watch = new Map(w.entities.map((u) => [u.id, { bestBfs: Infinity, bestD: Infinity, slot: null, last: 0, done: -1, stuck: false }]));
   let errors = 0;
@@ -232,12 +248,13 @@ function crossing(seed, limitSeconds) {
   console.log(`cross  medium seed ${seed}: ${w.entities.length} units, last arrived at ${(lastArrival / 20).toFixed(1)} s, ` +
     `all within ${maxDist.toFixed(1)} tiles of the goal, ${w.fields.built} flow fields`);
 }
-for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 150);
+// The slowest unit is the Drumfire at 47 u/s; seed 2 is the long way round (the Prime needs 136 s at 54).
+for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 175);
 
 // --- Walls: a crowd ordered into the sea piles up on the shore, and a unit
 //     driven straight at a cliff slides along it. Nobody ends up in the water. ---
 {
-  const w = new World({ seed: 42, size: MAP_SIZES.medium });
+  const w = new World({ seed: 42, size: MAP_SIZES.medium, combat: false });
   const m = w.map, s = m.starts[0];
   const pass = Object.fromEntries(CLASS_NAMES.map((c) => [c, testPassable(m, c)]));
   // The water tile nearest team 0's start.
@@ -332,9 +349,9 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 150);
   console.log(`replay ${log.length} logged commands, ${TICKS} ticks, ${sumsA.length} checksums matched; final ${sumsA[sumsA.length - 1].toString(16)}`);
 }
 
-// --- Performance: about 200 units on the move. Reported, not gated (laptop speed varies). ---
+// --- Performance: about 200 units on the move, guns cold. Reported, not gated (laptop speed varies). ---
 {
-  const w = new World({ seed: 42, size: MAP_SIZES.medium });
+  const w = new World({ seed: 42, size: MAP_SIZES.medium, combat: false });
   const m = w.map;
   const TYPES = ['trooper', 'anvil', 'gadfly', 'trooper'];
   for (let team = 0; team < 2; team++) {
@@ -396,5 +413,5 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 150);
   console.log(`world  2000 idle ticks, ${(perTick * 1000).toFixed(1)} µs/tick, checksum ${a.checksum().toString(16)}`);
 }
 
-console.log(failures ? `\n${failures} check(s) FAILED` : '\nall checks passed');
-process.exit(failures ? 1 : 0);
+combatChecks(check);
+finish();

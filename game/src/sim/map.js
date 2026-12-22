@@ -253,6 +253,11 @@ export function heightAt(map, wx, wy) {
   return a + (b - a) * fy;
 }
 
+/** Height of the ground, or the water's surface, in world units above sea level. */
+export function groundZ(map, wx, wy) {
+  return Math.max(0, (heightAt(map, wx, wy) - SEA_LEVEL) * HEIGHT_SCALE);
+}
+
 /** Tile under a world position, or -1 off the map. */
 export function tileIndexAt(map, wx, wy) {
   const tx = Math.floor(wx / TILE), ty = Math.floor(wy / TILE);
