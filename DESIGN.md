@@ -30,12 +30,64 @@ resources and look are our own — nothing lifted from it.
 |---|---|---|---|
 | **Alloy** | Extractors on fixed deposits; reclaiming wrecks and rocks | Everything | Map control: deposits are worth fighting over |
 | **Power** | Solar, wind (varies by map), geothermal vents, fusion (T2) | Building drains it; lasers, rotary spin-up and the commander's Surge Shot spend it per shot | Big guns need big generators, which are big targets |
-| **Isotope** | Isotope Taps on a few Rift vents (T2); or a Synthesizer that turns lots of Power into a trickle | T3 units, superweapons, shields | A late-game objective in the middle of the map |
+| **Isotope** | Holding the few Rift vents, better with an Isotope Tap on them (T2); or a Synthesizer that turns lots of Power into a trickle | T3 units, superweapons, shields | A reason to fight over the middle of the map all game long |
 
 **Flow rules.** A builder has a work rate. Building something drains its cost spread
 over its build time, scaled by how much work is being put in. When demand outruns
 income plus storage, every consumer gets the same fraction (a proportional stall).
 Storage has a cap; overflow is wasted.
+
+## Three ideas borrowed from other games
+
+Mechanics only; names, units and art stay our own. All numbers are first guesses, to
+tune once they can be played.
+
+### Neighbour bonus (M3, first step; idea from Supreme Commander)
+
+Buildings that touch help each other. Touching means sharing at least one tile of
+edge; corners don't count.
+
+| Put this | beside this | and |
+|---|---|---|
+| Any generator | a factory | the factory uses 10% less Power |
+| Any generator | a turret or gun that spends Power | each shot costs 10% less Power |
+| Alloy Silo | a factory | what it builds costs 5% less Alloy |
+| Alloy Silo | an Extractor | the Extractor digs 5% more Alloy |
+| Battery | a generator | the generator makes 5% more Power |
+
+- Each row counts up to three neighbours, so 30% at most for the 10% rows and 15%
+  for the 5% rows. One building can help several neighbours at once.
+- Bonuses come from a building being there, never from another bonus, so they don't
+  chain and the order things were built in doesn't matter.
+- Only finished buildings give or get a bonus, and it goes when the neighbour dies.
+- **The catch:** generators and Batteries explode when they die, and like the
+  Prime's blast it hurts both sides. A packed base is efficient and burns down in one
+  go; a spread-out one wastes Power and survives shelling.
+- Buildings block the way, so a factory's exit tiles are kept clear: nothing can be
+  placed there.
+- While placing a building, lines show which neighbours it would help and by how much.
+
+### Salvage (M3, last step; idea from Command & Conquer: Generals)
+
+A wreck is worth something in two ways: a builder reclaims it for its Alloy, or a
+fighting unit strips it for a better gun and the Alloy is lost.
+
+- Order a fighting unit onto a wreck. It stands there for 3 s, can't shoot
+  meanwhile, and the wreck is gone.
+- It gains a mark: +10% damage, three marks at most. Marks show on the unit and die
+  with it.
+- The wreck must hold at least half the Alloy the unit's own wreck would. A tank
+  learns nothing from a rifle bot, and the Prime only from another Prime.
+
+### Capture and hold (M5, with Isotope; idea from Company of Heroes)
+
+Rift vents pay whoever holds the ground round them.
+
+- Each vent has a circle round it, six tiles in radius. Units of one side alone in it for
+  10 s capture it. While both sides are in it, it pays nobody.
+- It stays yours when you leave, until the enemy captures it.
+- A held vent pays a trickle of Isotope from the start of the game, before anyone has
+  T2. An Isotope Tap (T2) built on it pays much more, but only while you hold it.
 
 ## Tech levels
 
@@ -157,9 +209,9 @@ Each is roughly one session, and each ends with something you can run.
 | M0 | Skeleton | Page, canvas, camera pan/zoom, generated terrain drawn, fixed-tick loop, Node headless runner |
 | M1 | Movement | Select, move, shift-queue, pathfinding, collisions, minimap |
 | M2 | Combat | Weapons, projectiles, damage, death, wrecks, the rotary mechanic |
-| M3 | Economy and building | The three resources, flow economy, builders, factories, construction, reclaim |
+| M3 | Economy and building | Alloy and Power flowing, builders, factories, construction, the neighbour bonus, reclaim, salvage. Three steps, in `TODO.md` |
 | M4 | **T1 playable** | Full T1 roster, AI opponent, win/lose, menu. **First upload to the site (alpha)** |
-| M5 | T2 | Tech-up, artillery, Longreach and Hailstorm, fog/radar/jamming, Isotope |
+| M5 | T2 | Tech-up, artillery, Longreach and Hailstorm, fog/radar/jamming, Isotope with capture and hold |
 | M6 | T3 | Crucible, experimentals, superweapons, shields |
 | M7 | Polish and release | Sound, balance passes via headless AI-vs-AI, more maps, hotkeys, performance |
 
@@ -261,6 +313,8 @@ their code yet.
   from it, on simulation time, and nothing is read back.
 - **2026-12-23 — Resources: Alloy, Power and Isotope** (Matthew). All three stay,
   under those names.
+- **2026-12-23 — Neighbour bonus, salvage, capture and hold** (Matthew). All three
+  are in, neighbour bonus first. The rules and numbers above are Claude's first draft.
 
 ### Weapons as of M2
 

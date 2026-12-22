@@ -164,3 +164,11 @@
 
 - Matthew confirmed the three resources: Alloy, Power and Isotope. Still open: air
   units, factions and the name.
+
+## 2026-12-23 — three borrowed ideas
+
+- Matthew liked all three suggested mechanics, neighbour bonus first: buildings that
+  touch help each other, wrecks that upgrade a gun, vents you capture and hold.
+  First-draft rules and numbers are in `DESIGN.md`; nothing is built yet.
+- M3 is split into three steps in `TODO.md`. The neighbour bonus is in step 1,
+  salvage in step 3. Capture and hold waits for Isotope in M5.
