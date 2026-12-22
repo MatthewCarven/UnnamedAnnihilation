@@ -250,7 +250,7 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 150);
       sea = i;
     }
   }
-  const types = ['trooper', 'brawler', 'skimmer'];
+  const types = ['trooper', 'anvil', 'gadfly'];
   for (let k = 0; k < 30; k++) w.spawnUnit(types[k % 3], 0, s.x - 100 + (k % 6) * 30, s.y + 150 + Math.floor(k / 6) * 30, 0);
   const sx = ((sea % m.W) + 0.5) * TILE, sy = (Math.floor(sea / m.W) + 0.5) * TILE;
   w.submit({ type: 'move', team: 0, ids: w.entities.filter((u) => u.team === 0).map((u) => u.id), x: sx, y: sy });
@@ -263,7 +263,7 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 150);
   check(wet === 0, `shore: ${wet} unit-ticks on impassable tiles`);
   check(near >= 30, `shore: only ${near} units reached the shore`);
 
-  // Drive a Brawler straight at the first impassable tile east of a passable one, 200 ticks.
+  // Drive an Anvil straight at the first impassable tile east of a passable one, 200 ticks.
   const g = w.grids.vehicle;
   const spots = [];
   for (let i = m.W; i < m.W * (m.H - 1); i++) {
@@ -273,7 +273,7 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 150);
   for (let k = 0; k < spots.length; k += Math.max(1, Math.floor(spots.length / 40))) {
     const i = spots[k];
     tries++;
-    const u = w.spawnUnit('brawler', 1, ((i % m.W) + 0.5) * TILE, (Math.floor(i / m.W) + 0.5) * TILE, 0);
+    const u = w.spawnUnit('anvil', 1, ((i % m.W) + 0.5) * TILE, (Math.floor(i / m.W) + 0.5) * TILE, 0);
     const y0 = u.y;
     for (let k = 0; k < 200; k++) {
       w.mover.moveBy(u, g, 3, 1, 8); // mostly into the wall, a little along it
@@ -283,7 +283,7 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 150);
   }
   check(tries > 10 && into === 0, `walls: ${into} steps onto impassable tiles in ${tries} pushes at a wall`);
   console.log(`walls  30 units ordered into the sea: ${near} on the shore, ${wet} wet unit-ticks; ` +
-    `${tries} brawlers driven at walls: ${into} entered, ${slid} slid along`);
+    `${tries} anvils driven at walls: ${into} entered, ${slid} slid along`);
 }
 
 // --- Determinism: a second world replays the first one's command log. ---
@@ -300,11 +300,11 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 150);
     240: [{ type: 'move', team: 0, ids: team(0, 'trooper'), x: s1.x, y: s1.y }],
     250: [{ type: 'move', team: 0, ids: team(0, 'trooper'), x: cx + 400, y: cy - 300, queue: true }],
     400: [
-      { type: 'move', team: 1, ids: team(1, 'skimmer'), x: cx, y: cy + 500 },
-      { type: 'move', team: 1, ids: team(1, 'skimmer'), x: cx - 600, y: cy, queue: true },
-      { type: 'move', team: 1, ids: team(1, 'skimmer'), x: s1.x, y: s1.y, queue: true },
+      { type: 'move', team: 1, ids: team(1, 'gadfly'), x: cx, y: cy + 500 },
+      { type: 'move', team: 1, ids: team(1, 'gadfly'), x: cx - 600, y: cy, queue: true },
+      { type: 'move', team: 1, ids: team(1, 'gadfly'), x: s1.x, y: s1.y, queue: true },
     ],
-    600: [{ type: 'move', team: 0, ids: team(0, 'brawler'), x: ((water % m.W) + 0.5) * TILE, y: (Math.floor(water / m.W) + 0.5) * TILE }],
+    600: [{ type: 'move', team: 0, ids: team(0, 'anvil'), x: ((water % m.W) + 0.5) * TILE, y: (Math.floor(water / m.W) + 0.5) * TILE }],
     800: [{ type: 'move', team: 0, ids: team(1), x: cx, y: cy }], // not your units: ignored
   };
   const TICKS = 1600, EVERY = 100;
@@ -336,7 +336,7 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 150);
 {
   const w = new World({ seed: 42, size: MAP_SIZES.medium });
   const m = w.map;
-  const TYPES = ['trooper', 'brawler', 'skimmer', 'trooper'];
+  const TYPES = ['trooper', 'anvil', 'gadfly', 'trooper'];
   for (let team = 0; team < 2; team++) {
     const s = m.starts[team];
     let fx = m.worldW / 2 - s.x, fy = m.worldH / 2 - s.y;

@@ -87,8 +87,8 @@ export const UNIT_SHAPES = {
     g.fill();
   },
 
-  /** Brawler: a light tank. Tracked hull, round turret, one short gun. */
-  brawler(g, r, p) {
+  /** Anvil: a light tank. Tracked hull, round turret, one short gun. */
+  anvil(g, r, p) {
     g.fillStyle = p.deep;
     for (const side of [-1, 1]) g.fillRect(-0.92 * r, side > 0 ? 0.48 * r : -0.84 * r, 1.84 * r, 0.36 * r);
     g.strokeStyle = 'rgba(0,0,0,0.35)';
@@ -112,8 +112,8 @@ export const UNIT_SHAPES = {
     fillStroke(g, p.light, 1);
   },
 
-  /** Skimmer: a fast scout buggy. Arrowhead body, four wheels, open cockpit. */
-  skimmer(g, r, p) {
+  /** Gadfly: a fast scout buggy. Arrowhead body, four wheels, open cockpit. */
+  gadfly(g, r, p) {
     g.fillStyle = p.deep;
     for (const fx of [-0.55, 0.42]) for (const side of [-1, 1]) {
       g.fillRect(fx * r - 0.16 * r, side * 0.6 * r - 0.1 * r, 0.32 * r, 0.2 * r);
@@ -160,11 +160,11 @@ export function drawIcon(g, type, x, y, s, p) {
     case 'trooper':
       ellipse(g, x, y, 2.9 * s, 2.9 * s);
       break;
-    case 'brawler':
+    case 'anvil':
       g.beginPath();
       g.rect(x - 3 * s, y - 3 * s, 6 * s, 6 * s);
       break;
-    default: // skimmer
+    default: // gadfly
       poly(g, [x, y - 3.8 * s, x + 3.3 * s, y + 2.6 * s, x - 3.3 * s, y + 2.6 * s]);
   }
   g.fill();

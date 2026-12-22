@@ -16,7 +16,7 @@
 - [ ] M3 Economy and building — Alloy/Power/Isotope flow economy, builders, factories, reclaim
 - [ ] M4 T1 playable + AI — first upload to the site
 - [ ] M5 T2 — artillery, Longreach/Hailstorm, fog/radar/jamming, Isotope
-- [ ] M6 T3 — Gantry, experimentals, superweapons, shields
+- [ ] M6 T3 — Crucible, experimentals, superweapons, shields
 - [ ] M7 Polish and release
 
 ## Follow-ups from M1
@@ -26,7 +26,7 @@
 - [ ] Slope doesn't change speed yet. Uphill slowdown would make high ground matter more
 - [ ] 100 selected units draw 100 waypoint lines. One line per group, or fade with count
 - [ ] Group moves keep each unit's own speed; a "move together at the slowest speed" option is common in RTS games
-- [ ] Turrets (M2) need their own facing; the Brawler's turret is painted on the hull for now
+- [ ] Turrets (M2) need their own facing; the Anvil's turret is painted on the hull for now
 - [ ] The Prime needs 136 s to cross medium seed 2 (long detour round the lakes); the crossing check allows 150 s
 
 ## Later

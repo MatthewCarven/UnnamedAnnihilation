@@ -45,7 +45,7 @@ No research tree. Tech is *buildings that build buildings*.
 |---|---|---|
 | **T1 Field** | You start with the Prime (commander) | Expand, grab deposits, light skirmishes |
 | **T2 Advanced** | A T1 factory builds an Advanced Builder (pricey), which builds T2 factories | Heavy units, artillery, the first rotary heavies, radar war, Isotope |
-| **T3 Experimental** | An Advanced Builder builds a Gantry; everything there costs Isotope | Giant walkers, superweapons, shields |
+| **T3 Experimental** | An Advanced Builder builds a Crucible; everything there costs Isotope | Giant walkers, superweapons, shields |
 
 ## The rotary (gatling) line
 
@@ -62,7 +62,8 @@ wins the tenth second. A rotary unit caught cold is in trouble.
 
 ## Roster (v1: one faction, both sides mirror it)
 
-Names are placeholders we can rename freely. Range bands: short / medium / long /
+Names are placeholders we can rename freely, but each must be our own: check a new
+one against existing RTS games before it goes in. Range bands: short / medium / long /
 extreme (the superweapons reach most of the map).
 
 ### T1 Field
@@ -73,8 +74,8 @@ extreme (the superweapons reach most of the map).
 | Builder Bot / Builder Rover | Construction; bot is cheap and climbs, rover is faster and tougher | — |
 | Trooper | Light rifle bot, cheap swarm | **Chatter** — minigun bot |
 | Rocketeer | Rocket bot, good vs vehicles, can shoot at air later | — |
-| Skimmer | Fast scout buggy | — |
-| Brawler | Light tank | **Grinder** — light gatling tank |
+| Gadfly | Fast scout buggy | — |
+| Anvil | Light tank | **Grinder** — light gatling tank |
 | Flak Wagon | Mobile anti-air (matters once air arrives) | — |
 | Pulse Tower | Light laser turret, Power per shot | **Spinner Post** — light gatling turret |
 | Barricade, Radar Mast | Wall segment; radar | — |
@@ -85,12 +86,12 @@ extreme (the superweapons reach most of the map).
 
 | Unit | Role | Rotary version |
 |---|---|---|
-| Advanced Builder Bot / Rover | Build T2 and the Gantry | — |
-| Juggernaut | Heavy tank | **Shredder** — heavy gatling tank |
+| Advanced Builder Bot / Rover | Build T2 and the Crucible | — |
+| Slab | Heavy tank | **Shredder** — heavy gatling tank |
 | Howler | Mobile artillery truck | **Drumfire** — rotary mortar carrier |
 | Volley | Long-range missile truck, kills structures | — |
-| Lancer | Long-range laser bot, sniper | — |
-| Veil | Radar-jammer vehicle | — |
+| Needle | Long-range laser bot, sniper | — |
+| Murk | Radar-jammer vehicle | — |
 | Bastion | Heavy laser tower | **Thresher** — heavy gatling emplacement |
 | **Longreach** | **The big long-range cannon.** Fixed. Shells targets about a third of the map away: slow, huge hit, big Power per shot | **Hailstorm** — six barrels, spins up, hurls a stream of smaller shells with wide scatter. Area denial |
 | Skyguard | Missile anti-air battery | — |
@@ -102,14 +103,14 @@ extreme (the superweapons reach most of the map).
 
 | Unit | Role | Rotary version |
 |---|---|---|
-| Gantry | The experimental factory | — |
-| Behemoth | Giant assault walker, heavy cannons, steps over walls | **Ravager** — twin gatling arms |
+| Crucible | The experimental factory | — |
+| Ironback | Giant assault walker, heavy cannons, steps over walls | **Ravager** — twin gatling arms |
 | Siegebreaker | Slow crawler carrying a long-range cannon: artillery that walks | — |
 | **Skybreaker** | Extreme-range cannon, most of the map | **Tempest** — the rotary Skybreaker. Enormous upkeep, wide scatter, terrifying |
 | Sunfall Silo / Aegis | Strategic missile / anti-missile | — |
 | Bulwark | Shield bubble: stops projectiles, drains Power per hit. The answer to the big guns | — |
 
-**Counters to artillery:** fast raids, Veil jammers (it can't hit what it can't see),
+**Counters to artillery:** fast raids, Murk jammers (it can't hit what it can't see),
 Bulwark shields, and your own guns firing back.
 
 ## Under the hood
@@ -159,7 +160,7 @@ Each is roughly one session, and each ends with something you can run.
 | M3 | Economy and building | The three resources, flow economy, builders, factories, construction, reclaim |
 | M4 | **T1 playable** | Full T1 roster, AI opponent, win/lose, menu. **First upload to the site (alpha)** |
 | M5 | T2 | Tech-up, artillery, Longreach and Hailstorm, fog/radar/jamming, Isotope |
-| M6 | T3 | Gantry, experimentals, superweapons, shields |
+| M6 | T3 | Crucible, experimentals, superweapons, shields |
 | M7 | Polish and release | Sound, balance passes via headless AI-vs-AI, more maps, hotkeys, performance |
 
 ## Earlier attempts in the Programming folder
@@ -192,7 +193,7 @@ their code yet.
   cliffs stop them, so they cross ridges vehicles must go round. Nobody
   enters water yet. Diagonal steps need both side tiles open.
 - **2026-12-23 — Unit speeds** (Claude, M1), world units per second (a tile is
-  32): Prime 54, Trooper 72, Brawler 62, Skimmer 128. Turn rates (°/s): 220,
+  32): Prime 54, Trooper 72, Anvil 62, Gadfly 128. Turn rates (°/s): 220,
   540, 150, 260. Everything drives forward along its facing (no strafing),
   slows for sharp turns and brakes to stop on its slot.
 - **2026-12-23 — Orders are commands** (Claude, M1). The UI submits
@@ -216,8 +217,8 @@ their code yet.
   after 2.5 s without progress within 200 units of it.
 - **2026-12-23 — Unit look** (Claude, M1). Our own vector designs in team
   colours: Prime a six-sided walker with shoulder pods and a bright core,
-  Trooper a two-footed bot with a long rifle, Brawler a tracked hull with a
-  round turret, Skimmer an arrowhead buggy. Zoomed out they become hexagon,
+  Trooper a two-footed bot with a long rifle, Anvil a tracked hull with a
+  round turret, Gadfly an arrowhead buggy. Zoomed out they become hexagon,
   circle, square and triangle icons.
 
 ## Open questions

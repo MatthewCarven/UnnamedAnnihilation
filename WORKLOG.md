@@ -59,8 +59,8 @@
 - Slopes measured over 450 maps (150 per size): vehicles need 0.58 to link
   the starts on the worst one, so vehicles get 0.6, bots 1.0. All 24 test maps
   link for both classes.
-- Units (`sim/defs.js`): Prime, Trooper, Brawler, Skimmer. Each side starts
-  with a Prime, 4 Troopers, 3 Brawlers and 2 Skimmers in front of it,
+- Units (`sim/defs.js`): Prime, Trooper, Anvil, Gadfly. Each side starts
+  with a Prime, 4 Troopers, 3 Anvils and 2 Gadflys in front of it,
   replacing the beacons.
 - Orders are commands applied at the tick boundary and logged; the UI keeps
   selection to itself and only submits commands.
@@ -81,13 +81,13 @@
   other on a ridge without jamming.
 - Headless checks added and each run against a broken sim (a Math.sin in
   sim, a truncated series, vehicles limited to 0.3, no wall sliding, a clamp
-  ignoring the margin, a NaN speed, brawlers that never start, commands
+  ignoring the margin, a NaN speed, anvils that never start, commands
   applied a tick early, a hidden counter shared between worlds): all caught.
   Two first tries missed and taught something: dropping the x^25 term leaves
   the sine table bit-identical, and the crossing runs rarely touch walls, so
   a direct wall-sliding check was added.
 - Client: our own vector unit designs, interpolated position and facing,
-  icons below zoom 0.3 (hexagon, circle, square, triangle; the skimmer was a
+  icons below zoom 0.3 (hexagon, circle, square, triangle; the gadfly was a
   diamond until it looked too like a Rift), selection rings, dashed waypoint
   lines, order markers, drag box, minimap with camera rectangle.
 - Browser pane (hidden, so driven through `UA.step`/`UA.draw`): drag-select,
@@ -95,3 +95,12 @@
   and Shift+right-click queue all checked with real mouse input; middle-drag
   and edge scroll with synthetic events; minimap click moves the view. Draw
   about 2 ms with 200 units on screen. No console errors from real input.
+
+## 2026-12-23 — Unit names made our own
+
+- Some placeholder names turned out to match units in existing games. Renamed
+  everywhere, code and docs: the light tank is now the Anvil, the scout buggy the
+  Gadfly, the laser sniper the Needle, the jammer vehicle the Murk, the T3 factory
+  the Crucible, the heavy tank the Slab, the T3 assault walker the Ironback.
+- Only the names changed: same stats, same movement, same art (already our own).
+- Rule from here on: check a new name against existing RTS games before using it.

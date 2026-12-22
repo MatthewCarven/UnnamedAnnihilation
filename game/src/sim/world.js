@@ -19,9 +19,9 @@ import { Mover, beginLeg, wallMargin } from './movement.js';
 // [type, world units forward, world units to the right].
 const STARTING_FORCE = [
   ['prime', 0, 0],
-  ['skimmer', 8, -80], ['skimmer', 8, 80],
+  ['gadfly', 8, -80], ['gadfly', 8, 80],
   ['trooper', 64, -60], ['trooper', 64, -20], ['trooper', 64, 20], ['trooper', 64, 60],
-  ['brawler', 112, -48], ['brawler', 112, 0], ['brawler', 112, 48],
+  ['anvil', 112, -48], ['anvil', 112, 0], ['anvil', 112, 48],
 ];
 
 export class World {

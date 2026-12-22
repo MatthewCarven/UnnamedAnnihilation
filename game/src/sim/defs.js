@@ -35,12 +35,12 @@ export const UNIT_DEFS = {
     name: 'Trooper', cls: 'bot', radius: 8, mass: 1,
     speed: 72, accel: 240, brake: 380, turn: 540,
   }),
-  brawler: unit({
-    name: 'Brawler', cls: 'vehicle', radius: 12, mass: 3,
+  anvil: unit({
+    name: 'Anvil', cls: 'vehicle', radius: 12, mass: 3,
     speed: 62, accel: 100, brake: 200, turn: 150,
   }),
-  skimmer: unit({
-    name: 'Skimmer', cls: 'vehicle', radius: 10, mass: 1.5,
+  gadfly: unit({
+    name: 'Gadfly', cls: 'vehicle', radius: 10, mass: 1.5,
     speed: 128, accel: 170, brake: 260, turn: 260,
   }),
 };
