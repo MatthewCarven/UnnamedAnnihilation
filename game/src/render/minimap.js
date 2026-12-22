@@ -1,0 +1,89 @@
+// The minimap: the whole map from the smallest terrain bake, unit dots and
+// the camera's view as a rectangle. Its own canvas, in a corner of the page.
+
+import { TEAM_COLORS } from './renderer.js';
+
+export class Minimap {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.base = null;   // terrain, already scaled to the minimap's size
+    this.map = null;
+    this.cssW = 1;
+    this.cssH = 1;
+    this.dpr = 1;
+  }
+
+  /** Size in CSS pixels; the map's aspect ratio decides the height. */
+  resize(cssSize) {
+    this.dpr = window.devicePixelRatio || 1;
+    const aspect = this.map ? this.map.worldH / this.map.worldW : 1;
+    this.cssW = cssSize;
+    this.cssH = Math.round(cssSize * aspect);
+    this.canvas.style.width = `${this.cssW}px`;
+    this.canvas.style.height = `${this.cssH}px`;
+    this.canvas.width = Math.round(this.cssW * this.dpr);
+    this.canvas.height = Math.round(this.cssH * this.dpr);
+    if (this.terrain) this.bakeBase();
+  }
+
+  setTerrain(terrain, map) {
+    this.terrain = terrain;
+    this.map = map;
+    this.resize(this.cssW > 1 ? this.cssW : 200);
+  }
+
+  bakeBase() {
+    const src = this.terrain.mips[1].canvas;
+    const c = document.createElement('canvas');
+    c.width = this.canvas.width;
+    c.height = this.canvas.height;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, 0, 0, c.width, c.height);
+    this.base = c;
+  }
+
+  /** World position under a point on the minimap (CSS pixels from its top-left). */
+  toWorld(sx, sy) {
+    const m = this.map;
+    return {
+      x: Math.min(m.worldW, Math.max(0, (sx / this.cssW) * m.worldW)),
+      y: Math.min(m.worldH, Math.max(0, (sy / this.cssH) * m.worldH)),
+    };
+  }
+
+  draw(world, cam, selected) {
+    const g = this.ctx, W = this.canvas.width, H = this.canvas.height;
+    if (!this.base || !world) return;
+    const m = world.map, kx = W / m.worldW, ky = H / m.worldH;
+    g.drawImage(this.base, 0, 0);
+
+    const dot = Math.max(2, Math.round(2 * this.dpr));
+    for (let team = 0; team < TEAM_COLORS.length; team++) {
+      g.fillStyle = TEAM_COLORS[team];
+      for (const u of world.entities) {
+        if (u.team !== team || selected?.has(u.id)) continue;
+        const s = u.type === 'prime' ? dot + 2 : dot;
+        g.fillRect(Math.round(u.x * kx - s / 2), Math.round(u.y * ky - s / 2), s, s);
+      }
+    }
+    if (selected?.size) {
+      g.fillStyle = '#ffffff';
+      for (const u of world.entities) {
+        if (!selected.has(u.id)) continue;
+        const s = u.type === 'prime' ? dot + 2 : dot;
+        g.fillRect(Math.round(u.x * kx - s / 2), Math.round(u.y * ky - s / 2), s, s);
+      }
+    }
+
+    // The camera's view.
+    const hw = cam.viewW / 2 / cam.zoom, hh = cam.viewH / 2 / cam.zoom;
+    const x0 = Math.max(0, (cam.x - hw) * kx), y0 = Math.max(0, (cam.y - hh) * ky);
+    const x1 = Math.min(W, (cam.x + hw) * kx), y1 = Math.min(H, (cam.y + hh) * ky);
+    g.strokeStyle = 'rgba(255,255,255,0.9)';
+    g.lineWidth = Math.max(1, this.dpr);
+    g.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.max(1, Math.round(x1 - x0) - 1), Math.max(1, Math.round(y1 - y0) - 1));
+  }
+}

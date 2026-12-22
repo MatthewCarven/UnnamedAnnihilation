@@ -2,8 +2,14 @@
 
 import { TILE, TAU } from '../sim/constants.js';
 import { hash2i } from '../sim/rng.js';
+import { UNIT_DEFS } from '../sim/defs.js';
+import { angleDiff, RAD_PER_ANGLE } from '../sim/fmath.js';
+import { UNIT_SHAPES, drawIcon, teamPalette } from './units.js';
 
 export const TEAM_COLORS = ['#3d8bff', '#ff7a2f'];
+const PALETTES = TEAM_COLORS.map(teamPalette);
+const SELECT_COLOR = '#7dff9a';
+const MARKER_MS = 650;     // how long an order marker shows
 
 const MIP_PICK = 1.0;      // use a smaller terrain copy only while it still has a texel per screen pixel
 const SPRITE_SCALE = 3;    // pixels per world unit in pre-drawn feature sprites
@@ -112,7 +118,11 @@ export class Renderer {
     };
   }
 
-  draw(world, cam, alpha, timeMs) {
+  /**
+   * ui (optional): { selected: Set of unit ids, markers: [{ x, y, t, queue }],
+   * box: { x0, y0, x1, y1 } in CSS pixels, or null }.
+   */
+  draw(world, cam, alpha, timeMs, ui = null) {
     const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#080b10';
@@ -125,10 +135,11 @@ export class Renderer {
     this.drawTerrain(map, z, ox, oy, W, H);
 
     ctx.setTransform(z, 0, 0, z, ox, oy);
-    const view = { x0: -ox / z, y0: -oy / z, x1: (W - ox) / z, y1: (H - oy) / z, z };
+    const view = { x0: -ox / z, y0: -oy / z, x1: (W - ox) / z, y1: (H - oy) / z, z, ox, oy };
     if (this.showGrid && cam.zoom > 0.3) this.drawGrid(map, view);
     this.drawFeatures(view, timeMs);
-    this.drawEntities(world, view, alpha);
+    this.drawUnits(world, view, alpha, ui?.selected);
+    if (ui?.markers) this.drawMarkers(ui.markers, view, timeMs);
     if (this.hoverTile >= 0) {
       const tx = this.hoverTile % map.W, ty = (this.hoverTile / map.W) | 0;
       ctx.strokeStyle = 'rgba(255,255,255,0.55)';
@@ -138,6 +149,18 @@ export class Renderer {
     ctx.strokeStyle = 'rgba(0,0,0,0.7)';
     ctx.lineWidth = 3 / z;
     ctx.strokeRect(0, 0, map.worldW, map.worldH);
+
+    if (ui?.box) {
+      const d = this.dpr, b = ui.box;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const x = Math.min(b.x0, b.x1) * d, y = Math.min(b.y0, b.y1) * d;
+      const w = Math.abs(b.x1 - b.x0) * d, h = Math.abs(b.y1 - b.y0) * d;
+      ctx.fillStyle = 'rgba(125,255,154,0.08)';
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = SELECT_COLOR;
+      ctx.lineWidth = Math.max(1, d);
+      ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h));
+    }
   }
 
   drawTerrain(map, z, ox, oy, W, H) {
@@ -255,33 +278,97 @@ export class Renderer {
     }
   }
 
-  drawEntities(world, v, alpha) {
-    const ctx = this.ctx;
-    for (const e of world.entities) {
-      const x = e.prevX + (e.x - e.prevX) * alpha, y = e.prevY + (e.y - e.prevY) * alpha;
-      if (x + 60 < v.x0 || x - 60 > v.x1 || y + 60 < v.y0 || y - 60 > v.y1) continue;
-      if (e.kind === 'beacon') this.drawBeacon(e, x, y, alpha, v.z);
+  /** Units, with selection rings and waypoint lines under them. Positions and facings interpolate between ticks. */
+  drawUnits(world, v, alpha, selected) {
+    const ctx = this.ctx, z = v.z, px = 1 / z; // px: one device pixel in world units
+    const icons = z < ICON_ZOOM * this.dpr;
+    const pad = icons ? 10 * px : 40;
+    const shown = [];
+    for (const u of world.entities) {
+      const x = u.prevX + (u.x - u.prevX) * alpha, y = u.prevY + (u.y - u.prevY) * alpha;
+      if (x + pad < v.x0 || x - pad > v.x1 || y + pad < v.y0 || y - pad > v.y1) {
+        if (!(selected?.has(u.id) && u.orders.length)) continue; // off screen, but its waypoint line may not be
+      }
+      shown.push({ u, x, y });
     }
+
+    if (selected?.size) {
+      // Waypoint lines: from each selected unit through its queued stops.
+      ctx.lineWidth = 1.4 * px;
+      ctx.strokeStyle = 'rgba(125,255,154,0.45)';
+      ctx.setLineDash([6 * px, 5 * px]);
+      ctx.beginPath();
+      for (const { u, x, y } of shown) {
+        if (!selected.has(u.id) || !u.orders.length) continue;
+        ctx.moveTo(x, y);
+        for (const o of u.orders) ctx.lineTo(o.x, o.y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(125,255,154,0.75)';
+      ctx.beginPath();
+      for (const { u } of shown) {
+        if (!selected.has(u.id)) continue;
+        for (const o of u.orders) {
+          ctx.moveTo(o.x + 2.5 * px, o.y);
+          ctx.arc(o.x, o.y, 2.5 * px, 0, TAU);
+        }
+      }
+      ctx.fill();
+      // Rings.
+      ctx.strokeStyle = SELECT_COLOR;
+      ctx.lineWidth = 1.5 * px;
+      ctx.beginPath();
+      for (const { u, x, y } of shown) {
+        if (!selected.has(u.id)) continue;
+        const R = icons ? (u.type === 'prime' ? 9 : 6) * this.dpr * px : UNIT_DEFS[u.type].radius * 1.2 + 2.5;
+        ctx.moveTo(x + R, y);
+        ctx.arc(x, y, R, 0, TAU);
+      }
+      ctx.stroke();
+    }
+
+    if (icons) {
+      // Prime last, so it stays on top of its squad.
+      for (const { u, x, y } of shown) if (u.type !== 'prime') drawIcon(ctx, u.type, x, y, this.dpr * px, PALETTES[u.team]);
+      for (const { u, x, y } of shown) if (u.type === 'prime') drawIcon(ctx, u.type, x, y, this.dpr * px, PALETTES[u.team]);
+      return;
+    }
+
+    ctx.fillStyle = 'rgba(0,0,0,0.22)'; // soft shadows
+    ctx.beginPath();
+    for (const { u, x, y } of shown) {
+      const r = UNIT_DEFS[u.type].radius;
+      ctx.moveTo(x + 2 + r * 0.9, y + 3);
+      ctx.arc(x + 2, y + 3, r * 0.9, 0, TAU);
+    }
+    ctx.fill();
+    for (const { u, x, y } of shown) {
+      const a = (u.prevAngle + angleDiff(u.prevAngle, u.angle) * alpha) * RAD_PER_ANGLE; // shortest way round
+      const c = Math.cos(a) * z, s = Math.sin(a) * z;
+      ctx.setTransform(c, s, -s, c, v.ox + x * z, v.oy + y * z);
+      UNIT_SHAPES[u.type](ctx, UNIT_DEFS[u.type].radius, PALETTES[u.team]);
+    }
+    ctx.setTransform(z, 0, 0, z, v.ox, v.oy);
   }
 
-  drawBeacon(e, x, y, alpha, z) {
-    const ctx = this.ctx, col = TEAM_COLORS[e.team];
-    const a = e.prevAngle + (e.angle - e.prevAngle) * alpha;
-    const k = Math.max(1, (16 * this.dpr) / (48 * z)); // keep at least ~16 px across when zoomed out
-    const R = 48 * k, s = k;
-    ctx.globalAlpha = 0.22;
-    ctx.fillStyle = col;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, R - 2 * s, a - 0.8, a); ctx.closePath(); ctx.fill();
-    ctx.globalAlpha = 0.9;
-    ctx.strokeStyle = col;
-    ctx.lineWidth = Math.max(2, 1.5 / z);
-    ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * (R - 2 * s), y + Math.sin(a) * (R - 2 * s)); ctx.stroke();
+  /** Where an order landed: a ring that closes in and fades. */
+  drawMarkers(markers, v, timeMs) {
+    const ctx = this.ctx, px = 1 / v.z;
+    for (const m of markers) {
+      const k = (timeMs - m.t) / MARKER_MS;
+      if (k < 0 || k >= 1) continue;
+      ctx.globalAlpha = 1 - k * k;
+      ctx.strokeStyle = m.queue ? '#ffe27a' : SELECT_COLOR;
+      ctx.lineWidth = 2 * this.dpr * px;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, (6 + 16 * (1 - k)) * this.dpr * px, 0, TAU);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 2 * this.dpr * px, 0, TAU);
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.fill();
+    }
     ctx.globalAlpha = 1;
-    ctx.fillStyle = col;
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.lineWidth = 2 * s;
-    ctx.beginPath(); ctx.moveTo(x, y - 11 * s); ctx.lineTo(x + 9 * s, y); ctx.lineTo(x, y + 11 * s); ctx.lineTo(x - 9 * s, y); ctx.closePath();
-    ctx.fill(); ctx.stroke();
   }
 }

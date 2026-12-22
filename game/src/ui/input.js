@@ -1,30 +1,56 @@
-// Keyboard and mouse. M0 only moves the camera; selection and orders come in M1.
+// Keyboard and mouse. Input moves the camera itself; everything that touches
+// units goes out through the handlers (selection is UI state, orders become
+// commands), so this file never changes the world.
 //   WASD / arrows / screen edge: pan (Shift: faster)
 //   mouse wheel, + and -: zoom
 //   middle-drag: pan
+//   left click / drag: select;  right click: order (Shift: queue)
+//   minimap: left click or drag moves the view, right click orders
 
 const EDGE = 8;          // pixels from the window edge that scroll the view
 const PAN_SPEED = 900;   // screen pixels per second
+const DRAG_PX = 5;       // a left press that travels further than this draws a box
+const DOUBLE_MS = 350;   // second click within this time and distance is a double-click
+const DOUBLE_PX = 8;
+
+/** Keep getting this pointer's events while a button is held, even off the element. */
+function capture(el, e) {
+  try {
+    el.setPointerCapture(e.pointerId);
+  } catch {
+    // The pointer is already gone (released, or synthetic): nothing to capture.
+  }
+}
 
 export class Input {
-  constructor(canvas, camera, onKey) {
+  /**
+   * handlers: { onKey(e), onSelect(sx, sy, shift, double), onSelectBox(box, shift),
+   *             onOrder({ x, y } in world units, queue), minimap }
+   */
+  constructor(canvas, camera, handlers) {
     this.canvas = canvas;
     this.camera = camera;
+    this.h = handlers;
     this.keys = new Set();
     this.mouse = { x: -1, y: -1, inside: false };
-    this.drag = null;
+    this.drag = null;     // middle-button pan
+    this.press = null;    // left button held: where it went down
+    this.box = null;      // { x0, y0, x1, y1 } while drawing a selection box, CSS pixels
+    this.lastClick = { t: -1e9, x: 0, y: 0 };
 
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3', 'Space'].includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
-      if (!e.repeat) onKey(e);
+      if (!e.repeat) handlers.onKey(e);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => {
       this.keys.clear();
       this.mouse.inside = false;
       this.drag = null;
+      this.press = null;
+      this.box = null;
     });
 
     canvas.addEventListener('pointermove', (e) => {
@@ -37,16 +63,45 @@ export class Input {
         this.drag = { x: e.clientX, y: e.clientY };
         camera.clamp();
       }
+      if (this.press) {
+        const dx = e.offsetX - this.press.x, dy = e.offsetY - this.press.y;
+        if (this.box || dx * dx + dy * dy > DRAG_PX * DRAG_PX) {
+          this.box = { x0: this.press.x, y0: this.press.y, x1: e.offsetX, y1: e.offsetY };
+        }
+      }
     });
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button === 1) {
         e.preventDefault();
         this.drag = { x: e.clientX, y: e.clientY };
-        canvas.setPointerCapture(e.pointerId);
+        capture(canvas, e);
+      } else if (e.button === 0) {
+        this.press = { x: e.offsetX, y: e.offsetY };
+        this.box = null;
+        capture(canvas, e);
+      } else if (e.button === 2) {
+        handlers.onOrder(camera.screenToWorld(e.offsetX, e.offsetY), e.shiftKey);
       }
     });
     canvas.addEventListener('pointerup', (e) => {
       if (e.button === 1) this.drag = null;
+      if (e.button !== 0 || !this.press) return;
+      if (this.box) {
+        handlers.onSelectBox({ ...this.box, x1: e.offsetX, y1: e.offsetY }, e.shiftKey);
+      } else {
+        const now = performance.now(), last = this.lastClick;
+        const near = Math.abs(e.offsetX - last.x) <= DOUBLE_PX && Math.abs(e.offsetY - last.y) <= DOUBLE_PX;
+        const double = near && now - last.t < DOUBLE_MS;
+        handlers.onSelect(e.offsetX, e.offsetY, e.shiftKey, double);
+        this.lastClick = double ? { t: -1e9, x: 0, y: 0 } : { t: now, x: e.offsetX, y: e.offsetY };
+      }
+      this.press = null;
+      this.box = null;
+    });
+    canvas.addEventListener('pointercancel', () => {
+      this.press = null;
+      this.box = null;
+      this.drag = null;
     });
     canvas.addEventListener('pointerleave', () => { this.mouse.inside = false; });
     canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // no autoscroll
@@ -56,6 +111,31 @@ export class Input {
       const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
       camera.zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * unit * 0.0015));
     }, { passive: false });
+
+    const mm = handlers.minimap;
+    if (mm) {
+      const mc = mm.canvas;
+      let dragging = false;
+      const look = (e) => {
+        const p = mm.toWorld(e.offsetX, e.offsetY);
+        camera.centreOn(p.x, p.y);
+      };
+      mc.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (e.button === 0) {
+          dragging = true;
+          capture(mc, e);
+          look(e);
+        } else if (e.button === 2) {
+          handlers.onOrder(mm.toWorld(e.offsetX, e.offsetY), e.shiftKey);
+        }
+      });
+      mc.addEventListener('pointermove', (e) => { if (dragging) look(e); });
+      mc.addEventListener('pointerup', (e) => { if (e.button === 0) dragging = false; });
+      mc.addEventListener('pointercancel', () => { dragging = false; });
+      mc.addEventListener('contextmenu', (e) => e.preventDefault());
+      mc.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+    }
   }
 
   update(dt) {
@@ -65,7 +145,7 @@ export class Input {
     if (k.has('KeyD') || k.has('ArrowRight')) dx += 1;
     if (k.has('KeyW') || k.has('ArrowUp')) dy -= 1;
     if (k.has('KeyS') || k.has('ArrowDown')) dy += 1;
-    if (this.mouse.inside && !this.drag && document.hasFocus()) {
+    if (this.mouse.inside && !this.drag && !this.box && document.hasFocus()) {
       if (this.mouse.x < EDGE) dx -= 1;
       if (this.mouse.x > cam.viewW - EDGE) dx += 1;
       if (this.mouse.y < EDGE) dy -= 1;

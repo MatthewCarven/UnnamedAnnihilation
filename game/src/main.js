@@ -6,10 +6,13 @@ import { World } from './sim/world.js';
 import { MAP_SIZES, TICK_MS, TICK_RATE, HEIGHT_SCALE, SEA_LEVEL } from './sim/constants.js';
 import { hashString } from './sim/rng.js';
 import { heightAt, tileIndexAt } from './sim/map.js';
+import { tableFingerprint } from './sim/fmath.js';
 import { Camera } from './render/camera.js';
 import { Renderer } from './render/renderer.js';
+import { Minimap } from './render/minimap.js';
 import { bakeTerrain } from './render/terrain.js';
 import { Input } from './ui/input.js';
+import { Selection, PLAYER_TEAM } from './ui/selection.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
@@ -17,6 +20,9 @@ const debugEl = $('debug');
 
 const camera = new Camera();
 const renderer = new Renderer(canvas);
+const minimap = new Minimap($('minimap'));
+const selection = new Selection();
+const markers = [];        // where recent orders landed: { x, y, t, queue }
 const stats = { fps: 60, simMs: 0, drawMs: 0, genMs: 0, bakeMs: 0 };
 
 let world = null;
@@ -67,6 +73,9 @@ async function newGame(seed) {
   stats.bakeMs = performance.now() - t1;
 
   renderer.setTerrain(terrain, world.map);
+  minimap.setTerrain(terrain, world.map);
+  selection.clear();
+  markers.length = 0;
   camera.setWorld(world.map.worldW, world.map.worldH);
   camera.zoom = 0.55;
   home();
@@ -82,17 +91,39 @@ function onKey(e) {
   if (e.code === 'KeyH') home();
   else if (e.code === 'KeyN') newGame(randomSeed());
   else if (e.code === 'KeyG') renderer.showGrid = !renderer.showGrid;
+  else if (e.code === 'Escape') selection.clear();
   else if (e.code === 'F3' || e.code === 'Backquote') {
     showDebug = !showDebug;
     debugEl.hidden = !showDebug;
   }
 }
 
-const input = new Input(canvas, camera, onKey);
+/** Order the selected units to a world point. The world applies it at the next tick. */
+function issueMove(x, y, queue) {
+  if (!ready || !selection.ids.size) return false;
+  const ok = world.submit({ type: 'move', team: PLAYER_TEAM, ids: selection.sortedIds(), x, y, queue: !!queue });
+  if (ok) markers.push({ x, y, t: performance.now(), queue: !!queue });
+  return ok;
+}
+
+const input = new Input(canvas, camera, {
+  onKey,
+  onSelect: (sx, sy, shift, double) => ready && selection.click(world, camera, sx, sy, shift, double),
+  onSelectBox: (box, shift) => ready && selection.box(world, camera, box, shift),
+  onOrder: (p, queue) => issueMove(p.x, p.y, queue),
+  minimap,
+});
 
 function onResize() {
   renderer.resize(innerWidth, innerHeight);
   camera.setView(innerWidth, innerHeight);
+  minimap.resize(Math.round(Math.min(220, Math.max(140, Math.min(innerWidth, innerHeight) * 0.24))));
+}
+
+function drawAll(alpha, now) {
+  while (markers.length && now - markers[0].t > 1000) markers.shift();
+  renderer.draw(world, camera, alpha, now, { selected: selection.ids, markers, box: input.box });
+  minimap.draw(world, camera, selection.ids);
 }
 addEventListener('resize', onResize);
 onResize();
@@ -106,6 +137,7 @@ function updateDebug(now) {
     `tick ${world.tick} (${TICK_RATE}/s)   checksum ${world.checksum().toString(16)}`,
     `seed ${world.seed}   ${sizeName} ${m.W}×${m.H}   gen ${stats.genMs.toFixed(0)} ms   bake ${stats.bakeMs.toFixed(0)} ms`,
     `zoom ${camera.zoom.toFixed(2)}   wind ${m.wind.min}–${m.wind.max}   water ${(m.waterFraction * 100).toFixed(0)}%`,
+    `units ${world.entities.length}   selected ${selection.ids.size}   flow fields ${world.fields.built}`,
   ];
   if (input.mouse.inside) {
     const p = camera.screenToWorld(input.mouse.x, input.mouse.y);
@@ -144,7 +176,7 @@ function runFrame(now) {
     renderer.hoverTile = tileIndexAt(world.map, p.x, p.y);
   }
   updateDebug(now);
-  renderer.draw(world, camera, acc / TICK_MS, now);
+  drawAll(acc / TICK_MS, now);
   const s2 = performance.now();
 
   if (dt > 0) stats.fps += (1000 / dt - stats.fps) * 0.05;
@@ -164,11 +196,25 @@ window.UA = {
   get ready() { return ready; },
   camera,
   renderer,
+  minimap,
+  selection,
+  input,
   stats,
   newGame,
   hold(on) { hold = on; last = performance.now(); },
   step(n = 1) { for (let i = 0; i < n; i++) world.step(); },
-  draw(alpha = 0) { renderer.draw(world, camera, alpha, performance.now()); },
+  draw(alpha = 0) {
+    lastDebug = 0;
+    updateDebug(performance.now());
+    drawAll(alpha, performance.now());
+  },
+  /** Select the player's units by id (UI state, as a click would). */
+  select(ids) { selection.ids = new Set(ids.filter((id) => world.byId.get(id)?.team === PLAYER_TEAM)); },
+  /** Order the selection to a world point, as a right-click would. */
+  order(x, y, queue = false) { return issueMove(x, y, queue); },
+  /** Where a unit is on screen, in CSS pixels. */
+  screenOf(id) { const u = world.byId.get(id); return u ? camera.worldToScreen(u.x, u.y) : null; },
+  fmathFingerprint: tableFingerprint,
 };
 
 newGame(parseSeed(params.get('seed')) ?? randomSeed());
