@@ -47,3 +47,51 @@
   1 ms. Wheel zoom, keyboard pan, H (home, now also zooms back in), N (new map,
   URL updated) and G all checked. A scripted keypress once seemed to do nothing:
   the pane was throttling frames, not a bug.
+
+## 2026-12-22/23 — M1 movement
+
+- Interrupted once by a laptop reboot; the uncommitted sim files survived
+  intact (checked for truncation and NUL bytes), then went in as a WIP commit.
+- Trig first: `sim/fmath.js`, integer angles (65,536 a turn), quarter-wave
+  sine table from a Taylor series, atan2 from range reduction and a series.
+  Max error 7e-16 against Math.sin; atan2 matches Math.atan2's rounding on
+  100k samples. Node and the browser agree on the table fingerprint.
+- Slopes measured over 450 maps (150 per size): vehicles need 0.58 to link
+  the starts on the worst one, so vehicles get 0.6, bots 1.0. All 24 test maps
+  link for both classes.
+- Units (`sim/defs.js`): Prime, Trooper, Brawler, Skimmer. Each side starts
+  with a Prime, 4 Troopers, 3 Brawlers and 2 Skimmers in front of it,
+  replacing the beacons.
+- Orders are commands applied at the tick boundary and logged; the UI keeps
+  selection to itself and only submits commands.
+- Pathfinding: per-class grids with step masks and connected regions
+  (`sim/grid.js`), flow fields per (class, goal tile) (`sim/flowfield.js`).
+  The first version used a binary heap and took 18 ms (medium) to 35 ms
+  (large); a bucket queue brought that to about 1.5 and 3 ms, with distances
+  identical to a reference Dijkstra.
+- Steering (`sim/movement.js`): string-pulling along the field, turn rate,
+  acceleration and braking, slow for sharp turns, x-then-y moves that stop
+  short of impassable tiles (sliding), a spatial hash for soft separation
+  (idle units give way), "keep right" avoidance of slow or oncoming units,
+  stall recovery. Formations (`sim/formation.js`): grid slots across the
+  direction of travel, matched front-to-back, left-to-right.
+- It worked first time on the crossing test; the one surprise was speed (the
+  heap). 200 units crossing medium seeds 42 and 1234 all arrive (98 s, 114 s)
+  with nothing ever on an impassable tile; the two 100-unit groups pass each
+  other on a ridge without jamming.
+- Headless checks added and each run against a broken sim (a Math.sin in
+  sim, a truncated series, vehicles limited to 0.3, no wall sliding, a clamp
+  ignoring the margin, a NaN speed, brawlers that never start, commands
+  applied a tick early, a hidden counter shared between worlds): all caught.
+  Two first tries missed and taught something: dropping the x^25 term leaves
+  the sine table bit-identical, and the crossing runs rarely touch walls, so
+  a direct wall-sliding check was added.
+- Client: our own vector unit designs, interpolated position and facing,
+  icons below zoom 0.3 (hexagon, circle, square, triangle; the skimmer was a
+  diamond until it looked too like a Rift), selection rings, dashed waypoint
+  lines, order markers, drag box, minimap with camera rectangle.
+- Browser pane (hidden, so driven through `UA.step`/`UA.draw`): drag-select,
+  click, Shift+click, double-click, empty-ground deselect, right-click move
+  and Shift+right-click queue all checked with real mouse input; middle-drag
+  and edge scroll with synthetic events; minimap click moves the view. Draw
+  about 2 ms with 200 units on screen. No console errors from real input.

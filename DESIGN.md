@@ -1,6 +1,6 @@
 # Unnamed Annihilation — design plan
 
-*Draft 1, 2026-12-15. Working title. Nothing built yet; this is the plan to argue with.*
+*Draft 1, 2026-12-15. Working title. M0 and M1 are built (see "Decided"); the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -179,6 +179,46 @@ their code yet.
   world units. Each start sits on a flat pad with four Alloy deposits; Rift vents
   sit dead centre and as a midfield pair; one geothermal vent pair per map.
   Hand-made maps can come later in the same format.
+- **2026-12-23 — Deterministic trig** (Claude, M1). Angles are integers, 65,536
+  to a turn; 0 is east, 16,384 south (screen y runs down). Sine and cosine read
+  a quarter-wave table built at load by a Taylor series; atan2 reduces to an
+  octant, shifts by 30° above tan 15°, and sums a short series, then rounds.
+  Only `+ - * /` and `Math.sqrt`, so every engine gets the same bits; a
+  fingerprint of the table is checked in Node and matched in the browser.
+- **2026-12-23 — Movement classes** (Claude, M1). Measured on 450 generated
+  maps: land slope median about 0.17, 95th percentile 0.58. **Vehicles: slope up
+  to 0.6** (31°), the lowest value that links the two starts on all 450
+  maps (the worst needed 0.58). **Bots: up to 1.0** (45°): only the sheerest
+  cliffs stop them, so they cross ridges vehicles must go round. Nobody
+  enters water yet. Diagonal steps need both side tiles open.
+- **2026-12-23 — Unit speeds** (Claude, M1), world units per second (a tile is
+  32): Prime 54, Trooper 72, Brawler 62, Skimmer 128. Turn rates (°/s): 220,
+  540, 150, 260. Everything drives forward along its facing (no strafing),
+  slows for sharp turns and brakes to stop on its slot.
+- **2026-12-23 — Orders are commands** (Claude, M1). The UI submits
+  `{ type: 'move', team, ids, x, y, queue }`; the world applies it at the next
+  tick and logs it with that tick. A second world fed the log replays the game
+  exactly (checked). This is also the shape lockstep multiplayer will need.
+- **2026-12-23 — Pathfinding** (Claude, M1). One flow field per (class, goal
+  tile), shared by every unit of that class in the order and cached (32
+  fields). Dijkstra with integer costs (10 straight, 14 diagonal, +6 beside a
+  wall, so paths keep off cliff edges) on a bucket queue: about 1.5 ms on a
+  medium map, 3 ms on a large one. Units string-pull: they head for the
+  farthest of the next 12 field steps they can see in a straight line with
+  clearance, or straight for their slot when it's in sight. If a unit makes
+  no progress for 1.5 s it follows the field tile by tile for 3 s.
+- **2026-12-23 — Formations** (Claude, M1). Slots on a loose grid round the
+  goal, rows across the direction of travel, about square (10 units: 4 wide, 3
+  deep), spaced by the group's biggest unit plus 12. A slot must be in the
+  group's region, clear of walls, and in a straight line from the centre.
+  Units are matched to slots front-to-back then left-to-right, so paths don't
+  cross. Units that can't reach their slot because others stand there stop
+  after 2.5 s without progress within 200 units of it.
+- **2026-12-23 — Unit look** (Claude, M1). Our own vector designs in team
+  colours: Prime a six-sided walker with shoulder pods and a bright core,
+  Trooper a two-footed bot with a long rifle, Brawler a tracked hull with a
+  round turret, Skimmer an arrowhead buggy. Zoomed out they become hexagon,
+  circle, square and triangle icons.
 
 ## Open questions
 
