@@ -82,7 +82,7 @@ export class Combat {
       order = u.orders[0];
     }
 
-    if (order && order.kind === 'overcharge' && this.useSpecial(u, def, order)) {
+    if (order && order.kind === 'surge' && this.useSpecial(u, def, order)) {
       this.coolGun(u, wp);
       return;
     }
@@ -411,7 +411,7 @@ export class Combat {
     return p;
   }
 
-  /** The Prime's Overcharge: walk into range, turn to face, fire once. True while it has the turret. */
+  /** The Prime's Surge Shot: walk into range, turn to face, fire once. True while it has the turret. */
   useSpecial(u, def, order) {
     const w = this.world, sp = def.special;
     const foe = order.target ? w.byId.get(order.target) : null;
@@ -432,7 +432,7 @@ export class Combat {
     if (foe) this.aimAt(u, sp, foe);
     else this.aimAtPoint(u, order.x, order.y, z);
     if (this.traverse(u, sp, this.aim.angle, true)) {
-      // POWER HOOK (M3): Overcharge costs a big gulp of Power. Until then the
+      // POWER HOOK (M3): Surge Shot costs a big gulp of Power. Until then the
       // cooldown is the only limit.
       const p = this.launch(u, sp, this.aim.angle, this.aim.dist, this.aim.z);
       // Aimed at a spot on the ground: go off there, not somewhere past it.

@@ -29,7 +29,7 @@ resources and look are our own — nothing lifted from it.
 | Resource | Where it comes from | What it's for | What it does to the game |
 |---|---|---|---|
 | **Alloy** | Extractors on fixed deposits; reclaiming wrecks and rocks | Everything | Map control: deposits are worth fighting over |
-| **Power** | Solar, wind (varies by map), geothermal vents, fusion (T2) | Building drains it; lasers, rotary spin-up and the commander's Overcharge spend it per shot | Big guns need big generators, which are big targets |
+| **Power** | Solar, wind (varies by map), geothermal vents, fusion (T2) | Building drains it; lasers, rotary spin-up and the commander's Surge Shot spend it per shot | Big guns need big generators, which are big targets |
 | **Isotope** | Isotope Taps on a few Rift vents (T2); or a Synthesizer that turns lots of Power into a trickle | T3 units, superweapons, shields | A late-game objective in the middle of the map |
 
 **Flow rules.** A builder has a work rate. Building something drains its cost spread
@@ -70,12 +70,12 @@ extreme (the superweapons reach most of the map).
 
 | Unit | Role | Rotary version |
 |---|---|---|
-| **Prime** (commander) | Builds all of T1. Rifle, plus Overcharge: one huge shot for a big gulp of Power. Explodes hard. Lose it, lose the game (default mode) | — |
+| **Prime** (commander) | Builds all of T1. Rifle, plus Surge Shot: one huge shot for a big gulp of Power. Explodes hard. Lose it, lose the game (default mode) | — |
 | Builder Bot / Builder Rover | Construction; bot is cheap and climbs, rover is faster and tougher | — |
 | Trooper | Light rifle bot, cheap swarm | **Chatter** — minigun bot |
-| Rocketeer | Rocket bot, good vs vehicles, can shoot at air later | — |
+| Stovepipe | Rocket bot, good vs vehicles, can shoot at air later | — |
 | Gadfly | Fast scout buggy | — |
-| Anvil | Light tank | **Grinder** — light gatling tank |
+| Anvil | Light tank | **Riveter** — light gatling tank |
 | Flak Wagon | Mobile anti-air (matters once air arrives) | — |
 | Pulse Tower | Light laser turret, Power per shot | **Spinner Post** — light gatling turret |
 | Barricade, Radar Mast | Wall segment; radar | — |
@@ -234,7 +234,7 @@ their code yet.
   ground: on generated maps that leaves about 90% of 200-unit shots clear and
   80% of 300-unit ones, so ridges matter without being a nuisance.
 - **2026-12-23 — Friendly fire** (Claude, M2). Shots pass your own units by.
-  Splash from a shot a unit chose to fire spares its own side. The Overcharge,
+  Splash from a shot a unit chose to fire spares its own side. The Surge Shot,
   which you aim yourself, and a dying Prime hurt everybody. Splash falls off in a
   straight line to 20% at the rim.
 - **2026-12-23 — Rotary numbers** (Claude, M2). Cold rate 20% of full; 2.2 to 4 s
@@ -243,15 +243,15 @@ their code yet.
   but only 70 to 80% of it in the first second (the Drumfire 28%), with about 15%
   less range and two to five times the spread. One against one the rotary wins;
   at equal cost (7 to 5, in the open) Chatters mostly beat Troopers and Anvils
-  mostly beat Grinders. Power upkeep waits for M3: the places it goes are marked
+  mostly beat Riveters. Power upkeep waits for M3: the places it goes are marked
   `POWER HOOK` in `combat.js`.
 - **2026-12-23 — Turrets and steadiness** (Claude, M2). Vehicles' turrets turn all
-  the way round. Bots twist: Trooper and Chatter 70° either side, Rocketeer 25°,
+  the way round. Bots twist: Trooper and Chatter 70° either side, Stovepipe 25°,
   Prime 120°. A standing unit turns its hull when its gun can't reach. Artillery
   must stand still to fire, and can't hit anything nearer than 190.
 - **2026-12-23 — Orders** (Claude, M2). Move shoots on the way without stopping;
   attack-move stops for whatever comes in range; attack chases one unit to 93% of
-  range; idle units shoot but hold their ground. An Overcharge cuts in ahead of
+  range; idle units shoot but hold their ground. A Surge Shot cuts in ahead of
   the current orders, which then carry on; its 30 s recharge stands in for a
   Power cost.
 - **2026-12-23 — Wrecks** (Claude, M2). Every dead unit leaves one, holding a fixed
@@ -266,14 +266,14 @@ their code yet.
 |---|---|---|---|---|---|---|
 | Trooper | 110 | 215 | 18 | 1.15 s | | |
 | **Chatter** | 150 | 185 | 3.5 | 0.1 s | | rotary: 2.2 s up, 7 s of heat, 2.6 s vent |
-| Rocketeer | 105 | 310 | 60 | 2.8 s | 20 | 40% damage to bots |
+| Stovepipe | 105 | 310 | 60 | 2.8 s | 20 | 40% damage to bots |
 | Gadfly | 110 | 175 | 4.5 | 0.32 s | | |
 | Anvil | 460 | 250 | 40 | 1.75 s | 24 | |
-| **Grinder** | 560 | 215 | 9 | 0.15 s | | rotary: 2.4 s up, 8 s of heat, 3 s vent |
+| **Riveter** | 560 | 215 | 9 | 0.15 s | | rotary: 2.4 s up, 8 s of heat, 3 s vent |
 | Howler | 240 | 190–900 | 72 | 4.6 s | 54 | strays 3.5% of the distance |
 | **Drumfire** | 270 | 190–760 | 30 | 0.6 s | 38 | strays 7.5%; rotary: 4 s up, 10 s of heat, 4.5 s vent |
 | Prime | 3500 | 265 | 24 | 0.6 s | | dies with a blast: 900 over 260 |
-| Overcharge | | 300 | 700 | 30 s | 75 | the Prime's, on order only |
+| Surge Shot | | 300 | 700 | 30 s | 75 | the Prime's, on order only |
 
 ## Open questions
 

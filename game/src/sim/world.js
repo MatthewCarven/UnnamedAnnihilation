@@ -11,7 +11,7 @@
 //   { type: 'attackMove', team, ids, x, y, queue }  go there, stopping to fight whatever comes in range
 //   { type: 'attack', team, ids, target, queue }    chase and shoot one enemy unit
 //   { type: 'stop', team, ids }                     drop all orders
-//   { type: 'overcharge', team, ids, x, y, target, queue }  the special shot, at a spot or (target > 0) a unit
+//   { type: 'surge', team, ids, x, y, target, queue }  the special shot, at a spot or (target > 0) a unit
 //
 // Each tick leaves `events` behind (shots, hits, deaths, vents) for the renderer
 // and the sound. The sim never reads them back.
@@ -33,10 +33,10 @@ const STARTING_FORCE = [
   ['prime', 0, 0],
   ['howler', -56, -36], ['drumfire', -56, 36],
   ['gadfly', 8, -110], ['gadfly', 8, 110],
-  ['rocketeer', 32, -48], ['rocketeer', 32, 48],
+  ['stovepipe', 32, -48], ['stovepipe', 32, 48],
   ['trooper', 72, -100], ['chatter', 72, -60], ['trooper', 72, -20],
   ['trooper', 72, 20], ['chatter', 72, 60], ['trooper', 72, 100],
-  ['anvil', 118, -92], ['grinder', 118, -46], ['anvil', 118, 0], ['grinder', 118, 46], ['anvil', 118, 92],
+  ['anvil', 118, -92], ['riveter', 118, -46], ['anvil', 118, 0], ['riveter', 118, 46], ['anvil', 118, 92],
 ];
 
 export class World {
@@ -130,7 +130,7 @@ export class World {
       case 'attackMove': this.applyMove(cmd, units); break;
       case 'attack': this.applyAttack(cmd, units); break;
       case 'stop': this.applyStop(units); break;
-      case 'overcharge': this.applyOvercharge(cmd, units); break;
+      case 'surge': this.applySurge(cmd, units); break;
     }
   }
 
@@ -160,11 +160,11 @@ export class World {
   }
 
   /**
-   * One Overcharge each from the units that have it. It cuts in ahead of the
+   * One Surge Shot each from the units that have it. It cuts in ahead of the
    * current orders, which carry on afterwards; queued, it waits its turn. One
    * that isn't recharged ignores the order unless it's queued.
    */
-  applyOvercharge(cmd, units) {
+  applySurge(cmd, units) {
     let target = 0;
     let x = Math.min(this.map.worldW - 1e-3, Math.max(0, cmd.x));
     let y = Math.min(this.map.worldH - 1e-3, Math.max(0, cmd.y));
@@ -181,11 +181,11 @@ export class World {
       const last = cmd.queue && u.orders.length ? u.orders[u.orders.length - 1] : u;
       const field = this.fieldTowards(u, last.x, last.y, x, y);
       if (!field) continue;
-      const order = { kind: 'overcharge', x, y, field, target };
+      const order = { kind: 'surge', x, y, field, target };
       if (cmd.queue) {
         this.giveOrder(u, order, true);
       } else if (u.charge <= 0) {
-        if (u.orders.length && u.orders[0].kind === 'overcharge') u.orders.shift(); // re-aimed
+        if (u.orders.length && u.orders[0].kind === 'surge') u.orders.shift(); // re-aimed
         u.orders.unshift(order);
         beginLeg(u, this.tick);
       }
@@ -350,7 +350,7 @@ export class World {
   }
 }
 
-const ORDER_KINDS = ['move', 'attackMove', 'attack', 'overcharge'];
+const ORDER_KINDS = ['move', 'attackMove', 'attack', 'surge'];
 
 /** A validated, copied command, or null. Commands are plain data, so they can be logged and sent. */
 function cleanCommand(cmd) {
@@ -371,7 +371,7 @@ function cleanCommand(cmd) {
       return isId(cmd.target) ? Object.freeze({ type, team, ids, target: cmd.target, queue }) : null;
     case 'stop':
       return Object.freeze({ type, team, ids });
-    case 'overcharge':
+    case 'surge':
       return atPoint
         ? Object.freeze({ type, team, ids, x: cmd.x, y: cmd.y, target: isId(cmd.target) ? cmd.target : 0, queue })
         : null;

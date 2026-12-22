@@ -88,9 +88,9 @@ const WEAPON_ROWS = {
     turn: 260, swing: 120, muzzle: [19, 22], size: 2, look: 'shell',
   },
   // The Prime's player-triggered shot. `cooldown` stands in for its Power cost until M3.
-  overcharge: {
+  surge: {
     range: 300, damage: 700, speed: 440, spread: 0, splash: 75, hurtsFriends: true, cooldown: 30,
-    turn: 260, swing: 120, muzzle: [19, 22], size: 5, look: 'overcharge',
+    turn: 260, swing: 120, muzzle: [19, 22], size: 5, look: 'surge',
   },
 };
 
@@ -148,7 +148,7 @@ export const UNIT_DEFS = {
   prime: unit({
     name: 'Prime', cls: 'bot', radius: 15, height: 34, mass: 6, hp: 3500, wreck: 400,
     speed: 54, accel: 110, brake: 220, turn: 220,
-    weapon: 'primeRifle', special: 'overcharge', blast: { damage: 900, splash: 260 },
+    weapon: 'primeRifle', special: 'surge', blast: { damage: 900, splash: 260 },
   }),
   trooper: unit({
     name: 'Trooper', cls: 'bot', radius: 8, height: 20, mass: 1, hp: 110, wreck: 12,
@@ -158,8 +158,8 @@ export const UNIT_DEFS = {
     name: 'Chatter', cls: 'bot', radius: 9, height: 20, mass: 1.3, hp: 150, wreck: 17,
     speed: 64, accel: 210, brake: 340, turn: 460, weapon: 'chainRifle',
   }),
-  rocketeer: unit({
-    name: 'Rocketeer', cls: 'bot', radius: 8, height: 20, mass: 1.2, hp: 105, wreck: 18,
+  stovepipe: unit({
+    name: 'Stovepipe', cls: 'bot', radius: 8, height: 20, mass: 1.2, hp: 105, wreck: 18,
     speed: 62, accel: 200, brake: 340, turn: 420, weapon: 'rockets',
   }),
   gadfly: unit({
@@ -170,8 +170,8 @@ export const UNIT_DEFS = {
     name: 'Anvil', cls: 'vehicle', radius: 12, height: 18, mass: 3, hp: 460, wreck: 36,
     speed: 62, accel: 100, brake: 200, turn: 150, weapon: 'cannon',
   }),
-  grinder: unit({
-    name: 'Grinder', cls: 'vehicle', radius: 12, height: 19, mass: 3.3, hp: 560, wreck: 50,
+  riveter: unit({
+    name: 'Riveter', cls: 'vehicle', radius: 12, height: 19, mass: 3.3, hp: 560, wreck: 50,
     speed: 57, accel: 90, brake: 200, turn: 140, weapon: 'chainCannon',
   }),
   howler: unit({

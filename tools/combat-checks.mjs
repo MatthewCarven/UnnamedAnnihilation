@@ -231,7 +231,7 @@ export function combatChecks(check) {
   }
 
   // --- Rotary: ramps up, overheats, vents, recovers. ---
-  for (const type of ['chatter', 'grinder', 'drumfire']) {
+  for (const type of ['chatter', 'riveter', 'drumfire']) {
     const wp = UNIT_DEFS[type].weapon, r = wp.rotary, full = 1 / wp.reload;
     const w = arena();
     const u = w.spawnUnit(type, 0, MID - 100, MID, EAST), foe = dummy(w, 'anvil', 1, MID + (wp.arc ? 200 : 60), MID);
@@ -282,7 +282,7 @@ export function combatChecks(check) {
   }
 
   // --- Single against rotary, face to face: who deals more, when. ---
-  for (const [single, rotary, gap] of [['trooper', 'chatter', 120], ['anvil', 'grinder', 150], ['howler', 'drumfire', 500]]) {
+  for (const [single, rotary, gap] of [['trooper', 'chatter', 120], ['anvil', 'riveter', 150], ['howler', 'drumfire', 500]]) {
     const N = 20;
     // Damage from what each fires in the first `seconds` after its first shot.
     const duel = (seconds) => {
@@ -310,7 +310,7 @@ export function combatChecks(check) {
   battleChecks(check);
 }
 
-// --- Orders, turrets and the Overcharge. ---
+// --- Orders, turrets and the Surge Shot. ---
 function orderChecks(check) {
   // Attack: chase something out of range, kill it, then carry on with the queue.
   {
@@ -335,11 +335,11 @@ function orderChecks(check) {
     const x = v.spawnUnit('anvil', 0, 500, MID), y = v.spawnUnit('anvil', 0, 700, MID);
     v.submit({ type: 'attack', team: 0, ids: [x.id], target: y.id });
     v.submit({ type: 'attack', team: 0, ids: [x.id], target: 999 });
-    v.submit({ type: 'overcharge', team: 0, ids: [x.id], x: 700, y: MID }); // no such gun
+    v.submit({ type: 'surge', team: 0, ids: [x.id], x: 700, y: MID }); // no such gun
     run(v, 3);
-    check(x.orders.length === 0, 'attack: accepted a friend, a missing unit, or an Overcharge from an Anvil');
+    check(x.orders.length === 0, 'attack: accepted a friend, a missing unit, or a Surge Shot from an Anvil');
     const bad = [{ type: 'attack', team: 0, ids: [1] }, { type: 'attack', team: 0, ids: [1], target: -2 }, { type: 'attackMove', team: 0, ids: [1], x: NaN, y: 2 },
-      { type: 'overcharge', team: 0, ids: [1], x: 1 }, { type: 'stop', team: 0, ids: [] }, { type: 'stop', team: -1, ids: [1] }, { type: 'explode', team: 0, ids: [1] }];
+      { type: 'surge', team: 0, ids: [1], x: 1 }, { type: 'stop', team: 0, ids: [] }, { type: 'stop', team: -1, ids: [1] }, { type: 'explode', team: 0, ids: [1] }];
     check(bad.every((c) => v.submit(c) === false), 'commands: a malformed command was accepted');
 
     // Something nobody can walk to: a bot on a plateau too steep for vehicles.
@@ -412,7 +412,7 @@ function orderChecks(check) {
     check(slow === 9, `turret: expected 9 unit types, saw ${slow}`);
   }
 
-  // Overcharge: one shot when ordered, ahead of the current orders, then a long wait.
+  // Surge Shot: one shot when ordered, ahead of the current orders, then a long wait.
   {
     const w = arena();
     const p = w.spawnUnit('prime', 0, 500, MID, EAST);
@@ -421,29 +421,29 @@ function orderChecks(check) {
     foe.cool = close.cool = away.cool = FOREVER;
     w.submit({ type: 'move', team: 0, ids: [p.id], x: 500, y: 1500 });
     run(w, 10);
-    w.submit({ type: 'overcharge', team: 0, ids: [p.id], x: foe.x, y: foe.y, target: foe.id });
+    w.submit({ type: 'surge', team: 0, ids: [p.id], x: foe.x, y: foe.y, target: foe.id });
     let fired = 0, at = 0;
     run(w, 200, () => w.events.forEach((e) => {
-      if (e.type === 'shot' && e.weapon === 'overcharge') {
+      if (e.type === 'shot' && e.weapon === 'surge') {
         fired++;
         at ||= w.tick;
       }
     }));
-    check(fired === 1 && !w.byId.has(foe.id) && !w.byId.has(close.id) && w.byId.has(away.id), `overcharge: fired ${fired}, target ${w.byId.has(foe.id) ? 'alive' : 'dead'}`);
-    check(p.orders.length === 1 && p.orders[0].kind === 'move', 'overcharge: the order it interrupted was lost');
+    check(fired === 1 && !w.byId.has(foe.id) && !w.byId.has(close.id) && w.byId.has(away.id), `surge: fired ${fired}, target ${w.byId.has(foe.id) ? 'alive' : 'dead'}`);
+    check(p.orders.length === 1 && p.orders[0].kind === 'move', 'surge: the order it interrupted was lost');
     // Not ready: ignored. Queued: waits its turn, and for the charge.
-    w.submit({ type: 'overcharge', team: 0, ids: [p.id], x: p.x + 100, y: p.y });
+    w.submit({ type: 'surge', team: 0, ids: [p.id], x: p.x + 100, y: p.y });
     run(w, 2);
-    check(p.orders.length === 1 && p.charge > 0, 'overcharge: accepted while recharging');
-    w.submit({ type: 'overcharge', team: 0, ids: [p.id], x: 700, y: 1500, queue: true });
+    check(p.orders.length === 1 && p.charge > 0, 'surge: accepted while recharging');
+    w.submit({ type: 'surge', team: 0, ids: [p.id], x: 700, y: 1500, queue: true });
     let second = 0;
-    run(w, 900, () => w.events.forEach((e) => { if (e.type === 'shot' && e.weapon === 'overcharge') second ||= w.tick; }));
+    run(w, 900, () => w.events.forEach((e) => { if (e.type === 'shot' && e.weapon === 'surge') second ||= w.tick; }));
     const wait = (second - at) / TICK_RATE;
-    check(second > 0 && wait >= WEAPONS.overcharge.cooldown && wait < WEAPONS.overcharge.cooldown + 10, `overcharge: again after ${wait.toFixed(1)} s, cooldown ${WEAPONS.overcharge.cooldown}`);
-    check(!p.orders.length, 'overcharge: the queued shot never finished');
+    check(second > 0 && wait >= WEAPONS.surge.cooldown && wait < WEAPONS.surge.cooldown + 10, `surge: again after ${wait.toFixed(1)} s, cooldown ${WEAPONS.surge.cooldown}`);
+    check(!p.orders.length, 'surge: the queued shot never finished');
   }
   console.log(`orders attack chases and queues, attack-move stood ${(am.stood / TICK_RATE).toFixed(1)} s to win its fight, move fired ${mv.shots} on the go ` +
-    '(Howler 0), stop, overcharge, turret limits');
+    '(Howler 0), stop, surge, turret limits');
 }
 
 // --- Whole battles: they end, nothing is left over, sides are even, and they replay. ---
@@ -500,8 +500,8 @@ function battleChecks(check) {
     const N = 200;
     const wins = { team0: 0, west: 0, listedFirst: 0 };
     let draws = 0, ticks = 0;
-    const FORCE = [['prime', 0, 0], ['howler', -56, -36], ['drumfire', -56, 36], ['gadfly', 8, -110], ['gadfly', 8, 110], ['rocketeer', 32, -48],
-      ['rocketeer', 32, 48], ['trooper', 72, -60], ['chatter', 72, 0], ['trooper', 72, 60], ['anvil', 118, -46], ['grinder', 118, 0], ['anvil', 118, 46]];
+    const FORCE = [['prime', 0, 0], ['howler', -56, -36], ['drumfire', -56, 36], ['gadfly', 8, -110], ['gadfly', 8, 110], ['stovepipe', 32, -48],
+      ['stovepipe', 32, 48], ['trooper', 72, -60], ['chatter', 72, 0], ['trooper', 72, 60], ['anvil', 118, -46], ['riveter', 118, 0], ['anvil', 118, 46]];
     for (let k = 0; k < N; k++) {
       const westTeam = k & 1, first = (k >> 1) & 1;
       const w = arena(FLAT, 1000 + k);
@@ -551,7 +551,7 @@ function battleChecks(check) {
       if (w.tick % 100 === 0) hunt(w);
       // Some of everything, on top of the hunting.
       const prime = w.entities.find((u) => u.type === 'prime' && u.team === 0), foe = w.entities.find((u) => u.team === 1);
-      if (w.tick % 250 === 120 && prime && foe) w.submit({ type: 'overcharge', team: 0, ids: [prime.id], x: foe.x, y: foe.y, target: foe.id });
+      if (w.tick % 250 === 120 && prime && foe) w.submit({ type: 'surge', team: 0, ids: [prime.id], x: foe.x, y: foe.y, target: foe.id });
       if (w.tick % 300 === 170 && foe) w.submit({ type: 'attack', team: 0, ids: w.entities.filter((u) => u.type === 'anvil').map((u) => u.id), target: foe.id, queue: w.tick > 400 });
       if (w.tick === 700) w.submit({ type: 'stop', team: 1, ids: w.entities.map((u) => u.id) });
     });
@@ -577,7 +577,7 @@ function battleChecks(check) {
   // Performance: 200 units that can't die, all firing. Reported, not gated.
   {
     const w = new World({ seed: 42, size: MAP_SIZES.medium, startingForces: false });
-    const m = w.map, TYPES = ['trooper', 'anvil', 'chatter', 'grinder', 'rocketeer', 'trooper', 'gadfly', 'anvil', 'howler', 'drumfire'];
+    const m = w.map, TYPES = ['trooper', 'anvil', 'chatter', 'riveter', 'stovepipe', 'trooper', 'gadfly', 'anvil', 'howler', 'drumfire'];
     const [s0, s1] = m.starts;
     let fx = s1.x - s0.x, fy = s1.y - s0.y;
     const len = Math.sqrt(fx * fx + fy * fy);

@@ -23,7 +23,7 @@ export class Sound {
     this.lastAt = {};
     this.whines = [];
     try {
-      this.muted = localStorage.getItem('muted') === '1';
+      this.muted = localStorage.getItem('ua-muted') === '1';
     } catch {
       // Storage can be blocked: start with sound on.
     }
@@ -60,7 +60,7 @@ export class Sound {
     this.muted = !this.muted;
     if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : MASTER, this.ctx.currentTime, 0.03);
     try {
-      localStorage.setItem('muted', this.muted ? '1' : '0');
+      localStorage.setItem('ua-muted', this.muted ? '1' : '0');
     } catch {
       // Not remembered, then.
     }
@@ -209,7 +209,7 @@ export class Sound {
     this.hush(t, out, 'lowpass', 2600, 50, 0.3, 3.2, 1.1, true);
   }
 
-  /** Overcharge: two notes sliding past each other, one up, one down, and a crackle between. */
+  /** Surge Shot: two notes sliding past each other, one up, one down, and a crackle between. */
   surge(t, s) {
     const out = this.voice(t, s, 0.5, 0.02, 0.8);
     if (!out) return;
@@ -266,7 +266,7 @@ export class Sound {
       const fresh = w.id !== s.u.id;
       w.id = s.u.id;
       // Bigger guns turn lower. Pitch climbs with the spin.
-      const base = { chatter: 128, grinder: 88, drumfire: 46 }[s.u.type] ?? 90;
+      const base = { chatter: 128, riveter: 88, drumfire: 46 }[s.u.type] ?? 90;
       const f = base * (0.55 + 2.1 * s.u.spin);
       const lag = fresh ? 0.001 : 0.05;
       w.a.frequency.setTargetAtTime(f, now, lag);

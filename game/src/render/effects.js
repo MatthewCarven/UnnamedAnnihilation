@@ -129,8 +129,8 @@ export class Effects {
     const wp = WEAPONS[e.weapon];
     this.kick.set(e.id, now);
     const v = Math.sqrt(e.vx * e.vx + e.vy * e.vy) || 1, dx = e.vx / v, dy = e.vy / v;
-    const big = { bullet: 7, shell: 13, mortar: 20, rocket: 11, overcharge: 34 }[wp.look];
-    this.add(wp.look === 'overcharge' ? 'surge' : 'flash', e.x + dx * big * 0.3, e.y + dy * big * 0.3, now, wp.look === 'overcharge' ? 260 : 75, big, { dx, dy });
+    const big = { bullet: 7, shell: 13, mortar: 20, rocket: 11, surge: 34 }[wp.look];
+    this.add(wp.look === 'surge' ? 'surge' : 'flash', e.x + dx * big * 0.3, e.y + dy * big * 0.3, now, wp.look === 'surge' ? 260 : 75, big, { dx, dy });
     if (wp.look === 'mortar' || wp.look === 'rocket') {
       const back = wp.look === 'rocket' ? -1 : 1; // rockets blow out behind
       for (let k = 0; k < 3; k++) {
@@ -142,7 +142,7 @@ export class Effects {
   hit(world, e, at) {
     const wp = WEAPONS[e.weapon], { x, y } = e;
     const seed = this.n;
-    if (wp.look === 'overcharge') {
+    if (wp.look === 'surge') {
       this.add('surge', x, y, at, 520, wp.splash * 1.5);
       this.add('ring', x, y, at, 480, wp.splash * 1.25, { colour: '150,255,222', width: 5 });
       for (let k = 0; k < 14; k++) this.add('spark', x, y, at, 420 + 260 * rand(seed, k), 0, { ang: rand(seed, k + 20) * TAU, speed: 150 + 190 * rand(seed, k + 40), colour: 1 });
@@ -257,7 +257,7 @@ export class Effects {
     const put = (wp, team, x, y, z, vx, vy) => {
       if (x < v.x0 - 60 || x > v.x1 + 60 || y < v.y0 - 200 || y > v.y1 + 60) return;
       if (wp.look === 'mortar') lobbed.push([x, y, Math.max(0, z - groundZ(map, x, y) - FLAT_Z) * LIFT, team, wp]);
-      else if (wp.look === 'overcharge') orbs.push([x, y, vx, vy]);
+      else if (wp.look === 'surge') orbs.push([x, y, vx, vy]);
       else (layers[wp.look + team] ??= []).push(x, y, vx, vy);
     };
     for (const p of world.shots) {
@@ -324,7 +324,7 @@ export class Effects {
       }
     }
     for (const [x, y, vx, vy] of orbs) {
-      // Overcharge: a green-white lozenge trailing two strands that wind round each other.
+      // Surge Shot: a green-white lozenge trailing two strands that wind round each other.
       const m = 1 / (Math.sqrt(vx * vx + vy * vy) || 1), dx = vx * m, dy = vy * m;
       ctx.drawImage(sprites.surge, x - 17, y - 17, 34, 34);
       for (const side of [-1, 1]) {

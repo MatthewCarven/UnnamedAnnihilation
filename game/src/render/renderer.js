@@ -13,7 +13,7 @@ const WRECK_PALETTES = TEAM_COLORS.map(wreckPalette);
 const SELECT_COLOR = '#7dff9a';
 const FOE_COLOR = '#ff5b4d';
 // Order lines and markers, by kind of order.
-const ORDER_COLORS = { move: '#7dff9a', attackMove: '#ffc46b', attack: FOE_COLOR, overcharge: '#6bf0c8' };
+const ORDER_COLORS = { move: '#7dff9a', attackMove: '#ffc46b', attack: FOE_COLOR, surge: '#6bf0c8' };
 const RING_LIMIT = 8;      // draw weapon ranges for selections up to this size
 const AT_REST = { kick: 0, phase: 0, hot: 0 };
 const MARKER_MS = 650;     // how long an order marker shows
@@ -430,9 +430,9 @@ export class Renderer {
     ctx.setTransform(z, 0, 0, z, v.ox, v.oy);
   }
 
-  /** How far the selected units shoot, if there aren't too many. The Overcharge's own range while it's being aimed. */
+  /** How far the selected units shoot, if there aren't too many. The Surge Shot's own range while it's being aimed. */
   drawRanges(shown, selected, px, armed) {
-    if (selected.size > RING_LIMIT && armed !== 'overcharge') return;
+    if (selected.size > RING_LIMIT && armed !== 'surge') return;
     const ctx = this.ctx;
     const rings = (colour, wanted, pick) => {
       ctx.strokeStyle = colour;
@@ -448,13 +448,13 @@ export class Renderer {
       }
       ctx.stroke();
     };
-    if (armed === 'overcharge') rings('rgba(107,240,200,0.55)', (u) => u.team === 0, (d) => [d.special?.range]);
+    if (armed === 'surge') rings('rgba(107,240,200,0.55)', (u) => u.team === 0, (d) => [d.special?.range]);
     else rings('rgba(255,255,255,0.16)', (u) => selected.has(u.id), (d) => [d.weapon.range, d.weapon.minRange]);
   }
 
   /**
    * Bars over units: health when hurt or selected; under it heat on rotaries
-   * (with a tick for how far they've spun up), and the Prime's Overcharge.
+   * (with a tick for how far they've spun up), and the Prime's Surge Shot.
    */
   drawBars(world, v, alpha, now, selected) {
     const ctx = this.ctx, px = 1 / v.z, d = this.dpr * px;

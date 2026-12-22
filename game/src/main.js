@@ -32,7 +32,7 @@ const stats = { fps: 60, simMs: 0, drawMs: 0, genMs: 0, bakeMs: 0 };
 let world = null;
 let ready = false;
 let hold = false;          // test harness: freeze the loop and drive it by hand
-let armed = null;          // 'attackMove' or 'overcharge': waiting for a click to place it
+let armed = null;          // 'attackMove' or 'surge': waiting for a click to place it
 let notice = { text: '', until: 0 };
 let showDebug = true;
 let acc = 0;
@@ -104,7 +104,7 @@ function onKey(e) {
     else selection.clear();
   } else if (e.code === 'KeyF') armAttackMove();
   else if (e.code === 'KeyX') issueStop();
-  else if (e.code === 'KeyC') armOvercharge();
+  else if (e.code === 'KeyC') armSurge();
   else if (e.code === 'KeyM') say(sound.toggleMute() ? 'Sound off' : 'Sound on');
   else if (e.code === 'KeyK') enemyAttack();
   else if (e.code === 'F3' || e.code === 'Backquote') {
@@ -149,22 +149,22 @@ function armAttackMove() {
   else armed = armed === 'attackMove' ? null : 'attackMove';
 }
 
-/** The units an Overcharge order goes to: the selected Primes, or the player's own if none is selected. */
-function overchargers() {
+/** The units a Surge Shot order goes to: the selected Primes, or the player's own if none is selected. */
+function surgers() {
   const mine = world.entities.filter((u) => u.team === PLAYER_TEAM && UNIT_DEFS[u.type].special);
   const picked = mine.filter((u) => selection.ids.has(u.id));
   return picked.length ? picked : mine;
 }
 
-function armOvercharge() {
-  const primes = overchargers();
-  if (armed === 'overcharge') armed = null;
-  else if (!primes.length) say('Overcharge: your Prime is gone');
+function armSurge() {
+  const primes = surgers();
+  if (armed === 'surge') armed = null;
+  else if (!primes.length) say('Surge Shot: your Prime is gone');
   else if (primes.every((u) => u.charge > 0) && !input.keys.has('ShiftLeft') && !input.keys.has('ShiftRight')) {
-    say(`Overcharge ready in ${Math.ceil(Math.min(...primes.map((u) => u.charge)) / TICK_RATE)} s (Shift+C to queue it)`);
+    say(`Surge Shot ready in ${Math.ceil(Math.min(...primes.map((u) => u.charge)) / TICK_RATE)} s (Shift+C to queue it)`);
   } else {
     if (!selection.ids.size) selection.ids = new Set(primes.map((u) => u.id));
-    armed = 'overcharge';
+    armed = 'surge';
   }
 }
 
@@ -172,7 +172,7 @@ function armOvercharge() {
 function onPlace(p, queue, at) {
   if (!ready || !armed) return;
   const foe = foeAt(at);
-  if (armed === 'overcharge') issue('overcharge', queue, { x: p.x, y: p.y, target: foe ? foe.id : 0 }, overchargers().map((u) => u.id));
+  if (armed === 'surge') issue('surge', queue, { x: p.x, y: p.y, target: foe ? foe.id : 0 }, surgers().map((u) => u.id));
   else if (foe) issue('attack', queue, { target: foe.id });
   else issue('attackMove', queue, { x: p.x, y: p.y });
   if (!queue) armed = null;
@@ -205,7 +205,7 @@ function onResize() {
 
 const PROMPTS = {
   attackMove: 'ATTACK-MOVE: click where to (Shift: queue, right-click or Esc: cancel)',
-  overcharge: 'OVERCHARGE: click a target (Shift: queue, right-click or Esc: cancel)',
+  surge: 'SURGE SHOT: click a target (Shift: queue, right-click or Esc: cancel)',
 };
 
 function drawAll(alpha, now) {

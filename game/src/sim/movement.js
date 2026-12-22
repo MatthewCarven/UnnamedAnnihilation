@@ -274,7 +274,7 @@ export class Mover {
       u.progTick = w.tick; // standing to shoot is not being stuck
       return;
     }
-    if (order.kind === 'attack' || order.kind === 'overcharge') {
+    if (order.kind === 'attack' || order.kind === 'surge') {
       this.checkChase(u, def, order);
       return;
     }

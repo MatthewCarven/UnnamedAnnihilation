@@ -3,7 +3,8 @@
 ## Open
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (third resource, air, factions, name)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
-- [ ] Names to look at again: Rocketeer, Grinder and Overcharge are all names used in other RTS games
+- [ ] Matthew: play a battle in a normal browser window. M2 has only been stepped by script, so real frame rate and feel are unknown
+- [ ] Before it goes on the site: finish checking the unit names against other RTS games. Only part of one list has been read so far. From memory, Ravager and Tempest are both StarCraft II units
 
 ## Milestones (see DESIGN.md)
 - [x] M0 Skeleton — canvas, camera, terrain, fixed-tick loop, Node headless runner (2026-12-15)
@@ -18,7 +19,7 @@
   - [x] Weapons as data; a gatling is a copied row with a `rotary` block
   - [x] Straight and lobbed shots in 2.5D, line of sight, high-ground range, leading
   - [x] Spin-up, heat, venting; turrets apart from the hull
-  - [x] Attack, attack-move, stop, Overcharge; all queue with Shift except stop
+  - [x] Attack, attack-move, stop, Surge Shot; all queue with Shift except stop
   - [x] Death, blasts, wrecks holding Alloy; effects and synthesized sound
   - [x] Headless combat checks, each run against a deliberately broken sim
 - [ ] M3 Economy and building — Alloy/Power/Isotope flow economy, builders, factories, reclaim
@@ -37,7 +38,7 @@
 - [ ] The Prime needs 136 s to cross medium seed 2 (long detour round the lakes); the crossing check allows 150 s
 
 ## Follow-ups from M2
-- [ ] Power (M3): rotary upkeep and the Overcharge's cost go at the `POWER HOOK` marks in `combat.js`; then the 30 s recharge can shrink
+- [ ] Power (M3): rotary upkeep and the Surge Shot's cost go at the `POWER HOOK` marks in `combat.js`; then the 30 s recharge can shrink
 - [ ] Reclaim (M3): `world.wrecks` holds the Alloy; nothing removes a wreck yet, so the list only grows
 - [ ] Idle units don't answer fire from beyond their range: artillery can pick them off. A short leash, or a "return fire" move
 - [ ] Attack-move groups string out by speed and arrive piecemeal (see "move together" above). It decides battles now

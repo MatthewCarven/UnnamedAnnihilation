@@ -180,8 +180,8 @@ export const UNIT_SHAPES = {
     },
   },
 
-  /** Rocketeer: a narrow bot under a wide yoke, with a boxy launch rack at each end of it. */
-  rocketeer: {
+  /** Stovepipe: a narrow bot under a wide yoke, with a boxy launch rack at each end of it. */
+  stovepipe: {
     hull(g, r, p) { feet(g, r, p, -0.05, 0.42); },
     top(g, r, p, a) {
       g.fillStyle = p.deep;
@@ -244,8 +244,8 @@ export const UNIT_SHAPES = {
     },
   },
 
-  /** Grinder: the Anvil's hull with a cut-off nose, a slab-sided turret, and a fat barrel cluster in place of the gun. */
-  grinder: {
+  /** Riveter: the Anvil's hull with a cut-off nose, a slab-sided turret, and a fat barrel cluster in place of the gun. */
+  riveter: {
     hull(g, r, p) {
       tracks(g, r, p, 0.92, 0.5);
       poly(g, [0.86 * r, -0.26 * r, 0.86 * r, 0.26 * r, 0.56 * r, 0.58 * r, -0.86 * r, 0.58 * r, -0.86 * r, -0.58 * r, 0.56 * r, -0.58 * r]);
@@ -345,13 +345,13 @@ export function drawIcon(g, type, x, y, s, p) {
     case 'trooper':
       ellipse(g, x, y, 2.9 * s, 2.9 * s);
       break;
-    case 'rocketeer': {
+    case 'stovepipe': {
       const a = 1.2 * s, b = 3.4 * s;
       poly(g, [x - a, y - b, x + a, y - b, x + a, y - a, x + b, y - a, x + b, y + a, x + a, y + a,
         x + a, y + b, x - a, y + b, x - a, y + a, x - b, y + a, x - b, y - a, x - a, y - a]);
       break;
     }
-    case 'grinder':
+    case 'riveter':
       hollow = true; // falls through
     case 'anvil':
       g.beginPath();

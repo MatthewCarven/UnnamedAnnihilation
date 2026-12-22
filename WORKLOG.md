@@ -98,7 +98,9 @@
 
 ## 2026-12-23 — Unit names made our own
 
-- Some placeholder names turned out to match units in existing games. Renamed
+- Two placeholder names (the light tank and the scout buggy) matched units in an
+  existing game, one was part of a building's name and one was a letter off a unit.
+  Those four were renamed, and three more as a precaution. Renamed
   everywhere, code and docs: the light tank is now the Anvil, the scout buggy the
   Gadfly, the laser sniper the Needle, the jammer vehicle the Murk, the T3 factory
   the Crucible, the heavy tank the Slab, the T3 assault walker the Ironback.
@@ -109,12 +111,12 @@
 
 - Weapons are rows in `sim/defs.js`; the three gatlings are the single-barrel row
   copied, with a `rotary` block and lighter, faster, looser shots. New units:
-  Chatter, Rocketeer, Grinder, Howler, Drumfire. Each side now starts with 18:
-  the Prime, 4 Troopers, 2 Chatters, 2 Rocketeers, 2 Gadflys, 3 Anvils,
-  2 Grinders, a Howler and a Drumfire.
+  Chatter, Stovepipe, Riveter, Howler, Drumfire. Each side now starts with 18:
+  the Prime, 4 Troopers, 2 Chatters, 2 Stovepipes, 2 Gadflys, 3 Anvils,
+  2 Riveters, a Howler and a Drumfire.
 - `sim/combat.js` runs after movement: targets, turrets and triggers for every
   unit, then shots, then all the tick's damage at once. New commands:
-  attackMove, attack, stop, overcharge. Health, turrets, spin, heat, shots,
+  attackMove, attack, stop, surge. Health, turrets, spin, heat, shots,
   wrecks and the RNG state are all in the checksum.
 - Muzzle heights came from measuring how often terrain blocks a flat shot between
   random passable points on eight medium maps: at 8 units up, 77% of 200-unit
@@ -122,8 +124,8 @@
 - Balance was tuned on a flat-ground bench of duels and group fights. First try:
   troopers beat tanks at equal cost and gatlings lost every equal-cost fight.
   Tanks got tougher, single barrels a bigger, slower first shot, gatlings more
-  damage and health. Now troopers and rocketeers are roughly even with Anvils at
-  equal cost, and troopers beat rocketeers.
+  damage and health. Now troopers and stovepipes are roughly even with Anvils at
+  equal cost, and troopers beat stovepipes.
 - Checks (`tools/combat-checks.mjs`): ridges against straight and lobbed shots,
   landing accuracy, range from high ground, leading, friendly fire, splash
   falloff, mutual kills, blasts, wrecks, rotary timing against the numbers in the
@@ -142,7 +144,18 @@
   unit's own burnt-out shape. Effects are worked out from their age, so there's
   nothing to update per frame. Sound is all WebAudio.
 - Browser pane, with real mouse and keys: attack, queued attack, attack-move (plain
-  and queued), stop, Overcharge and its recharge message, mute, and the K key.
+  and queued), stop, Surge Shot and its recharge message, mute, and the K key.
   Drawing 236 units with about 200 shots up takes 2.4 ms (median). Sound was
   measured through an analyser, not heard: at most 25 voices, silent when muted.
   No console errors.
+
+## 2026-12-23 — M2 reviewed
+
+- Headless checks rerun, all passing. In the browser, with real mouse and keys:
+  box select, attack-move, right-click attack, stop, the Surge Shot and its
+  recharge message, and the enemy-squad key. No console errors.
+- Renamed after a search found the old names in other RTS games: the rocket bot is
+  the Stovepipe, the light gatling tank the Riveter, the Prime's big shot the Surge
+  Shot. A search for the first two new names found nothing; Surge Shot wasn't searched.
+- Not tested: the game running in real time (the browser pane stayed hidden and drew
+  no frames, so it was stepped by script) and how it sounds.

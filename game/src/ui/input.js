@@ -6,7 +6,7 @@
 //   middle-drag: pan
 //   left click / drag: select;  right click: order (Shift: queue)
 //   minimap: left click or drag moves the view, right click orders
-//   while an order is armed (attack-move, Overcharge): left click places it,
+//   while an order is armed (attack-move, Surge Shot): left click places it,
 //   on the map or the minimap; right click calls it off
 
 const EDGE = 8;          // pixels from the window edge that scroll the view
