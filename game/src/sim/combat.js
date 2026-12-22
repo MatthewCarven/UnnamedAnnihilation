@@ -488,7 +488,7 @@ export class Combat {
     if (victim) victim.dmgIn += wp.damage * (wp.vs ? wp.vs[UNIT_DEFS[victim.type].cls] ?? 1 : 1);
     if (wp.splash) this.splash(x, y, z, wp.damage, wp.splash, wp.vs, wp.hurtsFriends ? -1 : p.team, victim, p.owner);
     w.events.push({
-      type: 'hit', weapon: wp.key, shot: p.id, what, id: victim ? victim.id : 0,
+      type: 'hit', weapon: wp.key, shot: p.id, team: p.team, what, id: victim ? victim.id : 0,
       x, y, z, px: x0, py: y0, pz: z0, f,
     });
     return false;
