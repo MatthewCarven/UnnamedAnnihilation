@@ -19,10 +19,11 @@ export class ClassGrid {
     this.name = name;
     this.W = W;
     this.H = H;
-    this.passable = new Uint8Array(N);
+    this.ground = new Uint8Array(N);  // the land by itself
     for (let i = 0; i < N; i++) {
-      this.passable[i] = map.heights[i] >= SEA_LEVEL && map.slope[i] <= maxSlope ? 1 : 0;
+      this.ground[i] = map.heights[i] >= SEA_LEVEL && map.slope[i] <= maxSlope ? 1 : 0;
     }
+    this.passable = this.ground.slice();
     // steps[i] has bit d set if a unit on tile i may step in direction d.
     // nearWall marks tiles touching something impassable (or the map edge):
     // paths pay extra to use them, so units keep off cliff edges and shores.

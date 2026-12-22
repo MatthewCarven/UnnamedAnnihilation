@@ -1,0 +1,343 @@
+// What stands on which tile: where a building may go, the building objects
+// themselves, and which neighbours help which.
+//
+// Buildings sit on whole tiles, so an array of "whose tile is this" answers
+// most questions without searching a list.
+
+import { TILE, SEA_LEVEL } from './constants.js';
+import { BUILDING_DEFS, BUILD_SLOPE, NEIGHBOUR_RULES, UNIT_DEFS } from './defs.js';
+import { groundZ } from './map.js';
+import { wallMargin } from './movement.js';
+
+const SNAP_TILES = 3;            // an Extractor jumps to a deposit this close to the cursor
+const DEPOSIT = 1, RIFT = 2, VENT = 3;
+
+// A side's starting base: a small cluster behind its start, [type, tiles right,
+// tiles down] from the Bot Yard's corner, and this many Extractors.
+const BASE_CLUSTER = [['botYard', 0, 0], ['solar', 4, 0], ['battery', 4, 2], ['solar', -2, 0]];
+const BASE_EXTRACTORS = 2;
+const BASE_BEHIND = 5.5;         // tiles from the start, away from the map centre
+const BASE_SEARCH = 16;          // how far round there to look for room
+
+/** Squared distance from a point to the nearest point of a building's footprint. */
+export function footprintDist2(b, x, y) {
+  const dx = Math.max(0, Math.abs(x - b.x) - (b.w * TILE) / 2);
+  const dy = Math.max(0, Math.abs(y - b.y) - (b.h * TILE) / 2);
+  return dx * dx + dy * dy;
+}
+
+/** Is a building finished? */
+export const finished = (b) => b.built >= 1;
+
+export class Plots {
+  constructor(world) {
+    this.world = world;
+    const { W, H } = world.map;
+    this.W = W;
+    this.H = H;
+    this.owner = new Int32Array(W * H);   // id of the building on each tile, 0 for none
+    this.strips = new Uint8Array(W * H);  // how many factories need this tile kept clear
+    this.feature = new Uint8Array(W * H); // what the map has here
+    this.markFeatures(world.map.deposits, DEPOSIT);
+    this.markFeatures(world.map.rifts, RIFT);
+    this.markFeatures(world.map.vents, VENT);
+  }
+
+  /** The Rift vent at the exact centre of the map lies on a corner, so it takes all four tiles. */
+  markFeatures(list, kind) {
+    for (const p of list) {
+      for (let y = Math.floor(p.ty); y <= Math.ceil(p.ty); y++) {
+        for (let x = Math.floor(p.tx); x <= Math.ceil(p.tx); x++) this.feature[y * this.W + x] = kind;
+      }
+    }
+  }
+
+  inMap(tx, ty) {
+    return tx >= 0 && ty >= 0 && tx < this.W && ty < this.H;
+  }
+
+  /** Id of the building on a tile, 0 for none (or off the map). */
+  at(tx, ty) {
+    return this.inMap(tx, ty) ? this.owner[ty * this.W + tx] : 0;
+  }
+
+  // --- where a building may go ---
+
+  /** The footprint's top-left tile for a cursor at a world point. */
+  footprintAt(type, x, y) {
+    const def = BUILDING_DEFS[type];
+    const fit = (tx, ty) => ({
+      tx: Math.min(this.W - def.w, Math.max(0, tx)),
+      ty: Math.min(this.H - def.h, Math.max(0, ty)),
+    });
+    const plain = fit(Math.round(x / TILE - def.w / 2), Math.round(y / TILE - def.h / 2));
+    if (def.role !== 'extractor') return plain;
+
+    // Of every way to cover a deposit in reach: one that's allowed, then the nearest.
+    let best = plain, bestOk = false, bestD = Infinity;
+    for (const p of this.world.map.deposits) {
+      const px = p.x - x, py = p.y - y;
+      if (px * px + py * py > (SNAP_TILES * TILE) * (SNAP_TILES * TILE)) continue;
+      for (let ty = p.ty - def.h + 1; ty <= p.ty; ty++) {
+        for (let tx = p.tx - def.w + 1; tx <= p.tx; tx++) {
+          const at = fit(tx, ty);
+          const cx = (at.tx + def.w / 2) * TILE - x, cy = (at.ty + def.h / 2) * TILE - y;
+          const d = cx * cx + cy * cy, ok = this.canPlace(type, at.tx, at.ty).ok;
+          if (ok === bestOk ? d < bestD : ok) {
+            best = at;
+            bestOk = ok;
+            bestD = d;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * May a building go here? `tiles` has a yes or no for every tile of the
+   * footprint, row by row; `strip` the same for its exit strip (empty if it has
+   * none); `why` is the first thing wrong, in words for the player.
+   */
+  canPlace(type, tx, ty) {
+    const def = BUILDING_DEFS[type];
+    if (!def || !Number.isInteger(tx) || !Number.isInteger(ty)) return { ok: false, why: 'No such building', tiles: [], strip: [] };
+    const tiles = [], strip = [];
+    let why = '';
+    const digs = def.role === 'extractor';
+    if (digs && !this.depositUnder(def, tx, ty)) why = 'Needs an Alloy deposit';
+    const bare = why !== '';
+    for (let y = ty; y < ty + def.h; y++) {
+      for (let x = tx; x < tx + def.w; x++) {
+        const wrong = this.tileTrouble(x, y, digs);
+        tiles.push(!wrong && !bare);
+        why ||= wrong;
+      }
+    }
+    if (def.exit) {
+      const e = def.exit;
+      for (let y = ty + e.dy; y < ty + e.dy + e.h; y++) {
+        for (let x = tx + e.dx; x < tx + e.dx + e.w; x++) {
+          const clear = this.inMap(x, y) && !this.at(x, y) && this.world.grids.vehicle.ground[y * this.W + x] === 1;
+          strip.push(clear);
+          if (!clear) why ||= 'No clear way out of the factory';
+        }
+      }
+    }
+    return { ok: why === '', why, tiles, strip };
+  }
+
+  /** What stops a building using this tile, or ''. */
+  tileTrouble(x, y, digs) {
+    if (!this.inMap(x, y)) return 'Off the map';
+    const { map } = this.world, i = y * this.W + x;
+    if (this.owner[i]) return 'Something is built there';
+    if (this.strips[i]) return 'In the way of a factory';
+    if (map.heights[i] < SEA_LEVEL) return 'Under water';
+    if (map.slope[i] > BUILD_SLOPE) return 'Too steep';
+    switch (this.feature[i]) {
+      case DEPOSIT: return digs ? '' : 'Only an Extractor goes on a deposit';
+      case RIFT: return 'On a Rift vent';
+      case VENT: return 'On a geothermal vent';
+      default: return '';
+    }
+  }
+
+  /** The richest deposit a footprint covers, or null. */
+  depositUnder(def, tx, ty) {
+    let best = null;
+    for (const p of this.world.map.deposits) {
+      if (p.tx < tx || p.ty < ty || p.tx >= tx + def.w || p.ty >= ty + def.h) continue;
+      if (!best || p.richness > best.richness) best = p;
+    }
+    return best;
+  }
+
+  /** Units standing on a rectangle of tiles, or too close to it to be left outside. */
+  unitsOn(tx, ty, w, h) {
+    const x0 = tx * TILE, y0 = ty * TILE, x1 = (tx + w) * TILE, y1 = (ty + h) * TILE;
+    return this.world.entities.filter((u) => {
+      const m = wallMargin(UNIT_DEFS[u.type]);
+      return u.x > x0 - m && u.x < x1 + m && u.y > y0 - m && u.y < y1 + m;
+    });
+  }
+
+  // --- putting buildings up and taking them down ---
+
+  /** Put a building on its tiles. No rules here: the caller has checked, or knows better. */
+  raise(type, team, tx, ty, built) {
+    const w = this.world, def = BUILDING_DEFS[type];
+    if (!def) throw new Error(`unknown building type ${type}`);
+    if (!this.inMap(tx, ty) || !this.inMap(tx + def.w - 1, ty + def.h - 1)) throw new Error(`${type} at ${tx},${ty} is off the map`);
+    const x = (tx + def.w / 2) * TILE, y = (ty + def.h / 2) * TILE;
+    const deposit = def.role === 'extractor' ? this.depositUnder(def, tx, ty) : null;
+    const b = {
+      id: w.nextId++, kind: 'building', type, team, tx, ty, w: def.w, h: def.h,
+      x, y, z: this.baseHeight(def, tx, ty),
+      hp: def.hp, built, dmgIn: 0, dead: false,
+      richness: deposit ? deposit.richness : 0, // Extractors: how good the deposit is
+      links: [], bonus: {},
+      queue: [], progress: 0, working: false,
+      rally: { x, y },
+    };
+    if (def.exit) {
+      // Just past the strip, unless that is off the map.
+      const e = def.exit;
+      b.rally.x = Math.min(w.map.worldW - 1, (tx + e.dx + e.w / 2) * TILE);
+      b.rally.y = Math.min(w.map.worldH - 1, (ty + e.dy + e.h + 1.5) * TILE);
+    }
+    this.eachTile(b, (i) => {
+      if (this.owner[i]) throw new Error(`${type} at ${tx},${ty} is on top of another building`);
+    });
+    this.eachTile(b, (i) => { this.owner[i] = b.id; });
+    this.markStrip(b, 1);
+    w.buildings.push(b);
+    w.byId.set(b.id, b);
+    this.relink();
+    return b;
+  }
+
+  eachTile(b, fn) {
+    for (let y = b.ty; y < b.ty + b.h; y++) for (let x = b.tx; x < b.tx + b.w; x++) fn(y * this.W + x);
+  }
+
+  /** Claim (+1) or give up (-1) a factory's exit strip. */
+  markStrip(b, by) {
+    const e = BUILDING_DEFS[b.type].exit;
+    if (!e) return;
+    for (let y = b.ty + e.dy; y < b.ty + e.dy + e.h; y++) {
+      for (let x = b.tx + e.dx; x < b.tx + e.dx + e.w; x++) if (this.inMap(x, y)) this.strips[y * this.W + x] += by;
+    }
+  }
+
+  /** Buildings are levelled up to the highest ground under them, so none is half buried. */
+  baseHeight(def, tx, ty) {
+    let z = 0;
+    for (let y = 0; y <= def.h * 2; y++) {
+      for (let x = 0; x <= def.w * 2; x++) z = Math.max(z, groundZ(this.world.map, (tx + x / 2) * TILE, (ty + y / 2) * TILE));
+    }
+    return z;
+  }
+
+  // --- neighbours ---
+
+  /** Ids of the buildings sharing an edge with a rectangle of tiles, lowest first. Corners don't count. */
+  touching(tx, ty, w, h) {
+    const ids = [];
+    const look = (x, y) => {
+      const id = this.at(x, y);
+      if (id && !ids.includes(id)) ids.push(id);
+    };
+    for (let x = tx; x < tx + w; x++) {
+      look(x, ty - 1);
+      look(x, ty + h);
+    }
+    for (let y = ty; y < ty + h; y++) {
+      look(tx - 1, y);
+      look(tx + w, y);
+    }
+    return ids.sort((a, b) => a - b);
+  }
+
+  /**
+   * Work out every building's helpers and bonus afresh. It goes by what stands
+   * where and nothing else, so neither the order things were built in nor
+   * another bonus can make a difference.
+   */
+  relink() {
+    const { buildings, byId } = this.world;
+    for (const b of buildings) {
+      b.links = [];
+      b.bonus = {};
+      if (!finished(b)) continue;
+      const near = this.touching(b.tx, b.ty, b.w, b.h).map((id) => byId.get(id)).filter((o) => o.team === b.team && finished(o));
+      for (const rule of NEIGHBOUR_RULES) {
+        if (rule.taker !== BUILDING_DEFS[b.type].role) continue;
+        const givers = near.filter((o) => BUILDING_DEFS[o.type].role === rule.giver).slice(0, rule.cap);
+        for (const o of givers) b.links.push({ id: o.id, rule: rule.key });
+        if (givers.length) b.bonus[rule.key] = bonusOf(rule, givers.length);
+      }
+    }
+  }
+
+  /** The links a building here would make with finished neighbours, leaving out any past a cap. */
+  neighbourPreview(team, type, tx, ty) {
+    const def = BUILDING_DEFS[type], out = [];
+    if (!def) return out;
+    const near = this.touching(tx, ty, def.w, def.h).map((id) => this.world.byId.get(id)).filter((o) => o.team === team && finished(o));
+    for (const rule of NEIGHBOUR_RULES) {
+      let had = 0;
+      for (const o of near) {
+        const role = BUILDING_DEFS[o.type].role;
+        if (rule.giver === def.role && rule.taker === role && o.links.filter((l) => l.rule === rule.key).length < rule.cap) {
+          out.push({ from: 'new', to: 'old', id: o.id, rule: rule.key, step: rule.step });
+        }
+        if (rule.giver === role && rule.taker === def.role && had < rule.cap) {
+          had++;
+          out.push({ from: 'old', to: 'new', id: o.id, rule: rule.key, step: rule.step });
+        }
+      }
+    }
+    return out;
+  }
+
+  // --- starting bases ---
+
+  /** A small finished base for a team: Extractors on its nearest deposits, the rest behind its start. */
+  startingBase(team) {
+    const { map } = this.world, s = map.starts[team];
+    const away = (p) => (p.x - s.x) * (p.x - s.x) + (p.y - s.y) * (p.y - s.y);
+    const near = map.deposits.map((p, i) => ({ p, i, d: away(p) })).sort((a, b) => a.d - b.d || a.i - b.i);
+    const def = BUILDING_DEFS.extractor;
+    let dug = 0;
+    for (const { p } of near) {
+      if (dug === BASE_EXTRACTORS) break;
+      // Of the ways to cover it, the furthest from the start that's free: the middle stays open.
+      const ways = [];
+      for (let ty = p.ty - def.h + 1; ty <= p.ty; ty++) {
+        for (let tx = p.tx - def.w + 1; tx <= p.tx; tx++) {
+          ways.push({ tx, ty, k: ways.length, d: away({ x: (tx + def.w / 2) * TILE, y: (ty + def.h / 2) * TILE }) });
+        }
+      }
+      ways.sort((a, b) => b.d - a.d || a.k - b.k);
+      const way = ways.find((c) => this.roomFor([['extractor', 0, 0]], c.tx, c.ty));
+      if (!way) continue;
+      this.raise('extractor', team, way.tx, way.ty, 1);
+      dug++;
+    }
+
+    let fx = map.worldW / 2 - s.x, fy = map.worldH / 2 - s.y;
+    const len = Math.sqrt(fx * fx + fy * fy) || 1;
+    fx /= len;
+    fy /= len;
+    const ax = s.x / TILE - fx * BASE_BEHIND, ay = s.y / TILE - fy * BASE_BEHIND;
+    // All together if there's room; on awkward ground, each wherever it fits.
+    if (!this.placeGroup(BASE_CLUSTER, team, ax, ay)) {
+      for (const [type] of BASE_CLUSTER) this.placeGroup([[type, 0, 0]], team, ax, ay);
+    }
+  }
+
+  /** May every piece go here, with nobody standing in the way? */
+  roomFor(pieces, tx, ty) {
+    return pieces.every(([type, dx, dy]) => this.canPlace(type, tx + dx, ty + dy).ok &&
+      !this.unitsOn(tx + dx, ty + dy, BUILDING_DEFS[type].w, BUILDING_DEFS[type].h).length);
+  }
+
+  /** Put up a group of finished buildings as near tile (ax, ay) as there's room for. */
+  placeGroup(pieces, team, ax, ay) {
+    const spots = [];
+    for (let dy = -BASE_SEARCH; dy <= BASE_SEARCH; dy++) {
+      for (let dx = -BASE_SEARCH; dx <= BASE_SEARCH; dx++) {
+        spots.push({ tx: Math.round(ax) + dx, ty: Math.round(ay) + dy, k: spots.length, d: dx * dx + dy * dy });
+      }
+    }
+    spots.sort((a, b) => a.d - b.d || a.k - b.k);
+    const at = spots.find((p) => this.roomFor(pieces, p.tx, p.ty));
+    if (!at) return false;
+    for (const [type, dx, dy] of pieces) this.raise(type, team, at.tx + dx, at.ty + dy, 1);
+    return true;
+  }
+}
+
+/** What so many neighbours are worth, without the dust of adding 0.1 three times. */
+const bonusOf = (rule, n) => Math.round(rule.step * n * 1000) / 1000;

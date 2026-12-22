@@ -1,4 +1,4 @@
-// Unit, weapon and movement-class definitions. Data only: the sim reads these,
+// Unit, building, weapon and movement-class definitions. Data only: the sim reads these,
 // the renderer reads `look` and the sizes. Distances are world units (a tile is
 // 32), speeds world units per second, times seconds, angles and turn rates
 // degrees (per second).
@@ -21,7 +21,8 @@ export const CLASS_NAMES = Object.keys(MOVE_CLASSES); // fixed iteration order
 // --- Weapons ---
 //
 //   range, minRange   how far it reaches; high ground adds some (see combat.js)
-//   damage            on a direct hit. vs: multiplier by movement class
+//   damage            on a direct hit. vs: multiplier by movement class, or
+//                     `building`
 //   reload            seconds between shots (at full rate, for a rotary)
 //   speed             of the shot (direct fire). Arc weapons work theirs out
 //   splash            blast radius; damage falls off towards the rim
@@ -131,10 +132,21 @@ export const WEAPONS = Object.fromEntries(Object.entries(WEAPON_ROWS).map(([k, d
 //   wreck             Alloy left in the wreck (reclaimed from M3 on)
 //   weapon, special   keys above; `special` fires only when ordered
 //   blast             what it does when it dies: { damage, splash }
+//   cost, work        what a factory pays for one, spread over the job; and how
+//                     long the job is, in seconds at work rate 1
+//   builds            building types it can put up, at `workRate`, from up to
+//                     `buildRange` away from the footprint's edge
+//   makes             { alloy, power } a second, wherever it is
 
 const unit = (d) => ({
   special: null,
   blast: null,
+  cost: null,
+  work: 0,
+  builds: null,
+  workRate: 0,
+  buildRange: 0,
+  makes: null,
   ...d,
   weapon: WEAPONS[d.weapon],
   ...(d.special ? { special: WEAPONS[d.special] } : {}),
@@ -149,14 +161,18 @@ export const UNIT_DEFS = {
     name: 'Prime', cls: 'bot', radius: 15, height: 34, mass: 6, hp: 3500, wreck: 400,
     speed: 54, accel: 110, brake: 220, turn: 220,
     weapon: 'primeRifle', special: 'surge', blast: { damage: 900, splash: 260 },
+    builds: ['extractor', 'solar', 'silo', 'battery', 'botYard'], workRate: 1, buildRange: 110,
+    makes: { alloy: 1, power: 20 }, // a trickle, so nobody can get stuck for good
   }),
   trooper: unit({
     name: 'Trooper', cls: 'bot', radius: 8, height: 20, mass: 1, hp: 110, wreck: 12,
     speed: 72, accel: 240, brake: 380, turn: 540, weapon: 'rifle',
+    cost: { alloy: 50, power: 400 }, work: 10,
   }),
   chatter: unit({
     name: 'Chatter', cls: 'bot', radius: 9, height: 20, mass: 1.3, hp: 150, wreck: 17,
     speed: 64, accel: 210, brake: 340, turn: 460, weapon: 'chainRifle',
+    cost: { alloy: 70, power: 560 }, work: 14,
   }),
   stovepipe: unit({
     name: 'Stovepipe', cls: 'bot', radius: 8, height: 20, mass: 1.2, hp: 105, wreck: 18,
@@ -184,3 +200,83 @@ export const UNIT_DEFS = {
   }),
 };
 export const UNIT_TYPES = Object.keys(UNIT_DEFS);
+
+// --- Buildings ---
+//
+//   w, h              footprint, in tiles
+//   height, hp        as for units
+//   cost, work        paid as the work is done; seconds for one Prime
+//   role              extractor, generator, silo, battery or factory: what the
+//                     neighbour rules go by
+//   makes             { alloy, power } a second. An extractor's is multiplied by
+//                     the richness of its deposit
+//   stores            { alloy, power } of room it adds
+//   blast             as for units. An unfinished one goes off in proportion
+//   wreck             Alloy in the rubble: a quarter of what it cost
+//   builds, workRate  factories: the units it makes, and how fast
+//   exit              factories: tiles kept clear for what comes out,
+//                     { dx, dy, w, h } from the building's top-left tile
+//
+// `cls` is what weapons' `vs` tables call them.
+
+const NOTHING = Object.freeze({ alloy: 0, power: 0 });
+
+const building = (d) => ({
+  cls: 'building',
+  makes: NOTHING,
+  stores: NOTHING,
+  blast: null,
+  builds: null,
+  workRate: 0,
+  exit: null,
+  wreck: Math.floor(d.cost.alloy / 4),
+  ...d,
+});
+
+export const BUILDING_DEFS = {
+  extractor: building({
+    name: 'Extractor', role: 'extractor', w: 2, h: 2, height: 22, hp: 400,
+    cost: { alloy: 60, power: 400 }, work: 10, makes: { alloy: 2, power: 0 },
+  }),
+  solar: building({
+    name: 'Solar Array', role: 'generator', w: 2, h: 2, height: 14, hp: 260,
+    cost: { alloy: 100, power: 0 }, work: 12, makes: { alloy: 0, power: 20 },
+    blast: { damage: 220, splash: 90 },
+  }),
+  silo: building({
+    name: 'Alloy Silo', role: 'silo', w: 2, h: 2, height: 32, hp: 500,
+    cost: { alloy: 120, power: 300 }, work: 12, stores: { alloy: 1000, power: 0 },
+  }),
+  battery: building({
+    name: 'Battery', role: 'battery', w: 1, h: 1, height: 20, hp: 220,
+    cost: { alloy: 80, power: 600 }, work: 12, stores: { alloy: 0, power: 2000 },
+    blast: { damage: 400, splash: 110 },
+  }),
+  botYard: building({
+    name: 'Bot Yard', role: 'factory', w: 4, h: 3, height: 36, hp: 1600,
+    cost: { alloy: 450, power: 1200 }, work: 30,
+    builds: ['trooper', 'chatter'], workRate: 1, exit: { dx: 0, dy: 3, w: 4, h: 2 },
+  }),
+};
+export const BUILDING_TYPES = Object.keys(BUILDING_DEFS);
+
+/** The steepest ground a building can stand on (rise over run, as map.slope). */
+export const BUILD_SLOPE = 0.35;
+
+/** What each side has to begin with, and the room it has before any storage is built. */
+export const START_STOCK = Object.freeze({ alloy: 1000, power: 1000 });
+export const START_ROOM = Object.freeze({ alloy: 1000, power: 1000 });
+
+/**
+ * The neighbour bonus: a finished `giver` sharing a tile of edge with a finished
+ * `taker` of the same side helps it by `step`, counting up to `cap` neighbours.
+ * Givers and takers are roles; `gun` is any turret that spends Power (none yet).
+ * `key` is what the building's `bonus` table calls it.
+ */
+export const NEIGHBOUR_RULES = [
+  { key: 'factoryPower', giver: 'generator', taker: 'factory', step: 0.1, cap: 3, label: 'less Power' },
+  { key: 'gunPower', giver: 'generator', taker: 'gun', step: 0.1, cap: 3, label: 'less Power a shot' },
+  { key: 'factoryAlloy', giver: 'silo', taker: 'factory', step: 0.05, cap: 3, label: 'less Alloy' },
+  { key: 'extractorAlloy', giver: 'silo', taker: 'extractor', step: 0.05, cap: 3, label: 'more Alloy' },
+  { key: 'generatorPower', giver: 'battery', taker: 'generator', step: 0.05, cap: 3, label: 'more Power' },
+];

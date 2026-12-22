@@ -26,6 +26,8 @@ import { FieldCache } from './flowfield.js';
 import { planFormation } from './formation.js';
 import { Mover, beginLeg, wallMargin } from './movement.js';
 import { Combat } from './combat.js';
+import { Plots } from './buildings.js';
+import { Economy } from './economy.js';
 
 // Each side's opening force, laid out from its start towards the map centre:
 // [type, world units forward, world units to the right].
@@ -40,8 +42,11 @@ const STARTING_FORCE = [
 ];
 
 export class World {
-  /** map: a ready-made map instead of a generated one. combat: false leaves every gun cold (movement tests). */
-  constructor({ seed = 1, size = 192, startingForces = true, map = null, combat = true } = {}) {
+  /**
+   * map: a ready-made map instead of a generated one. combat: false leaves every
+   * gun cold (movement tests). bases: teams that start with a small finished base.
+   */
+  constructor({ seed = 1, size = 192, startingForces = true, map = null, combat = true, bases = [] } = {}) {
     this.seed = seed >>> 0;
     this.map = map ?? generateMap({ seed: this.seed, size });
     this.mapSum = mapChecksum(this.map);
@@ -49,7 +54,8 @@ export class World {
     this.tick = 0;
     this.nextId = 1;
     this.entities = [];         // every unit, in id order
-    this.byId = new Map();      // lookups only; never iterated
+    this.buildings = [];        // every building, finished or not, in id order (ids are shared with units)
+    this.byId = new Map();      // units and buildings: lookups only; never iterated
     this.shots = [];            // in the air, in firing order
     this.nextShotId = 1;
     this.wrecks = [];           // { id, type, team, x, y, angle, turret, alloy, tick }: scenery until M3's reclaim
@@ -59,11 +65,16 @@ export class World {
     this.fields = new FieldCache(this.grids);
     this.mover = new Mover(this);
     this.combat = combat ? new Combat(this) : null;
+    this.plots = new Plots(this);
+    this.economy = new Economy(this);
+    this.econ = this.economy.teams; // by team: stock, room, rates and shares
     this.pending = [];          // commands waiting for their tick
     this.commandLog = [];       // { tick, cmd } as applied
     this.seq = 0;
 
     if (startingForces) this.map.starts.forEach((_, team) => this.spawnStartingForce(team));
+    for (const team of bases) this.plots.startingBase(team);
+    this.economy.countRoom();
   }
 
   spawnStartingForce(team) {
@@ -103,6 +114,31 @@ export class World {
     return u;
   }
 
+  /** Put up a building without asking whether it may go there: for tests and starting bases only. */
+  spawnBuilding(type, team, tx, ty, built = 1) {
+    const b = this.plots.raise(type, team, tx, ty, built);
+    this.economy.countRoom();
+    return b;
+  }
+
+  // --- questions the screen asks (none of these change anything) ---
+
+  /** Top-left tile of a building's footprint for a cursor at a world point: { tx, ty }. */
+  footprintAt(type, x, y) {
+    return this.plots.footprintAt(type, x, y);
+  }
+
+  /** May this building go here? { ok, why, tiles, strip }, one yes or no a tile, row by row. */
+  canPlace(team, type, tx, ty) {
+    void team; // everyone sees everything until there is fog
+    return this.plots.canPlace(type, tx, ty);
+  }
+
+  /** The neighbour bonuses a building here would give and get: [{ from, to, id, rule, step }]. */
+  neighbourPreview(team, type, tx, ty) {
+    return this.plots.neighbourPreview(team, type, tx, ty);
+  }
+
   // --- commands ---
 
   /** Queue a command for the next tick. The only way the UI changes the world. */
@@ -122,7 +158,7 @@ export class World {
     const units = [];
     for (const id of cmd.ids) {
       const u = this.byId.get(id);
-      if (u && u.team === cmd.team) units.push(u);
+      if (u && u.kind === 'unit' && u.team === cmd.team) units.push(u);
     }
     if (!units.length) return;
     switch (cmd.type) {
@@ -144,7 +180,7 @@ export class World {
 
   applyAttack(cmd, units) {
     const foe = this.byId.get(cmd.target);
-    if (!foe || foe.team === cmd.team) return;
+    if (!foe || foe.kind !== 'unit' || foe.team === cmd.team) return;
     for (const u of units) {
       const last = cmd.queue && u.orders.length ? u.orders[u.orders.length - 1] : u;
       const field = this.fieldTowards(u, last.x, last.y, foe.x, foe.y);
@@ -170,7 +206,7 @@ export class World {
     let y = Math.min(this.map.worldH - 1e-3, Math.max(0, cmd.y));
     if (cmd.target) {
       const foe = this.byId.get(cmd.target);
-      if (foe && foe.team !== cmd.team) {
+      if (foe && foe.kind === 'unit' && foe.team !== cmd.team) {
         target = foe.id;
         x = foe.x;
         y = foe.y;
