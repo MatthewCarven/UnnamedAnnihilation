@@ -33,7 +33,8 @@ html, body {
   position: fixed;
   bottom: 8px;
   left: 8px;
-  max-width: calc(100vw - 260px);
+  max-width: calc(100vw - 240px);
+  box-sizing: border-box;
   padding: 4px 10px;
   background: rgba(6, 9, 14, 0.6);
   border-radius: 4px;
@@ -43,10 +44,20 @@ html, body {
   pointer-events: none;
 }
 
+#help b {
+  display: inline-block;
+  min-width: 42px;
+  font-weight: 600;
+  color: #c3d0df;
+}
+
+/* Its height above the help bar is set in main.js: the help wraps on narrow windows. */
 #mode {
   position: fixed;
   bottom: 98px;
   left: 50%;
+  max-width: calc(100vw - 480px);
+  text-align: center;
   transform: translateX(-50%);
   padding: 5px 14px;
   background: rgba(6, 9, 14, 0.8);
@@ -70,6 +81,166 @@ html, body {
   cursor: pointer;
   touch-action: none;
 }
+
+/* --- the top bar --- */
+
+#econ {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  user-select: none;
+  cursor: default;
+}
+
+.res {
+  width: 228px;
+  box-sizing: border-box;
+  padding: 5px 9px 6px;
+  background: rgba(6, 9, 14, 0.82);
+  border: 1px solid rgba(120, 150, 190, 0.28);
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.res .line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.res .icon, .res .icon canvas { display: block; }
+.res .label { color: #aebccc; }
+.res .flag { flex: 1; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; }
+.res .stock { font-size: 15px; font-weight: 600; color: #f2f6fb; }
+.res .room { color: #8293a6; }
+.res .in { color: #86e29a; min-width: 38px; }
+.res .out { color: #ffb48c; min-width: 38px; }
+.res .note { flex: 1; text-align: right; color: #6f8093; }
+
+.meter {
+  height: 7px;
+  margin: 3px 0 2px;
+  background: #1b2430;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.meter div { width: 0; height: 100%; border-radius: 2px; }
+.alloy .meter div { background: linear-gradient(#dde7ef, #9fb0c0); }
+.power .meter div { background: linear-gradient(#ffe48a, #eab22c); }
+
+/* A stall: the whole box goes red and throbs. A full store: amber, and steady. */
+.res.stall {
+  background: rgba(92, 14, 10, 0.9);
+  border-color: #ff6a55;
+  animation: throb 1s ease-in-out infinite alternate;
+}
+
+.res.stall .flag, .res.stall .note { color: #ffd2c8; font-weight: 700; }
+.res.stall .out { color: #ffd0b4; font-weight: 700; }
+.res.stall .label { color: #ffd2c8; }
+.res.full { border-color: rgba(255, 190, 90, 0.85); }
+.res.full .flag, .res.full .note { color: #ffc76e; font-weight: 600; }
+
+@keyframes throb {
+  from { box-shadow: 0 0 0 0 rgba(255, 90, 70, 0.1); }
+  to { box-shadow: 0 0 0 4px rgba(255, 90, 70, 0.45); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .res.stall { animation: none; box-shadow: 0 0 0 3px rgba(255, 90, 70, 0.4); }
+}
+
+/* No room for the debug box beside the top bar: put it underneath. */
+@media (max-width: 1420px) {
+  #debug { top: 78px; }
+}
+
+/* --- the build panel --- */
+
+#panel {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  width: 220px;
+  box-sizing: border-box;
+  padding: 8px;
+  background: rgba(6, 9, 14, 0.84);
+  border: 1px solid rgba(120, 150, 190, 0.28);
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #aebccc;
+  user-select: none;
+  cursor: default;
+}
+
+#panel .head { display: flex; align-items: baseline; gap: 6px; }
+#panel .title { flex: 1; font-size: 14px; font-weight: 600; color: #f2f6fb; }
+#panel .health { font-variant-numeric: tabular-nums; color: #86e29a; }
+#panel .state { margin-top: 1px; min-height: 16px; }
+#panel .meter div { background: linear-gradient(#fff0c4, #ffcf6a); }
+#panel .fact { margin-top: 3px; color: #cdd8e4; }
+#panel .fact.good { color: #8bea9f; }
+#panel .fact.bad { color: #ffb07a; }
+#panel .list { display: flex; flex-direction: column; gap: 4px; margin-top: 7px; }
+#panel .list:empty { display: none; }
+
+#panel .row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px 4px 5px;
+  background: rgba(40, 54, 74, 0.55);
+  border: 1px solid rgba(120, 150, 190, 0.25);
+  border-radius: 4px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+#panel .row:hover { background: rgba(62, 84, 114, 0.75); border-color: rgba(160, 190, 230, 0.6); }
+#panel .row:active { background: rgba(80, 108, 146, 0.85); }
+#panel .row.on { background: rgba(30, 92, 58, 0.75); border-color: #7dff9a; }
+#panel .row.off { opacity: 0.5; cursor: not-allowed; background: rgba(30, 36, 46, 0.55); }
+#panel .pic { flex: none; width: 42px; height: 42px; background: rgba(120, 124, 96, 0.32); border-radius: 3px; }
+#panel .pic canvas { display: block; }
+#panel .text { flex: 1; min-width: 0; }
+#panel .name { display: block; font-size: 13px; font-weight: 600; color: #eef3f9; }
+#panel .cost { display: flex; gap: 9px; font-variant-numeric: tabular-nums; color: #dbe5ee; }
+#panel .cost > span { display: inline-flex; align-items: center; gap: 3px; }
+#panel .cost .power { color: #ffdf85; }
+#panel .cheaper .cost > span > span { text-decoration: underline; text-decoration-color: #7dff9a; text-underline-offset: 2px; }
+#panel .cost > .short { color: #ff8674; font-weight: 600; }
+#panel .blurb { display: block; font-size: 11px; color: #92a3b6; }
+
+#panel kbd {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  min-width: 15px;
+  box-sizing: border-box;
+  padding: 0 4px;
+  border: 1px solid rgba(160, 185, 215, 0.45);
+  border-radius: 3px;
+  font: 600 11px/14px system-ui, sans-serif;
+  text-align: center;
+  color: #cfdae6;
+}
+
+#panel .count { position: absolute; top: 21px; right: 6px; font-size: 13px; font-weight: 700; color: #ffd98a; }
+#panel .queue { margin-top: 6px; padding: 4px 6px; background: rgba(255, 217, 138, 0.09); border-radius: 3px; color: #ffe2a8; }
+#panel .hint { margin-top: 6px; font-size: 11px; color: #7d8da1; }
+#panel .hint:empty { display: none; }
 
 #loading {
   position: fixed;

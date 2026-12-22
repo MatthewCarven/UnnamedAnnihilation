@@ -1,7 +1,9 @@
-// Which of the player's units are selected. This is UI state only: the sim
-// never sees it, and orders reach units only as commands (world.submit).
+// Which of the player's units or buildings are selected: one kind or the other,
+// never a mixture, since they take different orders. This is UI state only: the
+// sim never sees it, and orders go out only as commands (world.submit).
 
-import { UNIT_DEFS } from '../sim/defs.js';
+import { TILE } from '../sim/constants.js';
+import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
 
 export const PLAYER_TEAM = 0;
 const PICK_PX = 6;      // slack around a unit when clicking it, in CSS pixels
@@ -16,18 +18,38 @@ export class Selection {
     this.ids.clear();
   }
 
+  /** The selected units, in id order. */
+  units(world) {
+    return this.sortedIds().map((id) => world.byId.get(id)).filter((u) => u?.kind === 'unit');
+  }
+
+  /** The selected buildings, in id order. */
+  buildings(world) {
+    return this.sortedIds().map((id) => world.byId.get(id)).filter((b) => b?.kind === 'building');
+  }
+
+  /** Selected units that can put up buildings. */
+  builders(world) {
+    return this.units(world).filter((u) => UNIT_DEFS[u.type].builds?.length);
+  }
+
+  /** Selected buildings that make units. */
+  factories(world) {
+    return this.buildings(world).filter((b) => BUILDING_DEFS[b.type].builds?.length);
+  }
+
   /** Selected ids in ascending order, for commands. */
   sortedIds() {
     return [...this.ids].sort((a, b) => a - b);
   }
 
-  /** Forget units that no longer exist. */
+  /** Forget units and buildings that no longer exist. */
   prune(world) {
     for (const id of this.ids) if (!world.byId.has(id)) this.ids.delete(id);
   }
 
   /** The player's unit nearest a screen point, if the point is on or near it; or the enemy's, with foe. */
-  pick(world, cam, sx, sy, foe = false) {
+  pickUnit(world, cam, sx, sy, foe = false) {
     let best = null, bestD = Infinity;
     for (const u of world.entities) {
       if ((u.team !== PLAYER_TEAM) !== foe) continue;
@@ -42,44 +64,66 @@ export class Selection {
     return best;
   }
 
+  /** The building under a screen point: the player's, or the enemy's with foe. */
+  pickBuilding(world, cam, sx, sy, foe = false) {
+    for (const b of world.buildings) {
+      if ((b.team !== PLAYER_TEAM) !== foe) continue;
+      const p = cam.worldToScreen(b.x, b.y);
+      const hw = Math.max((b.w * TILE * cam.zoom) / 2, ICON_PX), hh = Math.max((b.h * TILE * cam.zoom) / 2, ICON_PX);
+      if (Math.abs(p.x - sx) <= hw && Math.abs(p.y - sy) <= hh) return b;
+    }
+    return null;
+  }
+
+  /** Whatever is under a screen point. Units win over buildings. */
+  pick(world, cam, sx, sy, foe = false) {
+    return this.pickUnit(world, cam, sx, sy, foe) ?? this.pickBuilding(world, cam, sx, sy, foe);
+  }
+
   /**
-   * Left click. On a unit: select it (Shift toggles it in or out); double-click
-   * selects every unit of that type on screen (Shift adds them). On empty
-   * ground, or an enemy: clear, unless Shift is held.
+   * Left click. On a unit or building: select it (Shift toggles it in or out);
+   * double-click selects every one of that type on screen (Shift adds them). On
+   * empty ground, or an enemy: clear, unless Shift is held. Shift-clicking a
+   * building with units selected, or the other way round, changes nothing.
    */
   click(world, cam, sx, sy, shift, double) {
-    const u = this.pick(world, cam, sx, sy);
-    if (!u) {
+    const hit = this.pick(world, cam, sx, sy);
+    if (!hit) {
       if (!shift) this.clear();
       return;
     }
+    const [first] = this.ids;
+    if (shift && first !== undefined && world.byId.get(first)?.kind !== hit.kind) return;
     if (double) {
       if (!shift) this.clear();
-      for (const o of world.entities) {
-        if (o.team !== PLAYER_TEAM || o.type !== u.type) continue;
+      for (const o of hit.kind === 'unit' ? world.entities : world.buildings) {
+        if (o.team !== PLAYER_TEAM || o.type !== hit.type) continue;
         const p = cam.worldToScreen(o.x, o.y);
         if (p.x >= 0 && p.y >= 0 && p.x <= cam.viewW && p.y <= cam.viewH) this.ids.add(o.id);
       }
       return;
     }
     if (shift) {
-      if (this.ids.has(u.id)) this.ids.delete(u.id);
-      else this.ids.add(u.id);
+      if (this.ids.has(hit.id)) this.ids.delete(hit.id);
+      else this.ids.add(hit.id);
     } else {
-      this.ids = new Set([u.id]);
+      this.ids = new Set([hit.id]);
     }
   }
 
-  /** Drag box (CSS pixels): select the player's units inside it; Shift adds to the selection. */
+  /** Drag box (CSS pixels): select the player's units inside it, never buildings; Shift adds to the units selected. */
   box(world, cam, b, shift) {
     const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1);
     const y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
-    if (!shift) this.clear();
+    const caught = [];
     for (const u of world.entities) {
       if (u.team !== PLAYER_TEAM) continue;
       const p = cam.worldToScreen(u.x, u.y);
       const r = Math.min(UNIT_DEFS[u.type].radius * cam.zoom, 4); // touching the box is enough
-      if (p.x + r >= x0 && p.x - r <= x1 && p.y + r >= y0 && p.y - r <= y1) this.ids.add(u.id);
+      if (p.x + r >= x0 && p.x - r <= x1 && p.y + r >= y0 && p.y - r <= y1) caught.push(u.id);
     }
+    const keep = shift ? this.units(world).map((u) => u.id) : [];
+    if (shift && !caught.length) return; // an empty Shift-box leaves things as they were
+    this.ids = new Set([...keep, ...caught]);
   }
 }

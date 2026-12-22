@@ -9,8 +9,8 @@
 // Soft shapes are pre-drawn sprites; hard ones (tracers, sparks) are gathered
 // into one path per colour. That keeps hundreds of shots to a few dozen calls.
 
-import { TAU, TICK_MS } from '../sim/constants.js';
-import { UNIT_DEFS, WEAPONS } from '../sim/defs.js';
+import { TAU, TICK_MS, TILE } from '../sim/constants.js';
+import { BUILDING_DEFS, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
 import { groundZ } from '../sim/map.js';
 import { hash2i } from '../sim/rng.js';
 
@@ -99,6 +99,10 @@ export class Effects {
         this.landing.push(e);
         this.hit(world, e, now + e.f * TICK_MS);
       } else if (e.type === 'death') this.death(e, now + TICK_MS);
+      else if (e.type === 'collapse') this.collapse(e, now + TICK_MS);
+      else if (e.type === 'site') this.groundbreak(e, now);
+      else if (e.type === 'built') this.finish(e, now + TICK_MS);
+      else if (e.type === 'produced') this.add('ring', e.x, e.y, now, 420, 20, { colour: '232,241,255', width: 2.2 });
       else if (e.type === 'vent') {
         for (let k = 0; k < 7; k++) this.add('steam', e.x, e.y, now + k * 230, 900, 9 + 5 * rand(this.n, 1), { vx: (rand(this.n, 2) - 0.5) * 16, vy: -18 - 10 * rand(this.n, 3) });
       }
@@ -159,7 +163,7 @@ export class Effects {
       if (e.what === 'ground') this.mark(x, y, s * 0.6, at);
       return;
     }
-    if (e.what === 'unit') {
+    if (e.what === 'unit' || e.what === 'building') {
       const back = Math.atan2(e.py - y, e.px - x);
       for (let k = 0; k < 3; k++) this.add('spark', x, y, at, 150 + 110 * rand(seed, k), 0, { ang: back + (rand(seed, k + 9) - 0.5) * 2, speed: 90 + 90 * rand(seed, k + 5), colour: 0 });
     } else if (e.what === 'ground') {
@@ -202,6 +206,55 @@ export class Effects {
     this.mark(e.x, e.y, R * 0.35, at);
   }
 
+  /** A building is started: dust along its edges. */
+  groundbreak(e, at) {
+    const d = BUILDING_DEFS[e.building], hw = (d.w * TILE) / 2, hh = (d.h * TILE) / 2, n = 4 + d.w * d.h, seed = this.n;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * TAU, x = Math.cos(a), y = Math.sin(a), out = 1 / Math.max(Math.abs(x), Math.abs(y)); // round the rectangle
+      this.add('dust', e.x + x * out * hw, e.y + y * out * hh, at + 60 * rand(seed, k), 750, 13, { vx: x * 26, vy: y * 26, fade: 0.55 });
+    }
+  }
+
+  /** Finished: a ring of light, and a few sparks off the last weld. */
+  finish(e, at) {
+    const d = BUILDING_DEFS[e.building], r = Math.max(d.w, d.h) * TILE * 0.72, seed = this.n;
+    this.add('ring', e.x, e.y, at, 620, r, { colour: '232,241,255', width: 4 });
+    for (let k = 0; k < 6; k++) this.add('spark', e.x, e.y - (d.h * TILE) / 2, at, 300 + 200 * rand(seed, k), 0, { ang: rand(seed, k + 20) * TAU, speed: 60 + 60 * rand(seed, k + 40), colour: 0 });
+  }
+
+  /** A building comes down. The ones full of Power go up instead, as wide as the blast they do. */
+  collapse(e, at) {
+    const w = e.w * TILE, h = e.h * TILE, area = e.w * e.h, blast = e.built >= 1 ? BUILDING_DEFS[e.building].blast : null, seed = this.n;
+    const spot = (k) => [e.x + (rand(seed, k) - 0.5) * w * 0.85, e.y + (rand(seed, k + 50) - 0.5) * h * 0.85];
+    if (e.built < 0.15) { // barely started: a puff
+      this.boom(e.x, e.y, at, 18);
+      return;
+    }
+    const booms = 2 + Math.round(area * 0.6);
+    for (let k = 0; k < booms; k++) {
+      const [x, y] = spot(k);
+      this.boom(x, y, at + k * 70, 24 + 12 * rand(seed, k + 90));
+    }
+    // Dust rolls out from under it.
+    const puffs = 6 + area;
+    for (let k = 0; k < puffs; k++) {
+      const a = (k / puffs) * TAU + rand(seed, k + 130), x = Math.cos(a), y = Math.sin(a);
+      this.add('dust', e.x + x * w * 0.35, e.y + y * h * 0.35, at + 120, 1500 + 700 * rand(seed, k + 160), 24, { vx: x * 44, vy: y * 44, fade: 0.7 });
+    }
+    this.mark(e.x, e.y, Math.max(w, h) * 0.62, at);
+    if (!blast) return;
+    const R = blast.splash;
+    this.add('flash', e.x, e.y, at, 300, R * 1.15, { dx: 0, dy: 0 });
+    this.add('fire', e.x, e.y, at, 620, R * 0.8);
+    this.add('ring', e.x, e.y, at, 620, R, { colour: '255,232,150', width: 8 });
+    for (let k = 0; k < 7; k++) {
+      const a = rand(seed, k + 200) * TAU, d = R * 0.7 * Math.sqrt(rand(seed, k + 210));
+      this.boom(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, at + 60 + d * 2, 26 + 20 * rand(seed, k + 220));
+    }
+    for (let k = 0; k < 20; k++) this.add('spark', e.x, e.y, at, 450 + 500 * rand(seed, k + 240), 0, { ang: rand(seed, k + 270) * TAU, speed: 120 + 230 * rand(seed, k + 300), colour: 0 });
+    this.mark(e.x, e.y, R * 0.7, at);
+  }
+
   mark(x, y, size, t) {
     this.scorch.push({ x, y, size, t, k: this.scorch.length % 3 });
   }
@@ -238,11 +291,59 @@ export class Effects {
       const k = world.wrecks[i], age = now - k.tick * TICK_MS;
       if (age > WRECK_SMOKE_MS) break; // the rest are older
       if (age < 0 || k.x < v.x0 - 60 || k.x > v.x1 + 60 || k.y < v.y0 - 60 || k.y > v.y1 + 60) continue;
-      const r = UNIT_DEFS[k.type].radius, thin = 1 - age / WRECK_SMOKE_MS;
-      for (let n = 0; n < 3; n++) {
-        const p = (age / 1700 + n / 3 + rand(k.id, n)) % 1, s = r * (0.6 + 1.5 * p);
-        ctx.globalAlpha = 0.75 * thin * (1 - p) * Math.min(1, p * 5);
-        ctx.drawImage(sprites.smoke[n], k.x - s + p * 14, k.y - s - p * 36, s * 2, s * 2);
+      const big = k.kind === 'building', r = big ? 13 : UNIT_DEFS[k.type].radius, thin = 1 - age / WRECK_SMOKE_MS;
+      const plumes = big ? Math.max(1, Math.round((k.w * k.h * k.built) / 3)) : 1;
+      for (let m = 0; m < plumes; m++) {
+        const x = big ? k.x + (rand(k.id, m + 60) - 0.5) * k.w * TILE * 0.7 : k.x, y = big ? k.y + (rand(k.id, m + 70) - 0.5) * k.h * TILE * 0.7 : k.y;
+        this.plume(ctx, x, y, r, age, k.id + m * 17, 0.75 * thin);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Three puffs climbing and thinning out, over and over. */
+  plume(ctx, x, y, r, age, seed, strength) {
+    for (let n = 0; n < 3; n++) {
+      const p = (age / 1700 + n / 3 + rand(seed, n)) % 1, s = r * (0.6 + 1.5 * p);
+      ctx.globalAlpha = strength * (1 - p) * Math.min(1, p * 5);
+      ctx.drawImage(sprites.smoke[n], x - s + p * 14, y - s - p * 36, s * 2, s * 2);
+    }
+  }
+
+  /** Where a building's nth hole is: always the same places, so damage builds up rather than jumping about. */
+  hole(b, n) {
+    return [b.x + (rand(b.id, n + 300) - 0.5) * b.w * TILE * 0.66, b.y + (rand(b.id, n + 330) - 0.5) * b.h * TILE * 0.6];
+  }
+
+  /** Burn marks on a damaged building. hurt is 0..1. */
+  drawSoot(ctx, b, w, h, hurt) {
+    const most = 2 + b.w * b.h, n = Math.ceil(most * hurt);
+    for (let k = 0; k < n; k++) {
+      const [x, y] = this.hole(b, k), s = 9 + 9 * rand(b.id, k + 360);
+      ctx.globalAlpha = Math.min(1, most * hurt - k) * 0.85;
+      ctx.drawImage(sprites.scorch[k % 3], x - s, y - s, s * 2, s * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Smoke from buildings under half their health, and flames in the holes of those nearly gone. */
+  drawDamageSmoke(ctx, v, world, now) {
+    if (v.z < 0.2) return;
+    for (const b of world.buildings) {
+      if (b.built < 0.3 || b.x < v.x0 - 90 || b.x > v.x1 + 90 || b.y < v.y0 - 90 || b.y > v.y1 + 90) continue;
+      const left = b.hp / (BUILDING_DEFS[b.type].hp * Math.min(1, b.built));
+      if (left >= 0.5) continue;
+      const fires = 1 + Math.round(((b.w * b.h) / 4) * (left < 0.25 ? 1.5 : 0.7));
+      for (let k = 0; k < fires; k++) {
+        const [x, y] = this.hole(b, k);
+        if (left < 0.25) {
+          const f = 0.7 + 0.3 * Math.sin(now / 70 + k * 2.1 + b.id), s = 10 * f;
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.75 * f;
+          ctx.drawImage(sprites.fire, x - s, y - s * 1.2, s * 2, s * 2);
+          ctx.globalCompositeOperation = 'source-over';
+        }
+        this.plume(ctx, x, y, 9, now + b.id * 311, b.id + k * 13, 0.8 * (1 - left));
       }
     }
     ctx.globalAlpha = 1;

@@ -6,14 +6,18 @@ import { UNIT_DEFS } from '../sim/defs.js';
 import { angleDiff, RAD_PER_ANGLE } from '../sim/fmath.js';
 import { UNIT_SHAPES, drawIcon, teamPalette, wreckPalette } from './units.js';
 import { Effects } from './effects.js';
+import * as bases from './bases.js';
 
 export const TEAM_COLORS = ['#3d8bff', '#ff7a2f'];
+bases.setTeams(TEAM_COLORS);
 const PALETTES = TEAM_COLORS.map(teamPalette);
 const WRECK_PALETTES = TEAM_COLORS.map(wreckPalette);
 const SELECT_COLOR = '#7dff9a';
 const FOE_COLOR = '#ff5b4d';
 // Order lines and markers, by kind of order.
-const ORDER_COLORS = { move: '#7dff9a', attackMove: '#ffc46b', attack: FOE_COLOR, surge: '#6bf0c8' };
+const ORDER_COLORS = {
+  move: '#7dff9a', attackMove: '#ffc46b', attack: FOE_COLOR, surge: '#6bf0c8', build: '#e8f1ff', help: '#e8f1ff', rally: '#9fd0ff',
+};
 const RING_LIMIT = 8;      // draw weapon ranges for selections up to this size
 const AT_REST = { kick: 0, phase: 0, hot: 0 };
 const MARKER_MS = 650;     // how long an order marker shows
@@ -128,9 +132,10 @@ export class Renderer {
   }
 
   /**
-   * ui (optional): { selected: Set of unit ids, markers: [{ x, y, t, queue, kind, id }],
+   * ui (optional): { selected: Set of unit or building ids, markers: [{ x, y, t, queue, kind, id }],
    * box: { x0, y0, x1, y1 } in CSS pixels, or null, hover: id of the enemy under
-   * the pointer, armed: the order waiting for a click, or null }.
+   * the pointer, armed: the order waiting for a click, or null, ghost: the
+   * building being placed, or null, plans: build orders to show, team: whose }.
    */
   draw(world, cam, alpha, timeMs, ui = null) {
     const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height;
@@ -149,13 +154,21 @@ export class Renderer {
     if (this.showGrid && cam.zoom > 0.3) this.drawGrid(map, view);
     this.drawFeatures(view, timeMs);
     const fx = this.effects, now = Effects.clock(world, alpha);
+    const icons = z < ICON_ZOOM * this.dpr;
     fx.drawGround(ctx, view, now);
+    if (!icons) bases.drawExitStrips(ctx, world, view);
     this.drawWrecks(world, view);
+    bases.drawBuildings(ctx, world, view, now, { icons, dpr: this.dpr, fx, selected: ui?.selected, hover: ui?.hover });
+    if (ui?.plans?.length) bases.drawPlans(ctx, ui.plans, view, ui.team, this.dpr);
     this.drawUnits(world, view, alpha, now, ui);
+    bases.drawBeams(ctx, world, view, alpha, now, this.dpr);
     fx.drawWreckSmoke(ctx, view, world, now);
+    fx.drawDamageSmoke(ctx, view, world, now);
     fx.drawShots(ctx, view, world, alpha, PALETTES, this.dpr);
     fx.drawAir(ctx, view, now, this.dpr);
     if (cam.zoom >= ICON_ZOOM * 0.6) this.drawBars(world, view, alpha, now, ui?.selected);
+    if (ui?.ghost) bases.drawGhost(ctx, world, view, ui.ghost, ui.team, timeMs, this.dpr);
+    else bases.drawSelectedLinks(ctx, world, view, ui?.selected, timeMs, this.dpr);
     if (ui?.markers) this.drawMarkers(ui.markers, world, view, timeMs);
     if (this.hoverTile >= 0) {
       const tx = this.hoverTile % map.W, ty = (this.hoverTile / map.W) | 0;
@@ -295,19 +308,26 @@ export class Renderer {
     }
   }
 
-  /** Wrecks: the unit's own shape, burnt out, where it fell. */
+  /** Wrecks: the unit's own shape, burnt out, where it fell. Buildings leave rubble, under the rest. */
   drawWrecks(world, v) {
     const ctx = this.ctx, z = v.z;
     if (z < ICON_ZOOM * this.dpr) {
       const s = 1.5 * this.dpr / z;
       ctx.fillStyle = 'rgba(28,27,27,0.85)';
       ctx.beginPath();
-      for (const k of world.wrecks) if (k.x > v.x0 && k.x < v.x1 && k.y > v.y0 && k.y < v.y1) ctx.rect(k.x - s, k.y - s, s * 2, s * 2);
+      for (const k of world.wrecks) {
+        if (k.x < v.x0 || k.x > v.x1 || k.y < v.y0 || k.y > v.y1) continue;
+        const r = k.kind === 'building' ? Math.max(s, k.h * TILE * 0.36) : s;
+        ctx.rect(k.x - r, k.y - r, r * 2, r * 2);
+      }
       ctx.fill();
       return;
     }
     for (const k of world.wrecks) {
-      if (k.x < v.x0 - 40 || k.x > v.x1 + 40 || k.y < v.y0 - 40 || k.y > v.y1 + 40) continue;
+      if (k.kind === 'building' && k.x > v.x0 - 90 && k.x < v.x1 + 90 && k.y > v.y0 - 90 && k.y < v.y1 + 90) bases.drawRubble(ctx, k, z);
+    }
+    for (const k of world.wrecks) {
+      if (k.kind === 'building' || k.x < v.x0 - 40 || k.x > v.x1 + 40 || k.y < v.y0 - 40 || k.y > v.y1 + 40) continue;
       const shape = UNIT_SHAPES[k.type], r = UNIT_DEFS[k.type].radius * 0.94, p = WRECK_PALETTES[k.team];
       const skew = ((k.id * 7919) % 100) / 100 - 0.5; // the turret has slipped off its ring
       const part = (angle, off, draw) => {
@@ -464,6 +484,7 @@ export class Renderer {
       back.push(x - d, y - d, w + 2 * d, height + 2 * d);
       if (share > 0) (bars[colour] ??= []).push(x, y, w * share, height);
     };
+    bases.buildingBars(world, v, d, selected, bar);
     for (const u of world.entities) {
       const def = UNIT_DEFS[u.type], on = selected?.has(u.id);
       const rot = def.weapon.rotary, warm = rot && (u.heat > 0.01 || u.spin > 0.01), charging = def.special && u.charge > 0;

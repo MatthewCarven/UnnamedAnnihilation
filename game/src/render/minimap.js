@@ -1,6 +1,7 @@
-// The minimap: the whole map from the smallest terrain bake, unit dots and
-// the camera's view as a rectangle. Its own canvas, in a corner of the page.
+// The minimap: the whole map from the smallest terrain bake, buildings, unit
+// dots and the camera's view as a rectangle. Its own canvas, in a corner of the page.
 
+import { TILE } from '../sim/constants.js';
 import { TEAM_COLORS } from './renderer.js';
 
 export class Minimap {
@@ -54,12 +55,30 @@ export class Minimap {
     };
   }
 
+  /** Footprints, to scale but never too small to see, edged in black so they don't read as units. */
+  drawBuildings(world, kx, ky, selected) {
+    const g = this.ctx, d = Math.max(1, Math.round(this.dpr));
+    const boxes = world.buildings.map((b) => {
+      const w = Math.max(3 * d, Math.round(b.w * TILE * kx)), h = Math.max(3 * d, Math.round(b.h * TILE * ky));
+      return { b, w, h, x: Math.round(b.x * kx - w / 2), y: Math.round(b.y * ky - h / 2) };
+    });
+    g.fillStyle = '#0b0e13';
+    for (const s of boxes) g.fillRect(s.x - d, s.y - d, s.w + 2 * d, s.h + 2 * d);
+    for (const s of boxes) {
+      g.globalAlpha = s.b.built < 1 ? 0.55 : 1;
+      g.fillStyle = selected?.has(s.b.id) ? '#ffffff' : TEAM_COLORS[s.b.team];
+      g.fillRect(s.x, s.y, s.w, s.h);
+    }
+    g.globalAlpha = 1;
+  }
+
   draw(world, cam, selected) {
     const g = this.ctx, W = this.canvas.width, H = this.canvas.height;
     if (!this.base || !world) return;
     const m = world.map, kx = W / m.worldW, ky = H / m.worldH;
     g.drawImage(this.base, 0, 0);
 
+    this.drawBuildings(world, kx, ky, selected);
     const dot = Math.max(2, Math.round(2 * this.dpr));
     for (let team = 0; team < TEAM_COLORS.length; team++) {
       g.fillStyle = TEAM_COLORS[team];

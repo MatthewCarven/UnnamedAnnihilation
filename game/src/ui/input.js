@@ -6,8 +6,9 @@
 //   middle-drag: pan
 //   left click / drag: select;  right click: order (Shift: queue)
 //   minimap: left click or drag moves the view, right click orders
-//   while an order is armed (attack-move, Surge Shot): left click places it,
-//   on the map or the minimap; right click calls it off
+//   while an order is armed (attack-move, Surge Shot, a building to place): left
+//   click places it, on the map or the minimap; right click calls it off
+//   panels: what they cover, they keep (see `shield`)
 
 const EDGE = 8;          // pixels from the window edge that scroll the view
 const PAN_SPEED = 900;   // screen pixels per second
@@ -22,6 +23,12 @@ function capture(el, e) {
   } catch {
     // The pointer is already gone (released, or synthetic): nothing to capture.
   }
+}
+
+/** Clicks and the wheel on a panel stop there: no menu, no page zoom, no text selected, no focus taken. */
+export function shield(el) {
+  for (const type of ['contextmenu', 'mousedown', 'dragstart']) el.addEventListener(type, (e) => e.preventDefault());
+  el.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
 }
 
 export class Input {
@@ -152,6 +159,10 @@ export class Input {
     }
   }
 
+  get shift() {
+    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
+
   update(dt) {
     const k = this.keys, cam = this.camera;
     let dx = 0, dy = 0;
@@ -167,7 +178,7 @@ export class Input {
     }
     if (dx || dy) {
       const len = Math.sqrt(dx * dx + dy * dy);
-      const speed = (PAN_SPEED * (k.has('ShiftLeft') || k.has('ShiftRight') ? 2.2 : 1)) / cam.zoom;
+      const speed = (PAN_SPEED * (this.shift ? 2.2 : 1)) / cam.zoom;
       cam.x += (dx / len) * speed * dt;
       cam.y += (dy / len) * speed * dt;
       cam.clamp();

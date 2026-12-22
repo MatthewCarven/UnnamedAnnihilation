@@ -3,18 +3,21 @@
 // frame and interpolates between the last two ticks.
 
 import { World } from './sim/world.js';
-import { UNIT_DEFS } from './sim/defs.js';
+import { BUILDING_DEFS, UNIT_DEFS } from './sim/defs.js';
 import { MAP_SIZES, TICK_MS, TICK_RATE, HEIGHT_SCALE, SEA_LEVEL } from './sim/constants.js';
 import { hashString } from './sim/rng.js';
 import { heightAt, tileIndexAt } from './sim/map.js';
 import { tableFingerprint } from './sim/fmath.js';
 import { Camera } from './render/camera.js';
-import { Renderer } from './render/renderer.js';
+import { Renderer, TEAM_COLORS } from './render/renderer.js';
 import { Minimap } from './render/minimap.js';
 import { bakeTerrain } from './render/terrain.js';
-import { Input } from './ui/input.js';
+import { Input, shield } from './ui/input.js';
+import { Panel } from './ui/panel.js';
+import { Placing, plannedBuilds } from './ui/placing.js';
 import { Selection, PLAYER_TEAM } from './ui/selection.js';
 import { Sound } from './ui/sound.js';
+import { TopBar } from './ui/topbar.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
@@ -26,13 +29,20 @@ const renderer = new Renderer(canvas);
 const minimap = new Minimap($('minimap'));
 const selection = new Selection();
 const sound = new Sound();
+const placing = new Placing();
+const topbar = new TopBar($('econ'), (key) => {
+  sound.cue('warn');
+  say(`Short of ${key === 'alloy' ? 'Alloy' : 'Power'}: everything you're making slows down`, 3500);
+});
+const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make });
+for (const id of ['econ', 'panel']) shield($(id));
 const markers = [];        // where recent orders landed: { x, y, t, queue, kind, id }
 const stats = { fps: 60, simMs: 0, drawMs: 0, genMs: 0, bakeMs: 0 };
 
 let world = null;
 let ready = false;
 let hold = false;          // test harness: freeze the loop and drive it by hand
-let armed = null;          // 'attackMove' or 'surge': waiting for a click to place it
+let armed = null;          // 'attackMove', 'surge' or 'build' (see `placing`): waiting for a click to place it
 let notice = { text: '', until: 0 };
 let showDebug = true;
 let acc = 0;
@@ -69,7 +79,7 @@ async function newGame(seed) {
   await nextPaint();
 
   const t0 = performance.now();
-  world = new World({ seed, size: MAP_SIZES[sizeName] });
+  world = new World({ seed, size: MAP_SIZES[sizeName], bases: [1 - PLAYER_TEAM] });
   const t1 = performance.now();
   $('loading-text').textContent = 'Painting terrain…';
   const terrain = await bakeTerrain(world.map, (p) => {
@@ -82,7 +92,8 @@ async function newGame(seed) {
   minimap.setTerrain(terrain, world.map);
   selection.clear();
   sound.hold();
-  armed = null;
+  topbar.reset();
+  disarm();
   markers.length = 0;
   camera.setWorld(world.map.worldW, world.map.worldH);
   camera.zoom = 0.55;
@@ -100,9 +111,10 @@ function onKey(e) {
   else if (e.code === 'KeyN') newGame(randomSeed());
   else if (e.code === 'KeyG') renderer.showGrid = !renderer.showGrid;
   else if (e.code === 'Escape') {
-    if (armed) armed = null;
+    if (armed) disarm();
     else selection.clear();
-  } else if (e.code === 'KeyF') armAttackMove();
+  } else if (/^(Digit|Numpad)[1-9]$/.test(e.code)) pressNumber(Number(e.code.at(-1)), e.shiftKey);
+  else if (e.code === 'KeyF') armAttackMove();
   else if (e.code === 'KeyX') issueStop();
   else if (e.code === 'KeyC') armSurge();
   else if (e.code === 'KeyM') say(sound.toggleMute() ? 'Sound off' : 'Sound on');
@@ -120,8 +132,10 @@ function say(text, ms = 1600) {
 
 // Orders. All of them go out as commands; the world applies them at the next tick.
 
-/** Submit a command for these units (the selection, if not given) and show where it landed. */
-function issue(type, queue, extra, ids = selection.sortedIds()) {
+const idsOf = (list) => list.map((x) => x.id);
+
+/** Submit a command for these units (the selected ones, if not given) and show where it landed. */
+function issue(type, queue, extra, ids = idsOf(selection.units(world))) {
   if (!ready || !ids.length) return false;
   const ok = world.submit({ type, team: PLAYER_TEAM, ids, queue: !!queue, ...extra });
   if (ok && type !== 'stop') {
@@ -136,17 +150,105 @@ const issueStop = () => issue('stop', false, {});
 /** The enemy under a screen point, if any. */
 const foeAt = (at) => (at ? selection.pick(world, camera, at.x, at.y, true) : null);
 
-/** Right click: attack the enemy there, or move. */
+/** The player's own unfinished building under a screen point, if a builder is selected to work on it. */
+function siteAt(at) {
+  if (!at || !selection.builders(world).length || selection.pickUnit(world, camera, at.x, at.y)) return null;
+  const b = selection.pickBuilding(world, camera, at.x, at.y);
+  return b && b.built < 1 ? b : null;
+}
+
+/** Right click: attack the enemy there, help with the building there, or move. With factories selected, set the rally point. */
 function onOrder(p, queue, at) {
   if (!ready) return;
-  const foe = foeAt(at);
+  if (!selection.units(world).length) {
+    issue('rally', false, { x: p.x, y: p.y }, idsOf(selection.factories(world)));
+    return;
+  }
+  const foe = foeAt(at), site = foe ? null : siteAt(at);
   if (foe) issue('attack', queue, { target: foe.id });
-  else issueMove(p.x, p.y, queue);
+  else if (site) {
+    const builders = idsOf(selection.builders(world));
+    issue('help', queue, { target: site.id }, builders);
+    const others = idsOf(selection.units(world)).filter((id) => !builders.includes(id));
+    issue('move', queue, { x: p.x, y: p.y }, others);
+  } else issueMove(p.x, p.y, queue);
+}
+
+function disarm() {
+  armed = null;
+  placing.stop();
 }
 
 function armAttackMove() {
-  if (!selection.ids.size) say('Attack-move: select some units first');
-  else armed = armed === 'attackMove' ? null : 'attackMove';
+  const was = armed;
+  disarm();
+  if (!selection.units(world).length) say('Attack-move: select some units first');
+  else if (was !== 'attackMove') armed = 'attackMove';
+}
+
+/** A number key: whatever that button on the panel does. */
+function pressNumber(n, shift) {
+  const type = panel.typeFor(n);
+  if (!panel.mode || panel.mode === 'info') say('Select your Prime to build, or a Bot Yard to make bots');
+  else if (!type) return;
+  else if (panel.mode === 'build') armBuild(type);
+  else make(type, shift ? 5 : 1);
+}
+
+/** Start placing a building; the same one again puts it away. */
+function armBuild(type) {
+  if (!ready) return;
+  const same = armed === 'build' && placing.type === type;
+  disarm();
+  if (same) return;
+  armed = 'build';
+  placing.start(type);
+  sound.cue('tick');
+  panel.refresh();
+}
+
+/** Selected units that can put up what's being placed. */
+const placers = () => selection.builders(world).filter((u) => UNIT_DEFS[u.type].builds.includes(placing.type));
+
+/** Aim the ghost at a point on the map, in world units. */
+const aim = (p, queue) => placing.aim(world, PLAYER_TEAM, p.x, p.y, queue);
+
+/** Left click with a building to place. */
+function placeBuilding(p, queue) {
+  const g = aim(p, queue);
+  if (!g.ok) {
+    say(`Can't build there: ${g.why[0].toLowerCase()}${g.why.slice(1)}`);
+    sound.cue('deny');
+    return;
+  }
+  issue('build', queue, { building: g.type, tx: g.tx, ty: g.ty, ...placing.centre }, idsOf(placers()));
+  sound.cue('settle');
+  panel.refresh();
+  if (!queue) disarm();
+}
+
+/** Add bots to the selected factories' queues, one at a time to whichever has least to do; or take the last ones off. */
+function make(type, count) {
+  if (!ready) return;
+  const yards = selection.factories(world).filter((b) => b.built >= 1 && BUILDING_DEFS[b.type].builds.includes(type))
+    .map((b) => ({ id: b.id, has: b.queue.filter((t) => t === type).length, length: b.queue.length, add: 0 }));
+  if (!yards.length) return;
+  for (let k = 0; k < Math.abs(count); k++) {
+    if (count > 0) {
+      const y = yards.reduce((a, b) => (b.length < a.length ? b : a));
+      y.length++;
+      y.add++;
+    } else {
+      const y = yards.filter((b) => b.has > 0).reduce((a, b) => (!a || b.length > a.length ? b : a), null);
+      if (!y) break;
+      y.length--;
+      y.has--;
+      y.add--;
+    }
+  }
+  for (const y of yards) if (y.add) world.submit({ type: 'produce', team: PLAYER_TEAM, ids: [y.id], unit: type, count: y.add });
+  sound.cue(yards.some((y) => y.add) ? 'tick' : 'deny');
+  panel.refresh();
 }
 
 /** The units a Surge Shot order goes to: the selected Primes, or the player's own if none is selected. */
@@ -157,13 +259,14 @@ function surgers() {
 }
 
 function armSurge() {
-  const primes = surgers();
-  if (armed === 'surge') armed = null;
-  else if (!primes.length) say('Surge Shot: your Prime is gone');
-  else if (primes.every((u) => u.charge > 0) && !input.keys.has('ShiftLeft') && !input.keys.has('ShiftRight')) {
+  const primes = surgers(), was = armed;
+  disarm();
+  if (was === 'surge') return;
+  if (!primes.length) say('Surge Shot: your Prime is gone');
+  else if (primes.every((u) => u.charge > 0) && !input.shift) {
     say(`Surge Shot ready in ${Math.ceil(Math.min(...primes.map((u) => u.charge)) / TICK_RATE)} s (Shift+C to queue it)`);
   } else {
-    if (!selection.ids.size) selection.ids = new Set(primes.map((u) => u.id));
+    if (!selection.units(world).length) selection.ids = new Set(primes.map((u) => u.id));
     armed = 'surge';
   }
 }
@@ -171,11 +274,16 @@ function armSurge() {
 /** Left click while an order is armed. Shift queues it and leaves it armed for more. */
 function onPlace(p, queue, at) {
   if (!ready || !armed) return;
+  if (armed === 'build') {
+    if (at) placeBuilding(p, queue);
+    else say('Place buildings on the map itself');
+    return;
+  }
   const foe = foeAt(at);
   if (armed === 'surge') issue('surge', queue, { x: p.x, y: p.y, target: foe ? foe.id : 0 }, surgers().map((u) => u.id));
   else if (foe) issue('attack', queue, { target: foe.id });
   else issue('attackMove', queue, { x: p.x, y: p.y });
-  if (!queue) armed = null;
+  if (!queue) disarm();
 }
 
 /** Until there's an AI (M4): send everything the enemy has at the player's base. */
@@ -192,7 +300,7 @@ const input = new Input(canvas, camera, {
   onOrder,
   armed: () => armed !== null,
   onPlace,
-  onDisarm: () => { armed = null; },
+  onDisarm: disarm,
   onGesture: () => sound.unlock(),
   minimap,
 });
@@ -201,20 +309,35 @@ function onResize() {
   renderer.resize(innerWidth, innerHeight);
   camera.setView(innerWidth, innerHeight);
   minimap.resize(Math.round(Math.min(220, Math.max(140, Math.min(innerWidth, innerHeight) * 0.24))));
+  modeEl.style.bottom = `${$('help').offsetHeight + 18}px`;
 }
 
 const PROMPTS = {
   attackMove: 'ATTACK-MOVE: click where to (Shift: queue, right-click or Esc: cancel)',
   surge: 'SURGE SHOT: click a target (Shift: queue, right-click or Esc: cancel)',
 };
+const prompt = () => (armed === 'build'
+  ? `${BUILDING_DEFS[placing.type].name.toUpperCase()}: click a place for it (Shift: place several, right-click or Esc: cancel)`
+  : PROMPTS[armed]);
 
 function drawAll(alpha, now) {
   while (markers.length && now - markers[0].t > 1000) markers.shift();
-  const pointing = input.mouse.inside && !input.box && (armed || selection.ids.size);
-  const foe = pointing ? foeAt(input.mouse) : null;
-  renderer.draw(world, camera, alpha, now, { selected: selection.ids, markers, box: input.box, hover: foe ? foe.id : 0, armed });
+  if (armed === 'build' && !placers().length) disarm(); // the builder died
+  if (armed === 'build') {
+    if (input.mouse.inside) aim(camera.screenToWorld(input.mouse.x, input.mouse.y), input.shift);
+    else placing.lose();
+  }
+  const pointing = input.mouse.inside && !input.box && armed !== 'build' && (armed || selection.units(world).length);
+  const under = pointing ? foeAt(input.mouse) ?? (armed ? null : siteAt(input.mouse)) : null;
+  const plans = armed === 'build' || selection.builders(world).length ? plannedBuilds(world, PLAYER_TEAM) : [];
+  renderer.draw(world, camera, alpha, now, {
+    selected: selection.ids, markers, box: input.box, hover: under ? under.id : 0, armed, ghost: placing.ghost, plans, team: PLAYER_TEAM,
+  });
   minimap.draw(world, camera, selection.ids);
-  const text = armed ? PROMPTS[armed] : now < notice.until ? notice.text : '';
+  topbar.update(world.econ[PLAYER_TEAM], now);
+  panel.update(world, selection, PLAYER_TEAM, placing.type, now);
+  // A place it can't go says so there and then; that matters more than how to cancel.
+  const text = now < notice.until ? notice.text : armed ? prompt() : '';
   if (modeEl.textContent !== text) modeEl.textContent = text;
   modeEl.hidden = !text;
 }
@@ -238,7 +361,7 @@ function updateDebug(now) {
     `tick ${world.tick} (${TICK_RATE}/s)   checksum ${world.checksum().toString(16)}`,
     `seed ${world.seed}   ${sizeName} ${m.W}×${m.H}   gen ${stats.genMs.toFixed(0)} ms   bake ${stats.bakeMs.toFixed(0)} ms`,
     `zoom ${camera.zoom.toFixed(2)}   wind ${m.wind.min}–${m.wind.max}   water ${(m.waterFraction * 100).toFixed(0)}%`,
-    `units ${world.entities.length}   selected ${selection.ids.size}   flow fields ${world.fields.built}`,
+    `units ${world.entities.length}   buildings ${world.buildings.length}   selected ${selection.ids.size}   flow fields ${world.fields.built}`,
     `shots ${world.shots.length}   wrecks ${world.wrecks.length}   effects ${renderer.effects.bits.length}   sound ${sound.muted ? 'off' : sound.ctx ? 'on' : 'waiting for a click'}`,
   ];
   if (input.mouse.inside) {
@@ -305,18 +428,33 @@ window.UA = {
   stats,
   sound,
   newGame,
+  placing,
+  topbar,
+  panel,
   get armed() { return armed; },
   hold(on) { hold = on; last = performance.now(); if (on) sound.hold(); },
   step(n = 1) { for (let i = 0; i < n; i++) stepWorld(true); },
   draw(alpha = 0) {
     lastDebug = 0;
+    topbar.next = 0;
+    panel.refresh();
     updateDebug(performance.now());
     drawAll(alpha, performance.now());
   },
-  /** Select the player's units by id (UI state, as a click would). */
+  /** Select the player's units or buildings by id (UI state, as a click would; one kind or the other). */
   select(ids) { selection.ids = new Set(ids.filter((id) => world.byId.get(id)?.team === PLAYER_TEAM)); },
   /** Order the selection to a world point, as a right-click would. */
   order(x, y, queue = false) { return issueMove(x, y, queue); },
+  /** Arm a building type, as its button on the panel would. */
+  armBuild,
+  /** Aim the ghost at a world point and return it: { type, tx, ty, ok, why, tiles, strip, links }. */
+  aim(x, y, queue = false) { return armed === 'build' ? aim({ x, y }, queue) : null; },
+  /** Place what's armed at a world point, as a click there would. */
+  place(x, y, queue = false) { if (armed === 'build') placeBuilding({ x, y }, queue); return armed; },
+  /** Add to (or with a negative count, take off) the selected factories' queues, as the panel's buttons would. */
+  make,
+  /** What a right-click at a world point would do. */
+  rightClick(x, y, queue = false) { onOrder({ x, y }, queue, camera.worldToScreen(x, y)); },
   /** Send the enemy squad at the player's base, as the K key does. */
   enemyAttack,
   /** Where a unit is on screen, in CSS pixels. */

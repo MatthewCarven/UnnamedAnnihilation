@@ -1,0 +1,580 @@
+// Building artwork, drawn as vectors in team colours like the units'. Buildings
+// never turn, so x runs right and y runs down from the middle of the footprint,
+// one unit to a world unit, light from the top left.
+//
+// Each type has:
+//   shadow(s)      its solid parts, as s(path, height): they cast the shadow
+//   body(g, p)     everything that never moves. Baked once per type, palette and
+//                  scale (see `sprite`), so it can afford detail
+//   live(g, p, a)  what moves, drawn every frame, so it's kept to a few strokes.
+//                  a: { t, fill, work, unit, radius, progress }: t is simulation
+//                  time in ms, fill how full the side's store is (0..1), work
+//                  whether it's busy; the rest is what a factory is making
+//
+// Told apart at a glance: the Extractor is an X with a turning screw in a pit,
+// the Solar Array two dark striped wings, the Silo a round drum with a gauge, the
+// Battery a small block of yellow cells, the Bot Yard a big horseshoe.
+
+import { TILE } from '../sim/constants.js';
+import { hash2i } from '../sim/rng.js';
+import { UNIT_SHAPES, teamPalette, wreckPalette } from './units.js';
+
+const TAU = Math.PI * 2;
+const OUTLINE = 'rgba(10,12,16,0.9)';
+const PAD = 18;                // room round a sprite for its shadow, world units
+export const POWER_COLOR = '#ffd34d';
+export const ALLOY_COLOR = '#c4d2de';
+
+/** A team's colours plus the plain materials every building shares. */
+export function buildingPalette(hex) {
+  return {
+    ...teamPalette(hex),
+    pad: '#454a4e', padEdge: '#5d6468', floor: '#23272d',
+    steel: '#8e99a5', steelLight: '#c3ccd6', steelDark: '#515a65', iron: '#2f353d',
+    glass: '#1b2148', glassLight: '#38478c', glassLine: 'rgba(150,176,255,0.55)', shine: 'rgba(255,255,255,0.26)',
+    hazard: '#d9a833', pit: '#0c0e11', shard: '#aebbc7', lit: '#ffe6a8',
+  };
+}
+
+/** The same building, burnt out. */
+export function buildingWreckPalette(hex) {
+  return {
+    ...wreckPalette(hex),
+    pad: '#4a4846', padEdge: '#5c5956', floor: '#262524',
+    steel: '#6a6967', steelLight: '#7d7b78', steelDark: '#454443', iron: '#2a2928',
+    glass: '#17181d', glassLight: '#22242c', glassLine: 'rgba(120,120,130,0.25)', shine: 'rgba(255,255,255,0.04)',
+    hazard: '#4a4234', pit: '#0a0a0a', shard: '#4c5054', lit: '#232323',
+  };
+}
+
+// --- drawing helpers ---
+
+function poly(...pts) {
+  const p = new Path2D();
+  p.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) p.lineTo(pts[i], pts[i + 1]);
+  p.closePath();
+  return p;
+}
+
+function rect(x, y, w, h, r = 0) {
+  const p = new Path2D();
+  if (r) p.roundRect(x, y, w, h, r);
+  else p.rect(x, y, w, h);
+  return p;
+}
+
+function disc(x, y, r) {
+  const p = new Path2D();
+  p.arc(x, y, r, 0, TAU);
+  return p;
+}
+
+/** A square with its corners cut off. */
+const cut = (half, c) => poly(-half + c, -half, half - c, -half, half, -half + c, half, half - c, half - c, half, -half + c, half, -half, half - c, -half, -half + c);
+
+/** A solid part: filled, lit along its top-left edges, shaded along the others, outlined. */
+function solid(g, path, fill, { edge = 1.6, line = 1.2, lit = 0.3 } = {}) {
+  g.fillStyle = fill;
+  g.fill(path);
+  g.save();
+  g.clip(path);
+  g.lineJoin = 'miter';
+  g.lineWidth = edge * 2;
+  g.translate(edge * 0.5, edge * 0.5);
+  g.strokeStyle = `rgba(255,255,255,${lit})`;
+  g.stroke(path);
+  g.translate(-edge, -edge);
+  g.strokeStyle = 'rgba(0,0,0,0.34)';
+  g.stroke(path);
+  g.restore();
+  if (line) {
+    g.lineWidth = line;
+    g.lineJoin = 'round';
+    g.strokeStyle = OUTLINE;
+    g.stroke(path);
+  }
+}
+
+/** The concrete a building stands on. A gap is left at the edge, so neighbours show a seam. */
+function slab(g, p, w, h, r = 3) {
+  const s = rect(-w / 2 + 1.2, -h / 2 + 1.2, w - 2.4, h - 2.4, r);
+  g.fillStyle = p.pad;
+  g.fill(s);
+  g.lineWidth = 1;
+  g.strokeStyle = p.padEdge;
+  g.stroke(s);
+}
+
+// --- the buildings ---
+
+export const BUILDING_SHAPES = {
+  /** Extractor: four legs from the corners to a collar over the pit, and a screw turning in it. */
+  extractor: {
+    shadow(s) {
+      s(disc(0, 0, 21), 11);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) s(poly(x * 29, y * 17, x * 29, y * 29, x * 17, y * 29, x * 6, y * 14, x * 14, y * 6), 7);
+    },
+    body(g, p) {
+      const base = cut(30.5, 11);
+      g.fillStyle = p.pad;
+      g.fill(base);
+      g.lineWidth = 1;
+      g.strokeStyle = p.padEdge;
+      g.stroke(base);
+      // Spoil round the pit.
+      g.fillStyle = p.shard;
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * TAU + (hash2i(k, 3, 5) % 100) / 300, d = 23 + (hash2i(k, 4, 5) % 60) / 10, r = 0.9 + (hash2i(k, 5, 5) % 10) / 9;
+        g.fillRect(Math.cos(a) * d - r, Math.sin(a) * d - r, r * 2, r * 2);
+      }
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        solid(g, poly(x * 26, y * 19, x * 19, y * 26, x * 7, y * 14, x * 14, y * 7), p.steelDark, { edge: 1 });
+        solid(g, poly(x * 30, y * 17, x * 30, y * 30, x * 17, y * 30, x * 15, y * 22, x * 22, y * 15), p.base, { edge: 1.8 });
+        g.fillStyle = p.light;
+        g.fill(disc(x * 24.5, y * 24.5, 2.1));
+      }
+      solid(g, disc(0, 0, 21), p.base, { edge: 2.2, line: 1.4 });
+      const pit = g.createRadialGradient(-2, -3, 2, 0, 0, 15.5);
+      pit.addColorStop(0, p.iron);
+      pit.addColorStop(1, p.pit);
+      g.fillStyle = pit;
+      g.fill(disc(0, 0, 15.5));
+      g.lineWidth = 1.4;
+      g.strokeStyle = OUTLINE;
+      g.stroke(disc(0, 0, 15.5));
+    },
+    live(g, p, a) {
+      const turn = a.work ? a.t / 520 : 0.4;
+      g.lineCap = 'round';
+      for (const [width, colour] of [[5.4, OUTLINE], [3.6, p.steelLight]]) {
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const b = turn + (k / 3) * TAU;
+          g.moveTo(Math.cos(b) * 3, Math.sin(b) * 3);
+          g.quadraticCurveTo(Math.cos(b + 0.25) * 9, Math.sin(b + 0.25) * 9, Math.cos(b + 0.95) * 12.5, Math.sin(b + 0.95) * 12.5);
+        }
+        g.stroke();
+      }
+      g.fillStyle = p.light;
+      g.beginPath();
+      g.arc(0, 0, 4.4, 0, TAU);
+      g.fill();
+      g.lineWidth = 1.1;
+      g.strokeStyle = OUTLINE;
+      g.stroke();
+    },
+  },
+
+  /** Solar Array: two wings of dark glass either side of a spine. */
+  solar: {
+    shadow(s) {
+      s(rect(-30, -29, 60, 58, 2), 6);
+    },
+    body(g, p) {
+      slab(g, p, 64, 64);
+      for (const side of [-1, 1]) {
+        const x0 = side < 0 ? -30 : 4.5, w = 25.5, y0 = -29, h = 58;
+        solid(g, rect(x0, y0, w, h, 2), p.base, { edge: 1.4 });
+        const inX = x0 + 2.6, inW = w - 5.2, rows = 4, gap = 1.8, rh = (h - 5.2 - gap * (rows - 1)) / rows;
+        for (let k = 0; k < rows; k++) {
+          const y = y0 + 2.6 + k * (rh + gap);
+          const sky = g.createLinearGradient(inX, y, inX + inW * 0.5, y + rh);
+          sky.addColorStop(0, p.glassLight);
+          sky.addColorStop(1, p.glass);
+          g.fillStyle = sky;
+          g.fillRect(inX, y, inW, rh);
+          g.strokeStyle = p.glassLine;
+          g.lineWidth = 0.7;
+          g.beginPath();
+          for (const f of [1 / 3, 2 / 3]) {
+            g.moveTo(inX + inW * f, y);
+            g.lineTo(inX + inW * f, y + rh);
+          }
+          g.moveTo(inX, y + rh / 2);
+          g.lineTo(inX + inW, y + rh / 2);
+          g.stroke();
+        }
+        // One streak of sky across each wing.
+        g.save();
+        g.clip(rect(inX, y0 + 2.6, inW, h - 5.2));
+        g.fillStyle = p.shine;
+        g.fill(poly(inX - 4, y0 + 26, inX + inW + 4, y0 + 2, inX + inW + 4, y0 + 10, inX - 4, y0 + 34));
+        g.fill(poly(inX - 4, y0 + 38, inX + inW + 4, y0 + 14, inX + inW + 4, y0 + 17, inX - 4, y0 + 41));
+        g.restore();
+      }
+      solid(g, rect(-4.5, -30, 9, 60, 2), p.dark, { edge: 1.2 });
+      solid(g, disc(0, 0, 8), p.steelDark, { edge: 1.4 });
+    },
+    live(g, p, a) {
+      const glow = a.work ? 0.75 + 0.25 * Math.sin(a.t / 700) : 0.25;
+      g.globalAlpha *= glow;
+      g.fillStyle = POWER_COLOR;
+      g.beginPath();
+      g.arc(0, 0, 4.6, 0, TAU);
+      g.fill();
+    },
+  },
+
+  /** Alloy Silo: one great ribbed drum. The gauge on its lid is how full the side's store is. */
+  silo: {
+    shadow(s) {
+      s(disc(0, 0, 27), 15);
+      s(rect(16, 18, 14, 12), 5);
+    },
+    body(g, p) {
+      slab(g, p, 64, 64);
+      g.fillStyle = p.dark; // corner plates
+      for (const [x, y] of [[-1, -1], [1, -1], [-1, 1]]) g.fill(poly(x * 29, y * 29, x * 13, y * 29, x * 29, y * 13));
+      solid(g, rect(15, 17, 14, 12, 1.5), p.steelDark, { edge: 1.1 });
+      g.fillStyle = p.hazard;
+      g.fillRect(18.5, 24, 7, 2.4);
+      solid(g, disc(0, 0, 27), p.base, { edge: 2.4, line: 1.5 });
+      solid(g, disc(0, 0, 21.5), p.steel, { edge: 1.6, line: 1 });
+      g.strokeStyle = 'rgba(20,24,30,0.4)';
+      g.lineWidth = 1.1;
+      g.beginPath();
+      for (let k = 0; k < 12; k++) {
+        const a = ((k + 0.5) / 12) * TAU;
+        g.moveTo(Math.cos(a) * 9, Math.sin(a) * 9);
+        g.lineTo(Math.cos(a) * 21, Math.sin(a) * 21);
+      }
+      g.stroke();
+      g.lineWidth = 4.6; // the gauge's track
+      g.strokeStyle = p.iron;
+      g.beginPath();
+      g.arc(0, 0, 14.5, 0.75 * Math.PI, 2.25 * Math.PI);
+      g.stroke();
+      solid(g, disc(0, 0, 7.5), p.steelDark, { edge: 1.3, line: 1 });
+      g.fillStyle = p.light;
+      g.fill(poly(0, -4.2, 4.2, 0, 0, 4.2, -4.2, 0));
+    },
+    live(g, p, a) {
+      if (a.fill <= 0.01) return;
+      g.lineCap = 'butt';
+      g.lineWidth = 3;
+      g.strokeStyle = '#f4f9ff';
+      g.beginPath();
+      g.arc(0, 0, 14.5, 0.75 * Math.PI, (0.75 + 1.5 * Math.min(1, a.fill)) * Math.PI);
+      g.stroke();
+    },
+  },
+
+  /** Battery: a small block with three cells that fill as the side's store does. */
+  battery: {
+    shadow(s) {
+      s(rect(-13.5, -13.5, 27, 27, 3), 8);
+    },
+    body(g, p) {
+      slab(g, p, 32, 32, 2);
+      for (const side of [-1, 1]) solid(g, rect(side * 7 - 3, -15, 6, 5, 1), p.steelLight, { edge: 0.8, line: 0.8 });
+      solid(g, rect(-13.5, -12.5, 27, 26, 3), p.base, { edge: 1.7 });
+      const well = rect(-10.5, -9.3, 21, 19.8, 1.5);
+      g.fillStyle = p.pit;
+      g.fill(well);
+      g.fillStyle = p.iron;
+      for (let k = 0; k < 3; k++) g.fillRect(-9 + k * 6.4, -7.8, 5.2, 16.8);
+    },
+    live(g, p, a) {
+      // Bottom up, brightest when full; never quite dark, so it reads as a battery.
+      const h = 16.8 * Math.max(0.12, Math.min(1, a.fill));
+      g.fillStyle = POWER_COLOR;
+      g.beginPath();
+      for (let k = 0; k < 3; k++) g.rect(-9 + k * 6.4, 9 - h, 5.2, h);
+      g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.5)';
+      g.beginPath();
+      for (let k = 0; k < 3; k++) g.rect(-9 + k * 6.4, 9 - h, 1.5, h);
+      g.fill();
+    },
+  },
+
+  /** Bot Yard: a horseshoe of roof round an assembly bay that opens south, onto the exit strip. */
+  botYard: {
+    shadow(s) {
+      s(YARD_ROOF, 14);
+    },
+    body(g, p) {
+      slab(g, p, 128, 96, 4);
+      // The bay: dark floor, hazard edging, arrows the way out.
+      g.fillStyle = p.floor;
+      g.fillRect(-26, -14, 52, 61);
+      g.save();
+      g.beginPath();
+      g.rect(-26, -14, 4.5, 61);
+      g.rect(21.5, -14, 4.5, 61);
+      g.clip();
+      g.fillStyle = p.hazard;
+      for (let y = -24; y < 56; y += 9) {
+        g.fill(poly(-27, y + 6, -21, y, -21, y + 4.5, -27, y + 10.5));
+        g.fill(poly(27, y + 6, 21, y, 21, y + 4.5, 27, y + 10.5));
+      }
+      g.restore();
+      g.strokeStyle = 'rgba(255,255,255,0.16)';
+      g.lineWidth = 2.6;
+      g.lineJoin = 'miter';
+      for (const y of [29, 38]) {
+        g.beginPath();
+        g.moveTo(-9, y);
+        g.lineTo(0, y + 6);
+        g.lineTo(9, y);
+        g.stroke();
+      }
+      g.fillStyle = p.iron; // the plate a bot is put together on
+      g.fill(rect(-15, -7, 30, 30, 4));
+      g.lineWidth = 1;
+      g.strokeStyle = p.steelDark;
+      g.stroke(rect(-15, -7, 30, 30, 4));
+
+      solid(g, YARD_ROOF, p.dark, { edge: 2.4, line: 1.6 });
+      for (const side of [-1, 1]) {
+        solid(g, rect(side < 0 ? -56 : 31, -9, 25, 47, 2), p.base, { edge: 1.6, line: 0.8 });
+        solid(g, rect(side < 0 ? -34 : 27, 34, 7, 9, 1), p.light, { edge: 1, line: 0.9 }); // door posts
+      }
+      solid(g, poly(-51, -39, 51, -39, 56, -33, 56, -17, -56, -17, -56, -33), p.base, { edge: 1.6, line: 0.8 });
+      // Left wing: two fan wells. Right wing: a bank of louvres and a tank.
+      for (const y of [2, 25]) {
+        solid(g, disc(-43.5, y, 9.5), p.steelDark, { edge: 1.2, line: 0.9 });
+        g.fillStyle = p.pit;
+        g.fill(disc(-43.5, y, 7));
+      }
+      for (let k = 0; k < 5; k++) solid(g, rect(34.5, -4 + k * 5.2, 18, 3.4, 0.6), p.steelDark, { edge: 0.6, line: 0.6 });
+      solid(g, rect(34.5, 25, 18, 9, 4.5), p.steel, { edge: 1.2, line: 0.8 });
+      // Skylights over the back of the bay.
+      for (let k = -1; k <= 1; k++) solid(g, rect(k * 30 - 11, -33.5, 22, 11, 1), p.iron, { edge: 0.8, line: 0.8, lit: 0.12 });
+    },
+    live(g, p, a) {
+      if (a.unit) {
+        // The bot takes shape from the feet up, under a gantry that runs to and fro.
+        const shape = UNIT_SHAPES[a.unit], r = a.radius;
+        g.save();
+        g.translate(0, 8);
+        g.rotate(Math.PI / 2);
+        g.globalAlpha *= 0.35 + 0.65 * a.progress;
+        shape.hull(g, r, p);
+        if (a.progress > 0.35) shape.top(g, r, p, { kick: 0, phase: 0, hot: 0 });
+        g.restore();
+      }
+      const busy = a.unit && a.work;
+      const y = 8 + (busy ? 11 * Math.sin(a.t / 480) : -14);
+      g.fillStyle = OUTLINE;
+      g.fillRect(-26, y - 3.2, 52, 6.4);
+      g.fillStyle = p.steel;
+      g.fillRect(-26, y - 2, 52, 4);
+      const x = busy ? 9 * Math.sin(a.t / 173) : -14;
+      g.fillStyle = p.light;
+      g.fillRect(x - 3.5, y - 4, 7, 8);
+      if (busy) {
+        const flick = 0.55 + 0.45 * Math.sin(a.t / 31);
+        g.fillStyle = `rgba(255,244,205,${flick})`;
+        g.beginPath();
+        g.arc(x, y + 5.5, 2.6, 0, TAU);
+        g.fill();
+        g.fillStyle = `rgba(255,214,120,${0.55 + 0.2 * Math.sin(a.t / 260)})`;
+        for (let k = -1; k <= 1; k++) g.fillRect(k * 30 - 9.5, -32, 19, 8);
+      }
+      g.strokeStyle = p.steelLight;
+      g.lineWidth = 2.2;
+      g.beginPath();
+      const turn = busy ? a.t / 130 : 0.5;
+      for (const fy of [2, 25]) {
+        for (let k = 0; k < 2; k++) {
+          const b = turn + k * Math.PI / 2;
+          g.moveTo(-43.5 - Math.cos(b) * 6, fy - Math.sin(b) * 6);
+          g.lineTo(-43.5 + Math.cos(b) * 6, fy + Math.sin(b) * 6);
+        }
+      }
+      g.stroke();
+    },
+  },
+};
+
+const YARD_ROOF = poly(-52, -45, 52, -45, 61, -36, 61, 44, 26, 44, 26, -13, -26, -13, -26, 44, -61, 44, -61, -36);
+
+// --- sprites ---
+//
+// Bodies are baked at a few scales, half an octave apart, and drawn from the next
+// one up, so they stay sharp at any zoom without being redrawn for each.
+
+const cache = new Map();
+let shade = null; // scratch canvas for shadows
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(w));
+  c.height = Math.max(1, Math.ceil(h));
+  return c;
+}
+
+/** Shadows are swept away from the light in solid black, then laid down once, so overlaps don't darken. */
+function bakeShadow(g, shape, c, scale) {
+  shade ??= makeCanvas(1, 1);
+  shade.width = c.width;
+  shade.height = c.height;
+  const s = shade.getContext('2d');
+  shape.shadow((path, height) => {
+    for (let k = 0; k <= height; k += 0.75) {
+      s.setTransform(scale, 0, 0, scale, c.width / 2 + k * 0.8 * scale, c.height / 2 + k * scale);
+      s.fill(path);
+    }
+  });
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalAlpha = 0.34;
+  g.drawImage(shade, 0, 0);
+  g.globalAlpha = 1;
+}
+
+/**
+ * Turn a burnt-out body into rubble: a scorched patch, the body broken along a
+ * jittered grid with pieces missing and the rest knocked askew, and loose plates.
+ * `k` picks one of a few versions; `whole` is how much was standing, 0 to 1.
+ */
+function rubble(g, p, body, w, h, k, whole) {
+  const rnd = (n, m) => hash2i(n, k * 131 + m, 9173) / 4294967296;
+  const area = (w * h) / (TILE * TILE);
+  for (let i = 0; i < 5 + area * 3; i++) { // soot, spilling a little past the footprint
+    const x = (rnd(i, 1) - 0.5) * w * 0.86, y = (rnd(i, 2) - 0.5) * h * 0.86, r = 9 + 11 * rnd(i, 3);
+    const grad = g.createRadialGradient(x, y, r * 0.2, x, y, r);
+    grad.addColorStop(0, 'rgba(20,18,17,0.62)');
+    grad.addColorStop(1, 'rgba(20,18,17,0)');
+    g.fillStyle = grad;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // The grid the body breaks along. Corners wander, so no two pieces match.
+  const nx = Math.max(2, Math.round(w / 15)), ny = Math.max(2, Math.round(h / 15));
+  const corner = (i, j) => {
+    const n = j * 40 + i, free = 0.62;
+    const jx = i === 0 || i === nx ? 0 : (rnd(n, 4) - 0.5) * free, jy = j === 0 || j === ny ? 0 : (rnd(n, 5) - 0.5) * free;
+    return [((i + jx) / nx - 0.5) * w, ((j + jy) / ny - 0.5) * h];
+  };
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const n = j * 40 + i;
+      const rim = i === 0 || j === 0 || i === nx - 1 || j === ny - 1;
+      if (rnd(n, 6) > whole * (rim ? 0.66 : 0.8)) continue;
+      const pts = [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)];
+      const cx = (pts[0][0] + pts[2][0]) / 2, cy = (pts[0][1] + pts[2][1]) / 2;
+      const piece = poly(...pts.flatMap(([x, y]) => [(x - cx) * 0.95, (y - cy) * 0.95]));
+      g.save();
+      g.translate(cx * 0.95 + (rnd(n, 7) - 0.5) * 6, cy * 0.95 + (rnd(n, 8) - 0.5) * 6);
+      g.rotate((rnd(n, 9) - 0.5) * 0.75);
+      g.save();
+      g.translate(1.3, 1.7);
+      g.fillStyle = 'rgba(0,0,0,0.42)';
+      g.fill(piece);
+      g.restore();
+      g.clip(piece);
+      g.drawImage(body, -w / 2 - cx, -h / 2 - cy, w, h);
+      g.strokeStyle = 'rgba(210,205,198,0.35)'; // torn edges catch the light
+      g.lineWidth = 1.2;
+      g.stroke(piece);
+      g.restore();
+    }
+  }
+  const loose = 3 + Math.round(area * 1.3), greys = [p.steel, p.steelDark, p.base, p.padEdge, p.light];
+  for (let i = 0; i < loose; i++) {
+    const x = (rnd(i, 21) - 0.5) * w * 0.95, y = (rnd(i, 22) - 0.5) * h * 0.95, a = rnd(i, 23) * TAU, s = 2 + 3.6 * rnd(i, 24);
+    const pts = [];
+    for (let n = 0; n < 4; n++) {
+      const b = a + (n / 4) * TAU + (rnd(i * 5 + n, 25) - 0.5) * 0.9, d = s * (0.6 + 0.6 * rnd(i * 5 + n, 26)) * (n % 2 ? 0.6 : 1);
+      pts.push(x + Math.cos(b) * d, y + Math.sin(b) * d);
+    }
+    solid(g, poly(...pts), greys[i % greys.length], { edge: 0.5, line: 0.6, lit: 0.16 });
+  }
+}
+
+/**
+ * A baked building: { canvas, w, h }, w and h in world units, to be drawn
+ * centred. `look` is 'body', 'wreck0' to 'wreck2' for rubble, or 'scrap0' to
+ * 'scrap2' for what's left of one that was barely started. z is device pixels per
+ * world unit where it'll be drawn. The palette's `base` colour tells teams apart.
+ */
+export function sprite(type, p, w, h, z, look = 'body') {
+  const step = Math.max(-2, Math.min(4, Math.ceil(2 * Math.log2(z) - 0.02)));
+  const key = `${type}|${p.base}|${look}|${step}`;
+  let s = cache.get(key);
+  if (s) return s;
+  const scale = 2 ** (step / 2), shape = BUILDING_SHAPES[type];
+  const c = makeCanvas((w + PAD * 2) * scale, (h + PAD * 2) * scale), g = c.getContext('2d');
+  if (look === 'body') {
+    bakeShadow(g, shape, c, scale);
+    g.setTransform(scale, 0, 0, scale, c.width / 2, c.height / 2);
+    shape.body(g, p);
+  } else {
+    const whole = makeCanvas(w * scale, h * scale), b = whole.getContext('2d');
+    b.setTransform(scale, 0, 0, scale, whole.width / 2, whole.height / 2);
+    shape.body(b, p);
+    g.setTransform(scale, 0, 0, scale, c.width / 2, c.height / 2);
+    rubble(g, p, whole, w, h, Number(look.slice(5)), look.startsWith('scrap') ? 0.3 : 1);
+  }
+  s = { canvas: c, w: c.width / scale, h: c.height / scale };
+  cache.set(key, s);
+  return s;
+}
+
+/** A picture of a building for the panel, filling a canvas `px` device pixels square. */
+export function buildingPicture(type, p, w, h, px) {
+  const c = makeCanvas(px, px), g = c.getContext('2d');
+  const scale = (px * 0.92) / Math.max(w, h, TILE * 1.45); // a Battery stays smaller than the rest
+  g.setTransform(scale, 0, 0, scale, px / 2, px / 2);
+  BUILDING_SHAPES[type].body(g, p);
+  BUILDING_SHAPES[type].live(g, p, { t: 0, fill: 0.7, work: true, progress: 0 });
+  return c;
+}
+
+/**
+ * Zoomed far out: the footprint in the team colour with one bold mark in it. It
+ * keeps to the footprint's real size until that would be too small to read.
+ * s is one CSS pixel in world units.
+ */
+export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
+  const grow = Math.max(1, (type === 'battery' ? 6 : type === 'botYard' ? 10 : 8.5) * s / h);
+  const W = w * grow, H = h * grow, L = x - W / 2, T = y - H / 2;
+  g.fillStyle = p.base;
+  g.strokeStyle = OUTLINE;
+  g.lineWidth = 1.3 * s;
+  g.beginPath();
+  if (type === 'silo') g.arc(x, y, W / 2, 0, TAU);
+  else if (type === 'botYard') {
+    g.moveTo(L, T);
+    g.lineTo(L + W, T);
+    g.lineTo(L + W, T + H);
+    g.lineTo(x + W * 0.2, T + H);
+    g.lineTo(x + W * 0.2, y - H * 0.08);
+    g.lineTo(x - W * 0.2, y - H * 0.08);
+    g.lineTo(x - W * 0.2, T + H);
+    g.lineTo(L, T + H);
+    g.closePath();
+  } else g.rect(L, T, W, H);
+  g.fill();
+  g.stroke();
+  switch (type) {
+    case 'extractor':
+      g.fillStyle = '#10141a';
+      g.beginPath();
+      g.arc(x, y, W * 0.3, 0, TAU);
+      g.fill();
+      g.fillStyle = '#eef4fa';
+      g.beginPath();
+      g.arc(x, y, W * 0.14, 0, TAU);
+      g.fill();
+      break;
+    case 'solar':
+      g.fillStyle = '#161a3c';
+      g.fillRect(L + W * 0.12, T + H * 0.12, W * 0.3, H * 0.76);
+      g.fillRect(L + W * 0.58, T + H * 0.12, W * 0.3, H * 0.76);
+      break;
+    case 'silo':
+      g.fillStyle = '#dbe5ee';
+      g.beginPath();
+      g.arc(x, y, W * 0.27, 0, TAU);
+      g.fill();
+      break;
+    case 'battery':
+      g.fillStyle = POWER_COLOR;
+      g.fillRect(L + W * 0.24, T + H * 0.24, W * 0.52, H * 0.52);
+      break;
+  }
+}

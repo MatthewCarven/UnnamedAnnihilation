@@ -6,11 +6,15 @@
 // of the view, and with zooming out. Voices are limited: a big battle picks the
 // loudest few of each kind each tick rather than playing hundreds.
 
-import { UNIT_DEFS, WEAPONS } from '../sim/defs.js';
+import { BUILDING_DEFS, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
+import { PLAYER_TEAM } from './selection.js';
 
 const MAX_VOICES = 28;        // one-shot sounds at a time
-const PER_TICK = { crack: 3, thump: 2, mortar: 2, rocket: 2, boom: 3, surge: 1, hiss: 1, blast: 1 };
-const GAP_MS = { crack: 28, thump: 45, mortar: 60, rocket: 60, boom: 55, surge: 0, hiss: 200, blast: 0 };
+const PER_TICK = { crack: 3, thump: 2, mortar: 2, rocket: 2, boom: 3, surge: 1, hiss: 1, blast: 1, clank: 2, done: 1, ready: 1, crumble: 2, burst: 3 };
+const GAP_MS = {
+  crack: 28, thump: 45, mortar: 60, rocket: 60, boom: 55, surge: 0, hiss: 200, blast: 0,
+  clank: 120, done: 150, ready: 150, crumble: 90, burst: 70, tick: 20, settle: 40, deny: 120, warn: 1000,
+};
 const WHINES = 5;             // rotary loops at a time
 const QUIET = 0.02;           // don't bother below this
 const MASTER = 0.55;
@@ -100,6 +104,15 @@ export class Sound {
         want(UNIT_DEFS[e.unit].blast ? 'blast' : 'boom', e.x, e.y, Math.min(1, UNIT_DEFS[e.unit].radius / 14));
       } else if (e.type === 'vent') {
         want('hiss', e.x, e.y, 1);
+      } else if (e.type === 'site') {
+        want('clank', e.x, e.y, 0.6);
+      } else if (e.type === 'collapse') {
+        const big = Math.min(1, (e.w * e.h) / 8) * Math.max(0.3, e.built);
+        want(BUILDING_DEFS[e.building].blast && e.built >= 1 ? 'burst' : 'crumble', e.x, e.y, big);
+      } else if (e.team === PLAYER_TEAM && (e.type === 'built' || e.type === 'produced')) {
+        // Good news is worth hearing wherever you're looking, if more quietly.
+        const p = this.place(cam, e.x, e.y);
+        (wanted[e.type === 'built' ? 'done' : 'ready'] ??= []).push({ pan: p.pan, loud: Math.max(0.35, p.gain), size: 1 });
       }
     }
     const now = performance.now();
@@ -109,6 +122,15 @@ export class Sound {
       this.lastAt[kind] = now;
       list.forEach((s, k) => this[kind](this.ctx.currentTime + k * 0.014, s));
     }
+  }
+
+  /** A sound of the panels' own, from nowhere on the map: 'tick', 'settle', 'deny' or 'warn'. */
+  cue(kind) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+    const now = performance.now();
+    if (now - (this.lastAt[kind] ?? -1e9) < GAP_MS[kind]) return;
+    this.lastAt[kind] = now;
+    this[kind](this.ctx.currentTime, { loud: 0.7, pan: 0, size: 0.5 });
   }
 
   // --- one-shot voices ---
@@ -223,6 +245,87 @@ export class Sound {
     const out = this.voice(t, s, 0.12, 0.05, 1.1);
     if (!out) return;
     this.hush(t, out, 'highpass', 2600, 5200, 0.5, 1.1, 1, true);
+  }
+
+  // Building. Notes come from one small chord (D, A, D, F sharp), so they sit together.
+
+  /** A button on the panel. */
+  tick(t, s) {
+    const out = this.voice(t, s, 0.13, 0.002, 0.05);
+    if (!out) return;
+    this.tone(t, out, 'triangle', 1175, 880, 0.045, true);
+  }
+
+  /** A building's place is settled: two wooden knocks. */
+  settle(t, s) {
+    const out = this.voice(t, s, 0.32, 0.003, 0.17);
+    if (!out) return;
+    this.tone(t, out, 'triangle', 294, 220, 0.07);
+    this.tone(t + 0.07, out, 'triangle', 440, 330, 0.09, true);
+  }
+
+  /** It can't go there. */
+  deny(t, s) {
+    const out = this.voice(t, s, 0.26, 0.004, 0.16);
+    if (!out) return;
+    this.tone(t, out, 'triangle', 156, 104, 0.15, true);
+  }
+
+  /** Running short: two soft falling notes, easy to notice and easy to ignore. */
+  warn(t, s) {
+    for (const [at, f] of [[0, 440], [0.2, 349]]) {
+      const out = this.voice(t + at, s, 0.2, 0.02, 0.32);
+      if (!out) return;
+      this.tone(t + at, out, 'sine', f, f * 0.97, 0.3);
+      this.tone(t + at, out, 'triangle', f * 2, f * 1.94, 0.16, true);
+    }
+  }
+
+  /** Work starts on a building: a girder dropped on concrete. */
+  clank(t, s) {
+    const out = this.voice(t, s, 0.34, 0.002, 0.3);
+    if (!out) return;
+    this.tone(t, out, 'triangle', 587, 560, 0.24);
+    this.tone(t, out, 'sine', 176, 70, 0.14);
+    this.hush(t, out, 'bandpass', 2300, 700, 1.6, 0.3, 0.7, true);
+  }
+
+  /** A building is finished: three notes up. */
+  done(t, s) {
+    [294, 440, 587].forEach((f, k) => {
+      const at = t + k * 0.085, out = this.voice(at, s, 0.24, 0.008, k === 2 ? 0.55 : 0.22);
+      if (!out) return;
+      this.tone(at, out, 'triangle', f, f, k === 2 ? 0.52 : 0.2);
+      this.tone(at, out, 'sine', f * 2, f * 2, 0.14, true);
+    });
+  }
+
+  /** A bot walks out: two quick notes and a servo's chirp. */
+  ready(t, s) {
+    const out = this.voice(t, s, 0.22, 0.005, 0.26);
+    if (!out) return;
+    this.tone(t, out, 'triangle', 587, 587, 0.07);
+    this.tone(t + 0.08, out, 'triangle', 740, 740, 0.15);
+    this.hush(t + 0.08, out, 'bandpass', 1500, 3200, 4, 0.12, 0.35, true);
+  }
+
+  /** A building comes down: a crack, then a long slide of rubble. */
+  crumble(t, s) {
+    const len = 0.8 + 0.9 * s.size;
+    const out = this.voice(t, s, 0.55 + 0.35 * s.size, 0.006, len);
+    if (!out) return;
+    this.tone(t, out, 'sine', 92, 30, 0.4);
+    this.tone(t + 0.16, out, 'triangle', 70, 26, 0.5);
+    this.hush(t, out, 'bandpass', 1300, 140, 0.5, len, 1.5, true);
+  }
+
+  /** One full of Power goes up: a hard flat bang, and a sizzle running down. */
+  burst(t, s) {
+    const out = this.voice(t, s, 0.95, 0.004, 1.5);
+    if (!out) return;
+    this.tone(t, out, 'sine', 118, 26, 0.7);
+    this.tone(t, out, 'sawtooth', 880, 55, 0.24);
+    this.hush(t, out, 'lowpass', 3600, 70, 0.4, 1.5, 1.1, true);
   }
 
   // --- the rotary whine: loops that follow the loudest few spinning units ---
