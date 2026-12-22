@@ -1,0 +1,289 @@
+// Sound, all synthesized with WebAudio: no files. Driven by the same sim events
+// as the effects, and like them it never feeds back into the game.
+//
+// Browsers only allow audio after the player has clicked or pressed something,
+// so nothing exists until unlock(). Volume falls with distance from the middle
+// of the view, and with zooming out. Voices are limited: a big battle picks the
+// loudest few of each kind each tick rather than playing hundreds.
+
+import { UNIT_DEFS, WEAPONS } from '../sim/defs.js';
+
+const MAX_VOICES = 28;        // one-shot sounds at a time
+const PER_TICK = { crack: 3, thump: 2, mortar: 2, rocket: 2, boom: 3, surge: 1, hiss: 1, blast: 1 };
+const GAP_MS = { crack: 28, thump: 45, mortar: 60, rocket: 60, boom: 55, surge: 0, hiss: 200, blast: 0 };
+const WHINES = 5;             // rotary loops at a time
+const QUIET = 0.02;           // don't bother below this
+const MASTER = 0.55;
+
+export class Sound {
+  constructor() {
+    this.ctx = null;
+    this.muted = false;
+    this.voices = 0;
+    this.lastAt = {};
+    this.whines = [];
+    try {
+      this.muted = localStorage.getItem('muted') === '1';
+    } catch {
+      // Storage can be blocked: start with sound on.
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!this.ctx) return;
+      if (document.hidden) this.ctx.suspend(); // or the whine would drone on with the game stopped
+      else this.ctx.resume();
+    });
+  }
+
+  /** Call from a real click or key press. Safe to call every time. */
+  unlock() {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended' && !document.hidden) this.ctx.resume();
+      return;
+    }
+    const Ctx = window.AudioContext ?? window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = this.ctx = new Ctx();
+    this.master = ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : MASTER;
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -14;
+    limit.ratio.value = 8;
+    this.master.connect(limit).connect(ctx.destination);
+    // Two seconds of noise, shared by everything that needs some.
+    this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    for (let k = 0; k < WHINES; k++) this.whines.push(this.makeWhine());
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : MASTER, this.ctx.currentTime, 0.03);
+    try {
+      localStorage.setItem('muted', this.muted ? '1' : '0');
+    } catch {
+      // Not remembered, then.
+    }
+    return this.muted;
+  }
+
+  /** How loud and how far to the side something at (x, y) is, for this camera. */
+  place(cam, x, y) {
+    const dx = (x - cam.x) * cam.zoom / (cam.viewW / 2), dy = (y - cam.y) * cam.zoom / (cam.viewH / 2);
+    const off = Math.sqrt(dx * dx + dy * dy); // 1 at the edge of the view
+    const near = Math.min(1, 0.35 + cam.zoom * 0.7);
+    return { gain: near / (1 + 1.6 * off * off * off), pan: Math.max(-0.85, Math.min(0.85, dx * 0.6)) };
+  }
+
+  /** The last tick's events. */
+  play(world, cam) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+    const wanted = {};
+    const want = (kind, x, y, size) => {
+      const p = this.place(cam, x, y);
+      const loud = p.gain * (0.5 + 0.5 * size);
+      if (loud >= QUIET) (wanted[kind] ??= []).push({ ...p, loud, size });
+    };
+    for (const e of world.events) {
+      if (e.type === 'shot') {
+        const wp = WEAPONS[e.weapon];
+        const heavy = Math.min(1, wp.damage / 45);
+        if (wp.look === 'bullet') want('crack', e.x, e.y, heavy);
+        else if (wp.look === 'shell') want('thump', e.x, e.y, heavy);
+        else if (wp.look === 'mortar') want('mortar', e.x, e.y, wp.rotary ? 0.5 : 1);
+        else if (wp.look === 'rocket') want('rocket', e.x, e.y, heavy);
+        else want('surge', e.x, e.y, 1);
+      } else if (e.type === 'hit') {
+        const s = WEAPONS[e.weapon].splash;
+        if (s && e.what !== 'water') want('boom', e.x, e.y, Math.min(1, s / 60));
+      } else if (e.type === 'death') {
+        want(UNIT_DEFS[e.unit].blast ? 'blast' : 'boom', e.x, e.y, Math.min(1, UNIT_DEFS[e.unit].radius / 14));
+      } else if (e.type === 'vent') {
+        want('hiss', e.x, e.y, 1);
+      }
+    }
+    const now = performance.now();
+    for (const kind in wanted) {
+      const list = wanted[kind].sort((a, b) => b.loud - a.loud).slice(0, PER_TICK[kind]);
+      if (now - (this.lastAt[kind] ?? -1e9) < GAP_MS[kind]) continue;
+      this.lastAt[kind] = now;
+      list.forEach((s, k) => this[kind](this.ctx.currentTime + k * 0.014, s));
+    }
+  }
+
+  // --- one-shot voices ---
+
+  /** An envelope into a panner into the mix, or null if there are too many voices already. */
+  voice(t, { loud, pan }, peak, attack, length) {
+    if (this.voices >= MAX_VOICES) return null;
+    this.voices++;
+    const ctx = this.ctx, g = ctx.createGain(), p = ctx.createStereoPanner();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * loud), t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    p.pan.value = pan;
+    g.connect(p).connect(this.master);
+    return g;
+  }
+
+  tone(t, out, type, from, to, length, last = false) {
+    const o = this.ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(from, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + length);
+    o.connect(out);
+    o.start(t);
+    o.stop(t + length + 0.02);
+    if (last) this.release(o, out);
+  }
+
+  hush(t, out, filter, from, to, q, length, level = 1, last = false) {
+    const ctx = this.ctx, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise;
+    f.type = filter;
+    f.Q.value = q;
+    f.frequency.setValueAtTime(from, t);
+    f.frequency.exponentialRampToValueAtTime(to, t + length);
+    g.gain.value = level;
+    src.connect(f).connect(g).connect(out);
+    src.start(t, Math.random() * 1.2);
+    src.stop(t + length + 0.02);
+    if (last) this.release(src, out);
+  }
+
+  release(node, out) {
+    node.onended = () => {
+      this.voices--;
+      out.disconnect();
+    };
+  }
+
+  /** Small arms: a dry snap. */
+  crack(t, s) {
+    const out = this.voice(t, s, 0.3 + 0.25 * s.size, 0.002, 0.075);
+    if (!out) return;
+    const f = 1500 + 900 * Math.random();
+    this.hush(t, out, 'bandpass', f * 1.6, f * 0.6, 0.9, 0.075, 1.6, true);
+  }
+
+  /** Cannon: a falling knock with a cough of noise on the front. */
+  thump(t, s) {
+    const out = this.voice(t, s, 0.5 + 0.3 * s.size, 0.004, 0.26);
+    if (!out) return;
+    const f = 150 - 40 * s.size + 14 * Math.random();
+    this.tone(t, out, 'sine', f, 42, 0.24);
+    this.hush(t, out, 'lowpass', 1500, 180, 0.6, 0.26, 0.55, true);
+  }
+
+  /** Artillery: deeper, hollow, with a ring to the tube. */
+  mortar(t, s) {
+    const out = this.voice(t, s, 0.5 + 0.35 * s.size, 0.006, 0.42);
+    if (!out) return;
+    this.tone(t, out, 'sine', 96 + 10 * Math.random(), 34, 0.38);
+    this.tone(t, out, 'triangle', 236 - 40 * s.size, 150, 0.2);
+    this.hush(t, out, 'bandpass', 420, 160, 1.1, 0.42, 0.8, true);
+  }
+
+  /** Rocket: a rush that climbs as it leaves. */
+  rocket(t, s) {
+    const out = this.voice(t, s, 0.32, 0.03, 0.5);
+    if (!out) return;
+    this.hush(t, out, 'bandpass', 520, 2300, 1.3, 0.5, 1.3, true);
+  }
+
+  /** Explosions: a body that rolls off, over a low push. Bigger ones are lower and longer. */
+  boom(t, s) {
+    const len = 0.35 + 0.65 * s.size;
+    const out = this.voice(t, s, 0.4 + 0.4 * s.size, 0.005, len);
+    if (!out) return;
+    this.tone(t, out, 'sine', 86 - 26 * s.size, 28, len * 0.7);
+    this.hush(t, out, 'lowpass', 1900 - 900 * s.size, 90, 0.4, len, 1, true);
+  }
+
+  /** The Prime going up: two pushes and a long rumble. */
+  blast(t, s) {
+    const out = this.voice(t, s, 1, 0.01, 3.2);
+    if (!out) return;
+    this.tone(t, out, 'sine', 70, 20, 1.6);
+    this.tone(t + 0.22, out, 'triangle', 52, 22, 1.8);
+    this.hush(t, out, 'lowpass', 2600, 50, 0.3, 3.2, 1.1, true);
+  }
+
+  /** Overcharge: two notes sliding past each other, one up, one down, and a crackle between. */
+  surge(t, s) {
+    const out = this.voice(t, s, 0.5, 0.02, 0.8);
+    if (!out) return;
+    this.tone(t, out, 'triangle', 190, 760, 0.5);
+    this.tone(t, out, 'triangle', 1140, 95, 0.75);
+    this.hush(t, out, 'highpass', 3800, 900, 0.7, 0.8, 0.3, true);
+  }
+
+  /** A rotary venting. */
+  hiss(t, s) {
+    const out = this.voice(t, s, 0.12, 0.05, 1.1);
+    if (!out) return;
+    this.hush(t, out, 'highpass', 2600, 5200, 0.5, 1.1, 1, true);
+  }
+
+  // --- the rotary whine: loops that follow the loudest few spinning units ---
+
+  makeWhine() {
+    const ctx = this.ctx;
+    const g = ctx.createGain(), pan = ctx.createStereoPanner(), tone = ctx.createBiquadFilter();
+    g.gain.value = 0;
+    tone.type = 'bandpass';
+    tone.Q.value = 2.2;
+    const a = ctx.createOscillator(), b = ctx.createOscillator(), mix = ctx.createGain();
+    a.type = 'sawtooth';
+    b.type = 'triangle';
+    mix.gain.value = 0.6;
+    a.connect(tone);
+    b.connect(mix).connect(tone);
+    tone.connect(g).connect(pan).connect(this.master);
+    a.start();
+    b.start();
+    return { id: 0, g, pan, tone, a, b };
+  }
+
+  /** Once a frame: tune the loops to whatever is spinning near the view. */
+  whine(world, cam) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime, spinning = [];
+    if (!this.muted && world) {
+      for (const u of world.entities) {
+        if (u.spin < 0.03) continue;
+        const p = this.place(cam, u.x, u.y);
+        const loud = p.gain * u.spin;
+        if (loud >= QUIET) spinning.push({ u, p, loud: loud * (this.whines.some((w) => w.id === u.id) ? 1.3 : 1) });
+      }
+      spinning.sort((a, b) => b.loud - a.loud || a.u.id - b.u.id);
+      spinning.length = Math.min(spinning.length, WHINES);
+    }
+    for (const w of this.whines) if (!spinning.some((s) => s.u.id === w.id)) w.id = 0;
+    for (const s of spinning) {
+      const w = this.whines.find((x) => x.id === s.u.id) ?? this.whines.find((x) => x.id === 0);
+      if (!w) continue;
+      const fresh = w.id !== s.u.id;
+      w.id = s.u.id;
+      // Bigger guns turn lower. Pitch climbs with the spin.
+      const base = { chatter: 128, grinder: 88, drumfire: 46 }[s.u.type] ?? 90;
+      const f = base * (0.55 + 2.1 * s.u.spin);
+      const lag = fresh ? 0.001 : 0.05;
+      w.a.frequency.setTargetAtTime(f, now, lag);
+      w.b.frequency.setTargetAtTime(f * 3.02, now, lag);
+      w.tone.frequency.setTargetAtTime(f * 3.4, now, lag);
+      w.pan.pan.setTargetAtTime(s.p.pan, now, 0.05);
+      w.g.gain.setTargetAtTime(0.13 * s.p.gain * (0.25 + 0.75 * s.u.spin), now, 0.06);
+    }
+    for (const w of this.whines) if (!w.id) w.g.gain.setTargetAtTime(0, now, 0.08);
+  }
+
+  /** Quiet the loops, for a new game or a frozen one. */
+  hold() {
+    if (!this.ctx) return;
+    for (const w of this.whines) {
+      w.id = 0;
+      w.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+    }
+  }
+}

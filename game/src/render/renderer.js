@@ -4,11 +4,18 @@ import { TILE, TAU } from '../sim/constants.js';
 import { hash2i } from '../sim/rng.js';
 import { UNIT_DEFS } from '../sim/defs.js';
 import { angleDiff, RAD_PER_ANGLE } from '../sim/fmath.js';
-import { UNIT_SHAPES, drawIcon, teamPalette } from './units.js';
+import { UNIT_SHAPES, drawIcon, teamPalette, wreckPalette } from './units.js';
+import { Effects } from './effects.js';
 
 export const TEAM_COLORS = ['#3d8bff', '#ff7a2f'];
 const PALETTES = TEAM_COLORS.map(teamPalette);
+const WRECK_PALETTES = TEAM_COLORS.map(wreckPalette);
 const SELECT_COLOR = '#7dff9a';
+const FOE_COLOR = '#ff5b4d';
+// Order lines and markers, by kind of order.
+const ORDER_COLORS = { move: '#7dff9a', attackMove: '#ffc46b', attack: FOE_COLOR, overcharge: '#6bf0c8' };
+const RING_LIMIT = 8;      // draw weapon ranges for selections up to this size
+const AT_REST = { kick: 0, phase: 0, hot: 0 };
 const MARKER_MS = 650;     // how long an order marker shows
 
 const MIP_PICK = 1.0;      // use a smaller terrain copy only while it still has a texel per screen pixel
@@ -101,6 +108,7 @@ export class Renderer {
     this.decor = null;
     this.showGrid = false;
     this.hoverTile = -1;   // tile index to outline (debug), or -1
+    this.effects = new Effects();
   }
 
   resize(cssW, cssH) {
@@ -111,6 +119,7 @@ export class Renderer {
 
   setTerrain(terrain, map) {
     this.terrain = terrain;
+    this.effects.reset();
     this.decor = {
       deposits: map.deposits.map((d) => ({ x: d.x, y: d.y, ...depositSprite(d) })),
       rifts: map.rifts.map((r, i) => ({ x: r.x, y: r.y, phase: i * 1.7, cracks: riftCracks(r) })),
@@ -119,8 +128,9 @@ export class Renderer {
   }
 
   /**
-   * ui (optional): { selected: Set of unit ids, markers: [{ x, y, t, queue }],
-   * box: { x0, y0, x1, y1 } in CSS pixels, or null }.
+   * ui (optional): { selected: Set of unit ids, markers: [{ x, y, t, queue, kind, id }],
+   * box: { x0, y0, x1, y1 } in CSS pixels, or null, hover: id of the enemy under
+   * the pointer, armed: the order waiting for a click, or null }.
    */
   draw(world, cam, alpha, timeMs, ui = null) {
     const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height;
@@ -138,8 +148,15 @@ export class Renderer {
     const view = { x0: -ox / z, y0: -oy / z, x1: (W - ox) / z, y1: (H - oy) / z, z, ox, oy };
     if (this.showGrid && cam.zoom > 0.3) this.drawGrid(map, view);
     this.drawFeatures(view, timeMs);
-    this.drawUnits(world, view, alpha, ui?.selected);
-    if (ui?.markers) this.drawMarkers(ui.markers, view, timeMs);
+    const fx = this.effects, now = Effects.clock(world, alpha);
+    fx.drawGround(ctx, view, now);
+    this.drawWrecks(world, view);
+    this.drawUnits(world, view, alpha, now, ui);
+    fx.drawWreckSmoke(ctx, view, world, now);
+    fx.drawShots(ctx, view, world, alpha, PALETTES, this.dpr);
+    fx.drawAir(ctx, view, now, this.dpr);
+    if (cam.zoom >= ICON_ZOOM * 0.6) this.drawBars(world, view, alpha, now, ui?.selected);
+    if (ui?.markers) this.drawMarkers(ui.markers, world, view, timeMs);
     if (this.hoverTile >= 0) {
       const tx = this.hoverTile % map.W, ty = (this.hoverTile / map.W) | 0;
       ctx.strokeStyle = 'rgba(255,255,255,0.55)';
@@ -278,9 +295,36 @@ export class Renderer {
     }
   }
 
+  /** Wrecks: the unit's own shape, burnt out, where it fell. */
+  drawWrecks(world, v) {
+    const ctx = this.ctx, z = v.z;
+    if (z < ICON_ZOOM * this.dpr) {
+      const s = 1.5 * this.dpr / z;
+      ctx.fillStyle = 'rgba(28,27,27,0.85)';
+      ctx.beginPath();
+      for (const k of world.wrecks) if (k.x > v.x0 && k.x < v.x1 && k.y > v.y0 && k.y < v.y1) ctx.rect(k.x - s, k.y - s, s * 2, s * 2);
+      ctx.fill();
+      return;
+    }
+    for (const k of world.wrecks) {
+      if (k.x < v.x0 - 40 || k.x > v.x1 + 40 || k.y < v.y0 - 40 || k.y > v.y1 + 40) continue;
+      const shape = UNIT_SHAPES[k.type], r = UNIT_DEFS[k.type].radius * 0.94, p = WRECK_PALETTES[k.team];
+      const skew = ((k.id * 7919) % 100) / 100 - 0.5; // the turret has slipped off its ring
+      const part = (angle, off, draw) => {
+        const c = Math.cos(angle) * z, s = Math.sin(angle) * z;
+        ctx.setTransform(c, s, -s, c, v.ox + (k.x + off) * z, v.oy + (k.y + off * 0.6) * z);
+        draw();
+      };
+      part(k.angle * RAD_PER_ANGLE, 0, () => shape.hull(ctx, r, p));
+      part(k.turret * RAD_PER_ANGLE + skew * 1.3, skew * r * 0.5, () => shape.top(ctx, r, p, AT_REST));
+    }
+    ctx.setTransform(z, 0, 0, z, v.ox, v.oy);
+  }
+
   /** Units, with selection rings and waypoint lines under them. Positions and facings interpolate between ticks. */
-  drawUnits(world, v, alpha, selected) {
+  drawUnits(world, v, alpha, now, ui) {
     const ctx = this.ctx, z = v.z, px = 1 / z; // px: one device pixel in world units
+    const selected = ui?.selected, fx = this.effects;
     const icons = z < ICON_ZOOM * this.dpr;
     const pad = icons ? 10 * px : 40;
     const shown = [];
@@ -293,28 +337,41 @@ export class Renderer {
     }
 
     if (selected?.size) {
-      // Waypoint lines: from each selected unit through its queued stops.
+      // Waypoint lines: from each selected unit through its queued stops, coloured by kind of order.
       ctx.lineWidth = 1.4 * px;
-      ctx.strokeStyle = 'rgba(125,255,154,0.45)';
       ctx.setLineDash([6 * px, 5 * px]);
-      ctx.beginPath();
+      const legs = {};
       for (const { u, x, y } of shown) {
-        if (!selected.has(u.id) || !u.orders.length) continue;
-        ctx.moveTo(x, y);
-        for (const o of u.orders) ctx.lineTo(o.x, o.y);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(125,255,154,0.75)';
-      ctx.beginPath();
-      for (const { u } of shown) {
         if (!selected.has(u.id)) continue;
+        let fromX = x, fromY = y;
         for (const o of u.orders) {
-          ctx.moveTo(o.x + 2.5 * px, o.y);
-          ctx.arc(o.x, o.y, 2.5 * px, 0, TAU);
+          (legs[o.kind] ??= []).push(fromX, fromY, o.x, o.y);
+          fromX = o.x;
+          fromY = o.y;
         }
       }
-      ctx.fill();
+      for (const kind in legs) {
+        const l = legs[kind];
+        ctx.strokeStyle = ORDER_COLORS[kind];
+        ctx.globalAlpha = 0.45;
+        ctx.beginPath();
+        for (let i = 0; i < l.length; i += 4) {
+          ctx.moveTo(l[i], l[i + 1]);
+          ctx.lineTo(l[i + 2], l[i + 3]);
+        }
+        ctx.stroke();
+        ctx.fillStyle = ORDER_COLORS[kind];
+        ctx.globalAlpha = 0.75;
+        ctx.beginPath();
+        for (let i = 0; i < l.length; i += 4) {
+          ctx.moveTo(l[i + 2] + 2.5 * px, l[i + 3]);
+          ctx.arc(l[i + 2], l[i + 3], 2.5 * px, 0, TAU);
+        }
+        ctx.fill();
+      }
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      this.drawRanges(shown, selected, px, ui?.armed);
       // Rings.
       ctx.strokeStyle = SELECT_COLOR;
       ctx.lineWidth = 1.5 * px;
@@ -326,6 +383,17 @@ export class Renderer {
         ctx.arc(x, y, R, 0, TAU);
       }
       ctx.stroke();
+    }
+
+    if (ui?.hover) {
+      const h = shown.find((s) => s.u.id === ui.hover);
+      if (h) {
+        ctx.strokeStyle = FOE_COLOR;
+        ctx.lineWidth = 1.8 * this.dpr * px;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, icons ? 8 * this.dpr * px : UNIT_DEFS[h.u.type].radius * 1.2 + 3, 0, TAU);
+        ctx.stroke();
+      }
     }
 
     if (icons) {
@@ -343,29 +411,107 @@ export class Renderer {
       ctx.arc(x + 2, y + 3, r * 0.9, 0, TAU);
     }
     ctx.fill();
+    const gun = { kick: 0, phase: 0, hot: 0 };
     for (const { u, x, y } of shown) {
-      const a = (u.prevAngle + angleDiff(u.prevAngle, u.angle) * alpha) * RAD_PER_ANGLE; // shortest way round
-      const c = Math.cos(a) * z, s = Math.sin(a) * z;
-      ctx.setTransform(c, s, -s, c, v.ox + x * z, v.oy + y * z);
-      UNIT_SHAPES[u.type](ctx, UNIT_DEFS[u.type].radius, PALETTES[u.team]);
+      const def = UNIT_DEFS[u.type], shape = UNIT_SHAPES[u.type], p = PALETTES[u.team];
+      const turn = (from, to) => {
+        const a = (from + angleDiff(from, to) * alpha) * RAD_PER_ANGLE; // shortest way round
+        const c = Math.cos(a) * z, s = Math.sin(a) * z;
+        ctx.setTransform(c, s, -s, c, v.ox + x * z, v.oy + y * z);
+      };
+      turn(u.prevAngle, u.angle);
+      shape.hull(ctx, def.radius, p);
+      turn(u.prevTurret, u.turret);
+      gun.kick = def.weapon.rotary ? 0 : fx.recoil(u.id, now, def.weapon.reload);
+      gun.phase = fx.barrelPhase(u.id, alpha);
+      gun.hot = u.heat;
+      shape.top(ctx, def.radius, p, gun);
     }
     ctx.setTransform(z, 0, 0, z, v.ox, v.oy);
   }
 
-  /** Where an order landed: a ring that closes in and fades. */
-  drawMarkers(markers, v, timeMs) {
+  /** How far the selected units shoot, if there aren't too many. The Overcharge's own range while it's being aimed. */
+  drawRanges(shown, selected, px, armed) {
+    if (selected.size > RING_LIMIT && armed !== 'overcharge') return;
+    const ctx = this.ctx;
+    const rings = (colour, wanted, pick) => {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 1.2 * this.dpr * px;
+      ctx.beginPath();
+      for (const { u, x, y } of shown) {
+        if (!wanted(u)) continue;
+        for (const r of pick(UNIT_DEFS[u.type])) {
+          if (!r) continue;
+          ctx.moveTo(x + r, y);
+          ctx.arc(x, y, r, 0, TAU);
+        }
+      }
+      ctx.stroke();
+    };
+    if (armed === 'overcharge') rings('rgba(107,240,200,0.55)', (u) => u.team === 0, (d) => [d.special?.range]);
+    else rings('rgba(255,255,255,0.16)', (u) => selected.has(u.id), (d) => [d.weapon.range, d.weapon.minRange]);
+  }
+
+  /**
+   * Bars over units: health when hurt or selected; under it heat on rotaries
+   * (with a tick for how far they've spun up), and the Prime's Overcharge.
+   */
+  drawBars(world, v, alpha, now, selected) {
+    const ctx = this.ctx, px = 1 / v.z, d = this.dpr * px;
+    const h = 3 * d;
+    const back = [], bars = {};
+    const bar = (colour, x, y, w, share, height) => {
+      back.push(x - d, y - d, w + 2 * d, height + 2 * d);
+      if (share > 0) (bars[colour] ??= []).push(x, y, w * share, height);
+    };
+    for (const u of world.entities) {
+      const def = UNIT_DEFS[u.type], on = selected?.has(u.id);
+      const rot = def.weapon.rotary, warm = rot && (u.heat > 0.01 || u.spin > 0.01), charging = def.special && u.charge > 0;
+      if (!on && u.hp >= def.hp && !warm && !charging) continue;
+      const x = u.prevX + (u.x - u.prevX) * alpha, y = u.prevY + (u.y - u.prevY) * alpha;
+      if (x < v.x0 - 40 || x > v.x1 + 40 || y < v.y0 - 40 || y > v.y1 + 40) continue;
+      const w = Math.max(def.radius * 2.1, 14 * d), x0 = x - w / 2;
+      let top = y - def.radius * 1.25 - 5 * d - h;
+      if (on || u.hp < def.hp) {
+        const share = u.hp / def.hp;
+        bar(share > 0.6 ? '#6fe07f' : share > 0.3 ? '#f2c14e' : '#f0563f', x0, top, w, share, h);
+      }
+      top += h + 2 * d;
+      if (rot && (on || warm)) {
+        const venting = u.vent > 0;
+        bar(venting ? (Math.floor(now / 160) % 2 ? '#ff4a36' : '#ffd9d0') : u.heat > 0.75 ? '#ff7a3a' : '#d99a4a', x0, top, w, u.heat, 2 * d);
+        if (u.spin > 0.01) (bars['#9fe8ff'] ??= []).push(x0 + w * u.spin - d, top - d, 2 * d, 4 * d);
+      } else if (def.special && (on || charging)) {
+        const ready = 1 - u.charge / def.special.cooldownT;
+        bar(ready >= 1 ? '#6bf0c8' : '#3c8f7a', x0, top, w, ready, 2 * d);
+      }
+    }
+    const fill = (list, colour) => {
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      for (let i = 0; i < list.length; i += 4) ctx.rect(list[i], list[i + 1], list[i + 2], list[i + 3]);
+      ctx.fill();
+    };
+    fill(back, 'rgba(8,10,14,0.75)');
+    for (const colour in bars) fill(bars[colour], colour);
+  }
+
+  /** Where an order landed: a ring that closes in and fades. On a unit, it follows the unit. */
+  drawMarkers(markers, world, v, timeMs) {
     const ctx = this.ctx, px = 1 / v.z;
     for (const m of markers) {
       const k = (timeMs - m.t) / MARKER_MS;
       if (k < 0 || k >= 1) continue;
       ctx.globalAlpha = 1 - k * k;
-      ctx.strokeStyle = m.queue ? '#ffe27a' : SELECT_COLOR;
+      const on = m.id ? world.byId.get(m.id) : null;
+      const x = on ? on.x : m.x, y = on ? on.y : m.y;
+      ctx.strokeStyle = m.queue && m.kind === 'move' ? '#ffe27a' : ORDER_COLORS[m.kind] ?? SELECT_COLOR;
       ctx.lineWidth = 2 * this.dpr * px;
       ctx.beginPath();
-      ctx.arc(m.x, m.y, (6 + 16 * (1 - k)) * this.dpr * px, 0, TAU);
+      ctx.arc(x, y, (6 + 16 * (1 - k)) * this.dpr * px, 0, TAU);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(m.x, m.y, 2 * this.dpr * px, 0, TAU);
+      ctx.arc(x, y, 2 * this.dpr * px, 0, TAU);
       ctx.fillStyle = ctx.strokeStyle;
       ctx.fill();
     }

@@ -26,11 +26,11 @@ export class Selection {
     for (const id of this.ids) if (!world.byId.has(id)) this.ids.delete(id);
   }
 
-  /** The player's unit nearest a screen point, if the point is on or near it. */
-  pick(world, cam, sx, sy) {
+  /** The player's unit nearest a screen point, if the point is on or near it; or the enemy's, with foe. */
+  pick(world, cam, sx, sy, foe = false) {
     let best = null, bestD = Infinity;
     for (const u of world.entities) {
-      if (u.team !== PLAYER_TEAM) continue;
+      if ((u.team !== PLAYER_TEAM) !== foe) continue;
       const p = cam.worldToScreen(u.x, u.y);
       const r = Math.max(UNIT_DEFS[u.type].radius * cam.zoom, ICON_PX) + PICK_PX;
       const d = (p.x - sx) * (p.x - sx) + (p.y - sy) * (p.y - sy);

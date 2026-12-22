@@ -6,6 +6,8 @@
 //   middle-drag: pan
 //   left click / drag: select;  right click: order (Shift: queue)
 //   minimap: left click or drag moves the view, right click orders
+//   while an order is armed (attack-move, Overcharge): left click places it,
+//   on the map or the minimap; right click calls it off
 
 const EDGE = 8;          // pixels from the window edge that scroll the view
 const PAN_SPEED = 900;   // screen pixels per second
@@ -25,7 +27,9 @@ function capture(el, e) {
 export class Input {
   /**
    * handlers: { onKey(e), onSelect(sx, sy, shift, double), onSelectBox(box, shift),
-   *             onOrder({ x, y } in world units, queue), minimap }
+   *             onOrder({ x, y } in world units, queue, screen point or null),
+   *             armed(): is an order waiting for a click?, onPlace(same as onOrder),
+   *             onDisarm(), onGesture(): any click or key, minimap }
    */
   constructor(canvas, camera, handlers) {
     this.canvas = canvas;
@@ -42,6 +46,7 @@ export class Input {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3', 'Space'].includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
+      handlers.onGesture();
       if (!e.repeat) handlers.onKey(e);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -70,8 +75,14 @@ export class Input {
         }
       }
     });
+    addEventListener('pointerdown', () => handlers.onGesture(), true);
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button === 1) {
+      const at = { x: e.offsetX, y: e.offsetY };
+      if (handlers.armed() && e.button === 0) {
+        handlers.onPlace(camera.screenToWorld(at.x, at.y), e.shiftKey, at);
+      } else if (handlers.armed() && e.button === 2) {
+        handlers.onDisarm();
+      } else if (e.button === 1) {
         e.preventDefault();
         this.drag = { x: e.clientX, y: e.clientY };
         capture(canvas, e);
@@ -80,7 +91,7 @@ export class Input {
         this.box = null;
         capture(canvas, e);
       } else if (e.button === 2) {
-        handlers.onOrder(camera.screenToWorld(e.offsetX, e.offsetY), e.shiftKey);
+        handlers.onOrder(camera.screenToWorld(at.x, at.y), e.shiftKey, at);
       }
     });
     canvas.addEventListener('pointerup', (e) => {
@@ -122,12 +133,15 @@ export class Input {
       };
       mc.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        if (e.button === 0) {
+        if (handlers.armed() && (e.button === 0 || e.button === 2)) {
+          if (e.button === 0) handlers.onPlace(mm.toWorld(e.offsetX, e.offsetY), e.shiftKey, null);
+          else handlers.onDisarm();
+        } else if (e.button === 0) {
           dragging = true;
           capture(mc, e);
           look(e);
         } else if (e.button === 2) {
-          handlers.onOrder(mm.toWorld(e.offsetX, e.offsetY), e.shiftKey);
+          handlers.onOrder(mm.toWorld(e.offsetX, e.offsetY), e.shiftKey, null);
         }
       });
       mc.addEventListener('pointermove', (e) => { if (dragging) look(e); });

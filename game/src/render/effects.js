@@ -1,0 +1,409 @@
+// Shots, flashes, explosions, smoke and scorch marks. Looks only: the sim emits
+// events and carries on, and nothing here feeds back into it.
+//
+// Every effect is a record with a birth time, and where its bits are now is
+// worked out from its age, so there is nothing to update each frame. The clock is
+// simulation time (tick 12.4, say, in ms), so effects pause with the game and
+// line up with the interpolated units.
+//
+// Soft shapes are pre-drawn sprites; hard ones (tracers, sparks) are gathered
+// into one path per colour. That keeps hundreds of shots to a few dozen calls.
+
+import { TAU, TICK_MS } from '../sim/constants.js';
+import { UNIT_DEFS, WEAPONS } from '../sim/defs.js';
+import { groundZ } from '../sim/map.js';
+import { hash2i } from '../sim/rng.js';
+
+const LIFT = 0.42;            // how far up the screen a unit of height moves a lobbed shell
+const FLAT_Z = 24;            // below this height above ground, shots are drawn where they are
+const MAX_BITS = 700;         // live effects; the oldest go first
+const MAX_SCORCH = 260;
+const SCORCH_MS = 75000;
+const WRECK_SMOKE_MS = 14000;
+
+const sprites = {};
+
+/** A soft round sprite from gradient stops, 64 px across. */
+function soft(stops) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [at, colour] of stops) grad.addColorStop(at, colour);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return c;
+}
+
+/** A blotchy sprite: a handful of soft blobs, for smoke, dust and scorch. */
+function blotch(seed, colour, blobs, reach, size) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  for (let k = 0; k < blobs; k++) {
+    const a = (hash2i(k, seed, 91) / 4294967296) * TAU, d = (hash2i(k, seed, 92) / 4294967296) * reach;
+    const s = size * (0.6 + 0.7 * (hash2i(k, seed, 93) / 4294967296));
+    const x = 32 + Math.cos(a) * d, y = 32 + Math.sin(a) * d;
+    const grad = g.createRadialGradient(x, y, 0, x, y, s);
+    grad.addColorStop(0, `rgba(${colour},0.55)`);
+    grad.addColorStop(1, `rgba(${colour},0)`);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+  }
+  return c;
+}
+
+function makeSprites() {
+  sprites.flash = soft([[0, 'rgba(255,255,245,1)'], [0.25, 'rgba(255,236,170,0.9)'], [0.6, 'rgba(255,170,70,0.35)'], [1, 'rgba(255,120,30,0)']]);
+  sprites.fire = soft([[0, 'rgba(255,240,190,1)'], [0.35, 'rgba(255,165,60,0.95)'], [0.7, 'rgba(205,70,20,0.55)'], [1, 'rgba(120,30,10,0)']]);
+  sprites.surge = soft([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(205,255,236,0.95)'], [0.6, 'rgba(60,225,175,0.45)'], [1, 'rgba(20,160,130,0)']]);
+  sprites.smoke = [1, 2, 3].map((s) => blotch(s, '46,44,43', 7, 14, 17));
+  sprites.dust = [4, 5].map((s) => blotch(s, '176,154,118', 6, 13, 16));
+  sprites.steam = blotch(6, '232,238,242', 6, 13, 16);
+  sprites.scorch = [7, 8, 9].map((s) => blotch(s, '14,12,11', 9, 15, 15));
+}
+
+const rand = (a, b) => hash2i(a, b, 4242) / 4294967296; // looks only
+
+export class Effects {
+  constructor() {
+    if (!sprites.flash) makeSprites();
+    this.reset();
+  }
+
+  reset() {
+    this.bits = [];       // { kind, x, y, t, life, size, ... }
+    this.scorch = [];
+    this.landing = [];    // shots that ended on the last tick: drawn up to where they hit
+    this.kick = new Map();  // unit id -> time of its last shot
+    this.phase = new Map(); // rotary unit id -> { a, tick }: how far its barrels have turned
+    this.n = 0;
+  }
+
+  /** Simulation time at a point between the last two ticks. */
+  static clock(world, alpha) {
+    return (world.tick - 1 + alpha) * TICK_MS;
+  }
+
+  add(kind, x, y, t, life, size, extra) {
+    this.bits.push({ kind, x, y, t, life, size, seed: this.n++, ...extra });
+  }
+
+  /** Take in what happened on the tick just stepped. Call once after every world.step(). */
+  consume(world) {
+    const now = (world.tick - 1) * TICK_MS;
+    this.landing = [];
+    for (const e of world.events) {
+      if (e.type === 'shot') this.shot(e, now);
+      else if (e.type === 'hit') {
+        this.landing.push(e);
+        this.hit(world, e, now + e.f * TICK_MS);
+      } else if (e.type === 'death') this.death(e, now + TICK_MS);
+      else if (e.type === 'vent') {
+        for (let k = 0; k < 7; k++) this.add('steam', e.x, e.y, now + k * 230, 900, 9 + 5 * rand(this.n, 1), { vx: (rand(this.n, 2) - 0.5) * 16, vy: -18 - 10 * rand(this.n, 3) });
+      }
+    }
+    // Barrels turn with the spin; the angle is ours alone.
+    for (const u of world.entities) {
+      const r = UNIT_DEFS[u.type].weapon.rotary;
+      if (!r) continue;
+      const p = this.phase.get(u.id);
+      const turn = u.spin * (UNIT_DEFS[u.type].weapon.arc ? 0.42 : 0.9); // radians a tick at full spin, slow enough to see
+      if (p) {
+        p.prev = p.a;
+        p.a += turn;
+      } else {
+        this.phase.set(u.id, { a: 0, prev: 0 });
+      }
+    }
+    if (world.tick % 100 === 0) {
+      for (const id of this.phase.keys()) if (!world.byId.has(id)) this.phase.delete(id);
+      for (const id of this.kick.keys()) if (!world.byId.has(id)) this.kick.delete(id);
+    }
+    if (this.bits.length > 64 && world.tick % 10 === 0) this.bits = this.bits.filter((b) => now - b.t < b.life);
+    if (this.bits.length > MAX_BITS) this.bits.splice(0, this.bits.length - MAX_BITS);
+    if (this.scorch.length > MAX_SCORCH) this.scorch.splice(0, this.scorch.length - MAX_SCORCH);
+  }
+
+  shot(e, now) {
+    const wp = WEAPONS[e.weapon];
+    this.kick.set(e.id, now);
+    const v = Math.sqrt(e.vx * e.vx + e.vy * e.vy) || 1, dx = e.vx / v, dy = e.vy / v;
+    const big = { bullet: 7, shell: 13, mortar: 20, rocket: 11, overcharge: 34 }[wp.look];
+    this.add(wp.look === 'overcharge' ? 'surge' : 'flash', e.x + dx * big * 0.3, e.y + dy * big * 0.3, now, wp.look === 'overcharge' ? 260 : 75, big, { dx, dy });
+    if (wp.look === 'mortar' || wp.look === 'rocket') {
+      const back = wp.look === 'rocket' ? -1 : 1; // rockets blow out behind
+      for (let k = 0; k < 3; k++) {
+        this.add('smoke', e.x + dx * back * 8, e.y + dy * back * 8, now, 800 + 300 * k, 12, { vx: dx * back * (26 + 14 * k), vy: dy * back * (26 + 14 * k), fade: 0.5 });
+      }
+    }
+  }
+
+  hit(world, e, at) {
+    const wp = WEAPONS[e.weapon], { x, y } = e;
+    const seed = this.n;
+    if (wp.look === 'overcharge') {
+      this.add('surge', x, y, at, 520, wp.splash * 1.5);
+      this.add('ring', x, y, at, 480, wp.splash * 1.25, { colour: '150,255,222', width: 5 });
+      for (let k = 0; k < 14; k++) this.add('spark', x, y, at, 420 + 260 * rand(seed, k), 0, { ang: rand(seed, k + 20) * TAU, speed: 150 + 190 * rand(seed, k + 40), colour: 1 });
+      this.mark(x, y, wp.splash * 0.8, at);
+      return;
+    }
+    if (e.what === 'water') {
+      this.add('ring', x, y, at, 600, 8 + wp.splash * 0.7, { colour: '225,240,250', width: 1.6 });
+      return;
+    }
+    if (wp.splash) {
+      const s = wp.splash;
+      this.boom(x, y, at, s * 0.95);
+      if (e.what === 'ground') this.mark(x, y, s * 0.6, at);
+      return;
+    }
+    if (e.what === 'unit') {
+      const back = Math.atan2(e.py - y, e.px - x);
+      for (let k = 0; k < 3; k++) this.add('spark', x, y, at, 150 + 110 * rand(seed, k), 0, { ang: back + (rand(seed, k + 9) - 0.5) * 2, speed: 90 + 90 * rand(seed, k + 5), colour: 0 });
+    } else if (e.what === 'ground') {
+      this.add('dust', x, y, at, 420, 9);
+    }
+  }
+
+  boom(x, y, at, size) {
+    const seed = this.n;
+    this.add('flash', x, y, at, 110, size * 0.9, { dx: 0, dy: 0 });
+    this.add('fire', x, y, at, 330, size * 0.75);
+    const puffs = size > 40 ? 5 : 2;
+    for (let k = 0; k < puffs; k++) {
+      const a = rand(seed, k) * TAU, v = size * (0.25 + 0.5 * rand(seed, k + 7));
+      this.add('smoke', x, y, at + 50, 800 + 700 * rand(seed, k + 3), size * 0.55, { vx: Math.cos(a) * v, vy: Math.sin(a) * v - 12, fade: 0.75 });
+    }
+    if (size > 30) for (let k = 0; k < 6; k++) this.add('spark', x, y, at, 260 + 200 * rand(seed, k), 0, { ang: rand(seed, k + 30) * TAU, speed: size * (1.6 + 2 * rand(seed, k + 60)), colour: 0 });
+  }
+
+  death(e, at) {
+    const d = UNIT_DEFS[e.unit], r = d.radius;
+    if (!d.blast) {
+      this.boom(e.x, e.y, at, r * 2.6);
+      this.boom(e.x + r * 0.5, e.y - r * 0.4, at + 120, r * 1.7);
+      this.mark(e.x, e.y, r * 1.7, at);
+      return;
+    }
+    // The Prime: a white heart, a rolling ring as wide as the blast, fire in waves.
+    const R = d.blast.splash, seed = this.n;
+    this.add('surge', e.x, e.y, at, 900, R * 0.95);
+    this.add('flash', e.x, e.y, at, 420, R * 1.1, { dx: 0, dy: 0 });
+    this.add('ring', e.x, e.y, at, 900, R, { colour: '255,236,196', width: 12 });
+    this.add('ring', e.x, e.y, at + 140, 1000, R * 0.8, { colour: '255,150,70', width: 7 });
+    for (let k = 0; k < 14; k++) {
+      const a = rand(seed, k) * TAU, dist = R * 0.75 * Math.sqrt(rand(seed, k + 20));
+      this.boom(e.x + Math.cos(a) * dist, e.y + Math.sin(a) * dist, at + 90 + dist * 2.2, 34 + 40 * rand(seed, k + 40));
+    }
+    for (let k = 0; k < 30; k++) this.add('spark', e.x, e.y, at, 700 + 700 * rand(seed, k + 100), 0, { ang: rand(seed, k + 140) * TAU, speed: 160 + 330 * rand(seed, k + 180), colour: k % 3 === 0 ? 1 : 0 });
+    this.mark(e.x, e.y, R * 0.6, at);
+    this.mark(e.x, e.y, R * 0.35, at);
+  }
+
+  mark(x, y, size, t) {
+    this.scorch.push({ x, y, size, t, k: this.scorch.length % 3 });
+  }
+
+  /** 1 just after a shot, running down to 0: recoil. */
+  recoil(id, now, reload) {
+    const t = this.kick.get(id);
+    if (t === undefined || now < t) return 0;
+    const back = Math.min(420, Math.max(60, reload * 350));
+    return Math.max(0, 1 - (now - t) / back);
+  }
+
+  barrelPhase(id, alpha) {
+    const p = this.phase.get(id);
+    return p ? p.prev + (p.a - p.prev) * alpha : 0;
+  }
+
+  // --- drawing ---
+
+  /** Under the units: scorch marks. */
+  drawGround(ctx, v, now) {
+    for (const s of this.scorch) {
+      const age = now - s.t;
+      if (age < 0 || age > SCORCH_MS || s.x + s.size < v.x0 || s.x - s.size > v.x1 || s.y + s.size < v.y0 || s.y - s.size > v.y1) continue;
+      ctx.globalAlpha = Math.min(1, age / 120) * Math.min(1, 1.6 * (1 - age / SCORCH_MS)) * 0.6;
+      ctx.drawImage(sprites.scorch[s.k], s.x - s.size, s.y - s.size, s.size * 2, s.size * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Smoke from fresh wrecks. */
+  drawWreckSmoke(ctx, v, world, now) {
+    for (let i = world.wrecks.length - 1; i >= 0; i--) {
+      const k = world.wrecks[i], age = now - k.tick * TICK_MS;
+      if (age > WRECK_SMOKE_MS) break; // the rest are older
+      if (age < 0 || k.x < v.x0 - 60 || k.x > v.x1 + 60 || k.y < v.y0 - 60 || k.y > v.y1 + 60) continue;
+      const r = UNIT_DEFS[k.type].radius, thin = 1 - age / WRECK_SMOKE_MS;
+      for (let n = 0; n < 3; n++) {
+        const p = (age / 1700 + n / 3 + rand(k.id, n)) % 1, s = r * (0.6 + 1.5 * p);
+        ctx.globalAlpha = 0.75 * thin * (1 - p) * Math.min(1, p * 5);
+        ctx.drawImage(sprites.smoke[n], k.x - s + p * 14, k.y - s - p * 36, s * 2, s * 2);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Everything in the air. palettes: one per team. */
+  drawShots(ctx, v, world, alpha, palettes, dpr) {
+    const px = 1 / v.z, map = world.map;
+    const thin = Math.max(1, 1.1 * dpr * px), fat = Math.max(1.8, 1.8 * dpr * px);
+    const layers = {}; // look + team -> list of segments
+    const lobbed = [], orbs = [];
+    const put = (wp, team, x, y, z, vx, vy) => {
+      if (x < v.x0 - 60 || x > v.x1 + 60 || y < v.y0 - 200 || y > v.y1 + 60) return;
+      if (wp.look === 'mortar') lobbed.push([x, y, Math.max(0, z - groundZ(map, x, y) - FLAT_Z) * LIFT, team, wp]);
+      else if (wp.look === 'overcharge') orbs.push([x, y, vx, vy]);
+      else (layers[wp.look + team] ??= []).push(x, y, vx, vy);
+    };
+    for (const p of world.shots) {
+      const x = p.prevX + (p.x - p.prevX) * alpha, y = p.prevY + (p.y - p.prevY) * alpha, z = p.prevZ + (p.z - p.prevZ) * alpha;
+      put(p.wp, p.team, x, y, z, p.x - p.prevX, p.y - p.prevY);
+    }
+    for (const e of this.landing) {
+      if (alpha >= e.f) continue;
+      const k = alpha / e.f;
+      const step = 1 / Math.max(0.05, e.f);
+      put(WEAPONS[e.weapon], e.team ?? 0, e.px + (e.x - e.px) * k, e.py + (e.y - e.py) * k, e.pz + (e.z - e.pz) * k, (e.x - e.px) * step, (e.y - e.py) * step);
+    }
+
+    ctx.lineCap = 'round';
+    const streak = (list, len, width, colour, from = 0) => {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (let i = 0; i < list.length; i += 4) {
+        const vx = list[i + 2], vy = list[i + 3], m = 1 / (Math.sqrt(vx * vx + vy * vy) || 1);
+        ctx.moveTo(list[i] - vx * m * from, list[i + 1] - vy * m * from);
+        ctx.lineTo(list[i] - vx * m * (from + len), list[i + 1] - vy * m * (from + len));
+      }
+      ctx.stroke();
+    };
+    for (let team = 0; team < palettes.length; team++) {
+      const p = palettes[team];
+      const bullets = layers[`bullet${team}`], shells = layers[`shell${team}`], rockets = layers[`rocket${team}`];
+      if (bullets) {
+        streak(bullets, 13, thin * 1.5, p.light);
+        streak(bullets, 6, thin * 0.8, '#fffbe6');
+      }
+      if (shells) {
+        streak(shells, 17, fat * 1.25, p.light);
+        streak(shells, 7, fat * 0.8, '#fff8dc');
+      }
+      if (rockets) {
+        streak(rockets, 46, fat * 1.6, 'rgba(200,196,190,0.28)', 10);
+        streak(rockets, 12, fat * 1.3, 'rgba(255,170,70,0.9)', 7);
+        streak(rockets, 8, fat * 1.25, p.pale);
+      }
+    }
+    if (lobbed.length) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      for (const [x, y, , , wp] of lobbed) {
+        const s = Math.max(wp.size * 1.1, 1.2 * dpr * px);
+        ctx.moveTo(x + s, y);
+        ctx.arc(x, y, s, 0, TAU);
+      }
+      ctx.fill();
+      for (let team = 0; team < palettes.length; team++) {
+        for (const [grow, colour] of [[1.5, '#1b1d21'], [1, palettes[team].pale]]) {
+          ctx.fillStyle = colour;
+          ctx.beginPath();
+          for (const [x, y, up, t, wp] of lobbed) {
+            if (t !== team) continue;
+            const s = Math.max(wp.size, 1.3 * dpr * px) * grow * (1 + up * 0.004); // nearer the eye, a little bigger
+            ctx.moveTo(x + s, y - up);
+            ctx.arc(x, y - up, s, 0, TAU);
+          }
+          ctx.fill();
+        }
+      }
+    }
+    for (const [x, y, vx, vy] of orbs) {
+      // Overcharge: a green-white lozenge trailing two strands that wind round each other.
+      const m = 1 / (Math.sqrt(vx * vx + vy * vy) || 1), dx = vx * m, dy = vy * m;
+      ctx.drawImage(sprites.surge, x - 17, y - 17, 34, 34);
+      for (const side of [-1, 1]) {
+        ctx.strokeStyle = side > 0 ? 'rgba(190,255,232,0.9)' : 'rgba(70,225,180,0.8)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let s = 0; s <= 44; s += 4) {
+          const w = side * Math.sin((x + y) * 0.09 + s * 0.24) * 6 * (1 - s / 48);
+          ctx.lineTo(x - dx * s - dy * w, y - dy * s + dx * w);
+        }
+        ctx.stroke();
+      }
+    }
+  }
+
+  /** Over the units: flashes, fire, smoke, sparks. Small stuff is skipped when zoomed far out. */
+  drawAir(ctx, v, now, dpr) {
+    const px = 1 / v.z, far = v.z < 0.3 * dpr;
+    const sparks = [[], []];
+    const glow = [];
+    for (const b of this.bits) {
+      const age = now - b.t;
+      if (age < 0 || age >= b.life) continue;
+      const pad = b.size + 60;
+      if (b.x < v.x0 - pad || b.x > v.x1 + pad || b.y < v.y0 - pad || b.y > v.y1 + pad) continue;
+      const k = age / b.life;
+      switch (b.kind) {
+        case 'smoke':
+        case 'steam':
+        case 'dust': {
+          if (far && b.size < 16) break;
+          const s = b.size * (0.5 + 1.1 * Math.sqrt(k)), t = age / 1000, slow = 1 - 0.45 * k;
+          const x = b.x + (b.vx ?? 0) * t * slow, y = b.y + (b.vy ?? 0) * t * slow;
+          ctx.globalAlpha = (b.fade ?? 0.8) * (1 - k) * Math.min(1, k * 8 + 0.2);
+          const art = b.kind === 'smoke' ? sprites.smoke[b.seed % 3] : b.kind === 'dust' ? sprites.dust[b.seed % 2] : sprites.steam;
+          ctx.drawImage(art, x - s, y - s, s * 2, s * 2);
+          break;
+        }
+        case 'ring':
+          ctx.globalAlpha = (1 - k) * 0.85;
+          ctx.strokeStyle = `rgb(${b.colour})`;
+          ctx.lineWidth = Math.max(px, b.width * (1 - 0.7 * k));
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.size * (0.15 + 0.85 * Math.sqrt(k)), 0, TAU);
+          ctx.stroke();
+          break;
+        case 'spark':
+          if (!far) sparks[b.colour].push(b, k);
+          break;
+        default:
+          glow.push(b, k);
+      }
+    }
+    ctx.globalAlpha = 1;
+    // Light adds up: draw it over the smoke.
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < glow.length; i += 2) {
+      const b = glow[i], k = glow[i + 1];
+      if (far && b.size < 12) continue;
+      ctx.globalAlpha = b.kind === 'fire' ? 1 - k * k : 1 - k;
+      const s = b.size * (b.kind === 'flash' ? 1 : 0.55 + 0.45 * Math.sqrt(k));
+      ctx.drawImage(sprites[b.kind], b.x - s, b.y - s, s * 2, s * 2);
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineCap = 'round';
+    for (let c = 0; c < 2; c++) {
+      if (!sparks[c].length) continue;
+      ctx.strokeStyle = c ? 'rgba(170,255,226,0.9)' : 'rgba(255,214,130,0.9)';
+      ctx.lineWidth = Math.max(1.1, 1.1 * dpr * px);
+      ctx.beginPath();
+      for (let i = 0; i < sparks[c].length; i += 2) {
+        const b = sparks[c][i], k = sparks[c][i + 1], sec = (k * b.life) / 1000;
+        const d = b.speed * sec * (1 - 0.5 * k), len = Math.min(d, b.speed * 0.05 * (1 - k));
+        const cx = Math.cos(b.ang), cy = Math.sin(b.ang);
+        ctx.moveTo(b.x + cx * d, b.y + cy * d);
+        ctx.lineTo(b.x + cx * (d - len), b.y + cy * (d - len));
+      }
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+}
