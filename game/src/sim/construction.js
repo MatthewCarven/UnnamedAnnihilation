@@ -65,8 +65,8 @@ export class Construction {
       }
       if (footprintDist2(site, u.x, u.y) > def.buildRange * def.buildRange) return;
       u.halt = true;
-      if (order.kind === 'build' && !this.start(u, order)) return;
       if (u.speed > 0) return; // still pulling up
+      if (order.kind === 'build' && !this.start(u, order)) return;
       const b = w.byId.get(order.target);
       u.building = b.id;
       b.effort += def.workRate;

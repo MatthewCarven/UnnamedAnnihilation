@@ -4,7 +4,7 @@
 // field a little out of date and may put a building on somebody's goal. Each
 // unit's current order is looked at once after every change (`order.seen` is
 // the grid version it was last checked against). Fields are redone in place,
-// so everyone sharing one gets the new paths, and only a few are redone in any
+// so everyone sharing one gets the new paths, and only one is redone in any
 // one tick: until its turn comes a unit follows the old field, which is wrong
 // only close to the change, and slides along whatever is in the way.
 //
@@ -14,7 +14,7 @@ import { TILE } from './constants.js';
 import { UNIT_DEFS } from './defs.js';
 import { wallMargin } from './movement.js';
 
-const REDO_PER_TICK = 2; // flow fields, at about 1.5 ms each on a medium map, 3 on a large one
+const REDO_PER_TICK = 1; // flow fields, at about 2 ms each on a medium map, 4 on a large one
 
 export function keepPaths(world) {
   let budget = REDO_PER_TICK;

@@ -8,10 +8,10 @@ import { angleDiff } from '../game/src/sim/fmath.js';
 import { groundZ } from '../game/src/sim/map.js';
 
 const EAST = 0, WEST = 32768;
-const FOREVER = 1e9; // hit points for a target that has to last
+export const FOREVER = 1e9; // hit points for a target that has to last
 
-/** A hand-made map in generateMap's format. height(x, y) gives world units above sea at a tile. */
-function madeMap(size, height = () => 60) {
+/** A hand-made map in generateMap's format. height(x, y) gives world units above sea at a tile; `has` adds deposits and so on. */
+export function madeMap(size, height = () => 60, has = {}) {
   const N = size * size, heights = new Float64Array(N), slope = new Float32Array(N);
   for (let i = 0; i < N; i++) heights[i] = SEA_LEVEL + height(i % size, Math.floor(i / size)) / HEIGHT_SCALE;
   for (let y = 0; y < size; y++) {
@@ -24,24 +24,24 @@ function madeMap(size, height = () => 60) {
   const W = size * TILE;
   return {
     seed: 0, size, W: size, H: size, tile: TILE, worldW: W, worldH: W, heights, slope, waterFraction: 0,
-    starts: [{ x: 300, y: W / 2 }, { x: W - 300, y: W / 2 }], deposits: [], rifts: [], vents: [], wind: { min: 0, max: 0 },
+    starts: [{ x: 300, y: W / 2 }, { x: W - 300, y: W / 2 }], deposits: [], rifts: [], vents: [], wind: { min: 0, max: 0 }, ...has,
   };
 }
-const FLAT = madeMap(64);
-const MID = 1024; // the middle of a 64-tile map
+export const FLAT = madeMap(64);
+export const MID = 1024; // the middle of a 64-tile map
 /** A ridge 120 units high across the middle, running north to south, six tiles wide. */
 const RIDGE = madeMap(64, (x) => 40 + 120 * Math.max(0, 1 - Math.abs(x - 31.5) / 3.5));
 
-const arena = (map = FLAT, seed = 1) => new World({ seed, startingForces: false, map });
+export const arena = (map = FLAT, seed = 1) => new World({ seed, startingForces: false, map });
 /** Something to shoot at: never dies, never shoots back. */
-function dummy(w, type, team, x, y, angle = WEST) {
+export function dummy(w, type, team, x, y, angle = WEST) {
   const u = w.spawnUnit(type, team, x, y, angle);
   u.hp = FOREVER;
   u.cool = FOREVER;
   return u;
 }
-const lost = (u) => FOREVER - u.hp;
-const run = (w, ticks, each = () => {}) => {
+export const lost = (u) => FOREVER - u.hp;
+export const run = (w, ticks, each = () => {}) => {
   for (let k = 0; k < ticks; k++) {
     w.step();
     each(w);
@@ -54,7 +54,7 @@ const count = (w) => {
 };
 
 /** Idle units go looking for the nearest enemy: enough of a mind to finish a battle. Team `first` orders first. */
-function hunt(w, first = 0) {
+export function hunt(w, first = 0) {
   for (const team of [first, 1 - first]) {
     const idle = w.entities.filter((u) => u.team === team && !u.orders.length);
     if (!idle.length) continue;

@@ -1,6 +1,7 @@
 // Headless checks: runs the simulation in Node, no browser.
 //   node tools/headless.mjs            everything
 //   node tools/headless.mjs combat     only the combat checks (combat-checks.mjs)
+//   node tools/headless.mjs base       only the base-building checks (base-checks.mjs)
 // Exits 1 if any check fails.
 
 import fs from 'node:fs';
@@ -14,6 +15,7 @@ import { buildClassGrids } from '../game/src/sim/grid.js';
 import { FlowField } from '../game/src/sim/flowfield.js';
 import * as F from '../game/src/sim/fmath.js';
 import { combatChecks } from './combat-checks.mjs';
+import { baseChecks } from './base-checks.mjs';
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -30,6 +32,10 @@ const finish = () => {
 };
 if (process.argv[2] === 'combat') {
   combatChecks(check);
+  finish();
+}
+if (process.argv[2] === 'base') {
+  baseChecks(check);
   finish();
 }
 
@@ -414,4 +420,5 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 175);
 }
 
 combatChecks(check);
+baseChecks(check);
 finish();
