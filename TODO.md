@@ -1,7 +1,7 @@
 # TODO
 
 ## Open
-- [ ] Matthew: answer the open questions at the end of `DESIGN.md` (third resource, air, factions, name)
+- [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions, name)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
 - [ ] Matthew: play a battle in a normal browser window. M2 has only been stepped by script, so real frame rate and feel are unknown
 - [ ] Before it goes on the site: finish checking the unit names against other RTS games. Only part of one list has been read so far. From memory, Ravager and Tempest are both StarCraft II units

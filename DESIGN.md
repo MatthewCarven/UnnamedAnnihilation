@@ -259,6 +259,8 @@ their code yet.
 - **2026-12-23 — Effects are not the sim's business** (Claude, M2). Each tick
   leaves a list of events (shot, hit, death, vent). Effects and sound are built
   from it, on simulation time, and nothing is read back.
+- **2026-12-23 — Resources: Alloy, Power and Isotope** (Matthew). All three stay,
+  under those names.
 
 ### Weapons as of M2
 
@@ -277,7 +279,6 @@ their code yet.
 
 ## Open questions
 
-1. **Third resource:** happy with Isotope as the T3 gate? Names OK?
-2. **Air:** in v1, or first thing after (as planned)?
-3. **Factions:** one mirrored faction for v1 (recommended), or two from the start?
-4. **Name:** "Unnamed Annihilation" is a working title. The game needs a name of its own before it goes on the site: what should it be?
+1. **Air:** in v1, or first thing after (as planned)?
+2. **Factions:** one mirrored faction for v1 (recommended), or two from the start?
+3. **Name:** "Unnamed Annihilation" is a working title. The game needs a name of its own before it goes on the site: what should it be?

@@ -159,3 +159,8 @@
   Shot. A search for the first two new names found nothing; Surge Shot wasn't searched.
 - Not tested: the game running in real time (the browser pane stayed hidden and drew
   no frames, so it was stepped by script) and how it sounds.
+
+## 2026-12-23 — resources settled
+
+- Matthew confirmed the three resources: Alloy, Power and Isotope. Still open: air
+  units, factions and the name.
