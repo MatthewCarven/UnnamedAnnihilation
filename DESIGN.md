@@ -225,4 +225,4 @@ their code yet.
 1. **Third resource:** happy with Isotope as the T3 gate? Names OK?
 2. **Air:** in v1, or first thing after (as planned)?
 3. **Factions:** one mirrored faction for v1 (recommended), or two from the start?
-4. **Name:** keep "Unnamed Annihilation", or pick something?
+4. **Name:** "Unnamed Annihilation" is a working title. The game needs a name of its own before it goes on the site: what should it be?

@@ -6,8 +6,8 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
 ## Layout
 
 - `game/` is the whole game, and the only folder that goes on the website: copy it
-  to `C:\Users\Admin\Sites\matthewcarven\site\games\<name>\`. Matthew uploads it
-  himself with WinSCP.
+  to `C:\Users\Admin\Sites\matthewcarven\site\games\<name>\`. Matthew does the
+  upload, with WinSCP.
   - `src/sim/`: the simulation. DOM-free and deterministic; the rules are at the
     top of `constants.js` (no `Math.random`, no engine-rounded `Math.sin` etc.;
     use `fmath.js`, whose angles are integers, 65,536 a turn). `headless.mjs`
