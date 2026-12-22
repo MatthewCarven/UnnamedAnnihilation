@@ -8,6 +8,7 @@
 import { TILE } from '../sim/constants.js';
 import { BUILDING_DEFS, NEIGHBOUR_RULES, UNIT_DEFS } from '../sim/defs.js';
 import { RAD_PER_ANGLE } from '../sim/fmath.js';
+import { siteHealth } from '../sim/construction.js';
 import {
   ALLOY_COLOR, POWER_COLOR, BUILDING_SHAPES, buildingPalette, buildingWreckPalette, drawBuildingIcon, sprite,
 } from './buildings.js';
@@ -28,10 +29,7 @@ const seen = (v, x, y, hw, hh) => x + hw > v.x0 && x - hw < v.x1 && y + hh > v.y
 const halves = (b) => [(b.w * TILE) / 2, (b.h * TILE) / 2];
 
 /** How much of the health it should have by now a building still has, 0..1. */
-export function soundness(b) {
-  const full = BUILDING_DEFS[b.type].hp * (b.built < 1 ? Math.max(0.05, b.built) : 1);
-  return Math.min(1, b.hp / full);
-}
+export const soundness = (b) => Math.min(1, b.hp / siteHealth(BUILDING_DEFS[b.type], b.built));
 
 // --- on the ground ---
 
@@ -145,7 +143,7 @@ function drawCouplings(ctx, world, v) {
  * Every building in view. icons: zoomed too far out for detail. fx draws the
  * soot of damage. Returns nothing; bars and overlays come later, over the units.
  */
-export function drawBuildings(ctx, world, v, now, { icons, dpr, fx, selected, hover }) {
+export function drawBuildings(ctx, world, v, now, { icons, dpr, fx, selected, hover, team }) {
   const px = dpr / v.z;
   const list = world.buildings.filter((b) => seen(v, b.x, b.y, (b.w * TILE) / 2 + 20, (b.h * TILE) / 2 + 20));
   if (icons) {
@@ -185,7 +183,7 @@ export function drawBuildings(ctx, world, v, now, { icons, dpr, fx, selected, ho
   }
   for (const b of list) {
     if (selected?.has(b.id)) corners(ctx, b, GOOD, px, 2.4 * px);
-    else if (hover === b.id) corners(ctx, b, BAD, px, 2.4 * px);
+    else if (hover === b.id) corners(ctx, b, b.team === team ? '#ffffff' : BAD, px, 2.4 * px);
   }
 }
 

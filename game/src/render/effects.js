@@ -13,6 +13,7 @@ import { TAU, TICK_MS, TILE } from '../sim/constants.js';
 import { BUILDING_DEFS, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
 import { groundZ } from '../sim/map.js';
 import { hash2i } from '../sim/rng.js';
+import { soundness } from './bases.js';
 
 const LIFT = 0.42;            // how far up the screen a unit of height moves a lobbed shell
 const FLAT_Z = 24;            // below this height above ground, shots are drawn where they are
@@ -58,6 +59,7 @@ function makeSprites() {
   sprites.fire = soft([[0, 'rgba(255,240,190,1)'], [0.35, 'rgba(255,165,60,0.95)'], [0.7, 'rgba(205,70,20,0.55)'], [1, 'rgba(120,30,10,0)']]);
   sprites.surge = soft([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(205,255,236,0.95)'], [0.6, 'rgba(60,225,175,0.45)'], [1, 'rgba(20,160,130,0)']]);
   sprites.smoke = [1, 2, 3].map((s) => blotch(s, '46,44,43', 7, 14, 17));
+  sprites.haze = [11, 12, 13].map((s) => blotch(s, '150,144,138', 13, 14, 17)); // from damaged buildings: pale, to show against dark roofs
   sprites.dust = [4, 5].map((s) => blotch(s, '176,154,118', 6, 13, 16));
   sprites.steam = blotch(6, '232,238,242', 6, 13, 16);
   sprites.scorch = [7, 8, 9].map((s) => blotch(s, '14,12,11', 9, 15, 15));
@@ -224,7 +226,7 @@ export class Effects {
 
   /** A building comes down. The ones full of Power go up instead, as wide as the blast they do. */
   collapse(e, at) {
-    const w = e.w * TILE, h = e.h * TILE, area = e.w * e.h, blast = e.built >= 1 ? BUILDING_DEFS[e.building].blast : null, seed = this.n;
+    const w = e.w * TILE, h = e.h * TILE, area = e.w * e.h, { blast } = BUILDING_DEFS[e.building], seed = this.n;
     const spot = (k) => [e.x + (rand(seed, k) - 0.5) * w * 0.85, e.y + (rand(seed, k + 50) - 0.5) * h * 0.85];
     if (e.built < 0.15) { // barely started: a puff
       this.boom(e.x, e.y, at, 18);
@@ -243,9 +245,9 @@ export class Effects {
     }
     this.mark(e.x, e.y, Math.max(w, h) * 0.62, at);
     if (!blast) return;
-    const R = blast.splash;
-    this.add('flash', e.x, e.y, at, 300, R * 1.15, { dx: 0, dy: 0 });
-    this.add('fire', e.x, e.y, at, 620, R * 0.8);
+    const R = blast.splash, power = 0.4 + 0.6 * e.built; // half built, it goes up with half the force
+    this.add('flash', e.x, e.y, at, 300, R * 1.15 * power, { dx: 0, dy: 0 });
+    this.add('fire', e.x, e.y, at, 620, R * 0.8 * power);
     this.add('ring', e.x, e.y, at, 620, R, { colour: '255,232,150', width: 8 });
     for (let k = 0; k < 7; k++) {
       const a = rand(seed, k + 200) * TAU, d = R * 0.7 * Math.sqrt(rand(seed, k + 210));
@@ -295,18 +297,18 @@ export class Effects {
       const plumes = big ? Math.max(1, Math.round((k.w * k.h * k.built) / 3)) : 1;
       for (let m = 0; m < plumes; m++) {
         const x = big ? k.x + (rand(k.id, m + 60) - 0.5) * k.w * TILE * 0.7 : k.x, y = big ? k.y + (rand(k.id, m + 70) - 0.5) * k.h * TILE * 0.7 : k.y;
-        this.plume(ctx, x, y, r, age, k.id + m * 17, 0.75 * thin);
+        this.plume(ctx, sprites.smoke, x, y, r, 36, age, k.id + m * 17, 0.75 * thin);
       }
     }
     ctx.globalAlpha = 1;
   }
 
   /** Three puffs climbing and thinning out, over and over. */
-  plume(ctx, x, y, r, age, seed, strength) {
+  plume(ctx, art, x, y, r, rise, age, seed, strength) {
     for (let n = 0; n < 3; n++) {
       const p = (age / 1700 + n / 3 + rand(seed, n)) % 1, s = r * (0.6 + 1.5 * p);
       ctx.globalAlpha = strength * (1 - p) * Math.min(1, p * 5);
-      ctx.drawImage(sprites.smoke[n], x - s + p * 14, y - s - p * 36, s * 2, s * 2);
+      ctx.drawImage(art[n], x - s + p * rise * 0.4, y - s - p * rise, s * 2, s * 2);
     }
   }
 
@@ -331,7 +333,7 @@ export class Effects {
     if (v.z < 0.2) return;
     for (const b of world.buildings) {
       if (b.built < 0.3 || b.x < v.x0 - 90 || b.x > v.x1 + 90 || b.y < v.y0 - 90 || b.y > v.y1 + 90) continue;
-      const left = b.hp / (BUILDING_DEFS[b.type].hp * Math.min(1, b.built));
+      const left = soundness(b);
       if (left >= 0.5) continue;
       const fires = 1 + Math.round(((b.w * b.h) / 4) * (left < 0.25 ? 1.5 : 0.7));
       for (let k = 0; k < fires; k++) {
@@ -343,7 +345,7 @@ export class Effects {
           ctx.drawImage(sprites.fire, x - s, y - s * 1.2, s * 2, s * 2);
           ctx.globalCompositeOperation = 'source-over';
         }
-        this.plume(ctx, x, y, 9, now + b.id * 311, b.id + k * 13, 0.8 * (1 - left));
+        this.plume(ctx, sprites.haze, x, y, 13, 62, (now + b.id * 311) * 0.7, b.id + k * 13, Math.min(1, 1.35 * (1 - left)));
       }
     }
     ctx.globalAlpha = 1;

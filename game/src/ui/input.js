@@ -85,6 +85,7 @@ export class Input {
     addEventListener('pointerdown', () => handlers.onGesture(), true);
     canvas.addEventListener('pointerdown', (e) => {
       const at = { x: e.offsetX, y: e.offsetY };
+      this.mouse = { ...at, inside: true }; // a tap can arrive with no move before it
       if (handlers.armed() && e.button === 0) {
         handlers.onPlace(camera.screenToWorld(at.x, at.y), e.shiftKey, at);
       } else if (handlers.armed() && e.button === 2) {

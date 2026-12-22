@@ -133,8 +133,8 @@ export class Renderer {
 
   /**
    * ui (optional): { selected: Set of unit or building ids, markers: [{ x, y, t, queue, kind, id }],
-   * box: { x0, y0, x1, y1 } in CSS pixels, or null, hover: id of the enemy under
-   * the pointer, armed: the order waiting for a click, or null, ghost: the
+   * box: { x0, y0, x1, y1 } in CSS pixels, or null, hover: id of the enemy, or own
+   * site to help with, under the pointer, armed: the order waiting for a click, or null, ghost: the
    * building being placed, or null, plans: build orders to show, team: whose }.
    */
   draw(world, cam, alpha, timeMs, ui = null) {
@@ -158,7 +158,7 @@ export class Renderer {
     fx.drawGround(ctx, view, now);
     if (!icons) bases.drawExitStrips(ctx, world, view);
     this.drawWrecks(world, view);
-    bases.drawBuildings(ctx, world, view, now, { icons, dpr: this.dpr, fx, selected: ui?.selected, hover: ui?.hover });
+    bases.drawBuildings(ctx, world, view, now, { icons, dpr: this.dpr, fx, selected: ui?.selected, hover: ui?.hover, team: ui?.team });
     if (ui?.plans?.length) bases.drawPlans(ctx, ui.plans, view, ui.team, this.dpr);
     this.drawUnits(world, view, alpha, now, ui);
     bases.drawBeams(ctx, world, view, alpha, now, this.dpr);

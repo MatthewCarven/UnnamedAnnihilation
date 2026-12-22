@@ -263,9 +263,9 @@ export class Panel {
     });
   }
 
-  /** Below 0: no bar. */
+  /** Below 0: nothing under way. With buttons below it the empty bar stays, or they'd jump about under the pointer. */
   setMeter(k) {
-    this.meter.hidden = k < 0;
+    this.meter.hidden = k < 0 && this.mode === 'info';
     const width = `${Math.round(Math.max(0, Math.min(1, k)) * 1000) / 10}%`;
     if (this.fill.style.width !== width) this.fill.style.width = width;
   }

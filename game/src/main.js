@@ -188,12 +188,15 @@ function armAttackMove() {
 
 /** A number key: whatever that button on the panel does. */
 function pressNumber(n, shift) {
+  updatePanel(); // the selection may have changed since the last frame
   const type = panel.typeFor(n);
   if (!panel.mode || panel.mode === 'info') say('Select your Prime to build, or a Bot Yard to make bots');
   else if (!type) return;
   else if (panel.mode === 'build') armBuild(type);
   else make(type, shift ? 5 : 1);
 }
+
+const updatePanel = (now = performance.now()) => panel.update(world, selection, PLAYER_TEAM, placing.type, now);
 
 /** Start placing a building; the same one again puts it away. */
 function armBuild(type) {
@@ -335,7 +338,7 @@ function drawAll(alpha, now) {
   });
   minimap.draw(world, camera, selection.ids);
   topbar.update(world.econ[PLAYER_TEAM], now);
-  panel.update(world, selection, PLAYER_TEAM, placing.type, now);
+  updatePanel(now);
   // A place it can't go says so there and then; that matters more than how to cancel.
   const text = now < notice.until ? notice.text : armed ? prompt() : '';
   if (modeEl.textContent !== text) modeEl.textContent = text;
