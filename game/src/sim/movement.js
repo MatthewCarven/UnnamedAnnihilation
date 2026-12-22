@@ -5,10 +5,11 @@
 //
 // Combat (combat.js) has two says in this, both set on the tick before:
 // `halt` stops a unit that is where it wants to shoot from, and `face` turns a
-// standing unit whose gun can't swing far enough.
+// standing unit whose gun can't swing far enough. Construction uses `halt` too,
+// for a builder that has reached its site.
 
 import { TILE } from './constants.js';
-import { UNIT_DEFS } from './defs.js';
+import { UNIT_DEFS, BUILDING_DEFS } from './defs.js';
 import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
 import { UNREACHABLE, STEP_COST } from './flowfield.js';
 import { hash2i } from './rng.js';
@@ -274,7 +275,7 @@ export class Mover {
       u.progTick = w.tick; // standing to shoot is not being stuck
       return;
     }
-    if (order.kind === 'attack' || order.kind === 'surge') {
+    if (order.kind !== 'move' && order.kind !== 'attackMove') {
       this.checkChase(u, def, order);
       return;
     }
@@ -297,7 +298,7 @@ export class Mover {
     }
     const stalled = w.tick - u.progTick;
 
-    const last = u.orders.length === 1;
+    const last = u.orders.length === 1 || order.exact; // exact: right to the spot, whatever comes next
     const reach = last ? Math.max(3, def.radius * 0.4) : Math.max(PASS_RADIUS, def.radius * 2);
     if (d < reach || (stalled >= GIVE_UP_TICKS && d < GIVE_UP_RANGE)) {
       this.nextOrder(u);
@@ -309,7 +310,7 @@ export class Mover {
     }
   }
 
-  /** An attacker on its way never "arrives": combat halts it in range. Watch only for being stuck. */
+  /** An attacker or a builder on its way never "arrives": it is halted in range. Watch only for being stuck. */
   checkChase(u, def, order) {
     const w = this.world;
     const dx = u.x - u.stuckX, dy = u.y - u.stuckY;
@@ -324,8 +325,7 @@ export class Mover {
     if (stalled >= CHASE_STUCK_TICKS) {
       // Held up by a crowd: keep trying. Nowhere to go (it's on an island, or on
       // a plateau this unit can't climb): give up.
-      const grid = w.grids[def.cls];
-      if (grid.compAt(order.x, order.y) !== grid.compAt(u.x, u.y)) {
+      if (!this.canGetTo(u, def, order)) {
         this.nextOrder(u);
         return;
       }
@@ -336,10 +336,31 @@ export class Mover {
     }
   }
 
+  /** Is there any way for a unit to get within reach of what its order is about? */
+  canGetTo(u, def, order) {
+    const w = this.world, grid = w.grids[def.cls];
+    let place = w.byId.get(order.target), reach = def.weapon.range;
+    if (order.kind === 'build') place = { x: order.x, y: order.y, w: BUILDING_DEFS[order.building].w, h: BUILDING_DEFS[order.building].h };
+    if (order.kind === 'build' || order.kind === 'help') reach = def.buildRange;
+    else if (!place || place.kind !== 'building') return grid.compAt(order.x, order.y) === grid.compAt(u.x, u.y);
+    if (!place) return false;
+    // A building stands on tiles nobody can walk on, so go by the end of the path: is that close enough?
+    const goal = order.field.goal;
+    const gx = ((goal % grid.W) + 0.5) * TILE, gy = (Math.floor(goal / grid.W) + 0.5) * TILE;
+    return footprintDist2(place, gx, gy) <= reach * reach;
+  }
+
   nextOrder(u) {
     u.orders.shift();
     beginLeg(u, this.world.tick);
   }
+}
+
+/** Squared distance from a point to the nearest point of a building's footprint. */
+export function footprintDist2(b, x, y) {
+  const dx = Math.max(0, Math.abs(x - b.x) - (b.w * TILE) / 2);
+  const dy = Math.max(0, Math.abs(y - b.y) - (b.h * TILE) / 2);
+  return dx * dx + dy * dy;
 }
 
 /** Reset steering state for a unit's new current order. */

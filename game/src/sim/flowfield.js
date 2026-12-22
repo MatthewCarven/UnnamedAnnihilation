@@ -3,6 +3,9 @@
 // its next step. All units of a class in one order share a field, and fields
 // are cached by (class, goal tile), so repeat orders to one spot are free.
 //
+// When a building changes the grid a field goes stale. It is redone in place
+// (build), so orders holding it needn't be told.
+//
 // Costs are small integers (10 for a straight step, 14 for a diagonal, plus
 // WALL_COST for entering a tile beside something impassable), so the queue is
 // a ring of buckets, one per cost value (Dial's algorithm): no heap needed.
@@ -23,13 +26,27 @@ const bucketHead = new Int32Array(BUCKETS);
 
 export class FlowField {
   constructor(grid, goal) {
-    const { W, H } = grid;
-    const N = W * H;
+    const N = grid.W * grid.H;
+    this.grid = grid;
     this.cls = grid.name;
     this.goal = goal;
-    this.W = W;
-    this.dist = new Int32Array(N).fill(UNREACHABLE);
-    this.dir = new Int8Array(N).fill(-1); // direction of the next step, -1 at the goal or unreachable
+    this.W = grid.W;
+    this.dist = new Int32Array(N);
+    this.dir = new Int8Array(N); // direction of the next step, -1 at the goal or unreachable
+    this.build();
+  }
+
+  /** Has the grid changed since this was worked out? */
+  stale() {
+    return this.version !== this.grid.version;
+  }
+
+  build() {
+    const { grid, goal, W } = this;
+    const N = W * grid.H;
+    this.version = grid.version;
+    this.dist.fill(UNREACHABLE);
+    this.dir.fill(-1);
     if (goal < 0 || !grid.passable[goal]) return;
 
     // Each tile is queued at most once per improvement, at most 8 times.
@@ -106,6 +123,7 @@ export class FieldCache {
     if (f) {
       this.map.delete(key);
       this.map.set(key, f);
+      if (f.stale()) this.redo(f);
       return f;
     }
     f = new FlowField(this.grids[cls], goal);
@@ -113,5 +131,16 @@ export class FieldCache {
     this.map.set(key, f);
     if (this.map.size > CACHE_SIZE) this.map.delete(this.map.keys().next().value);
     return f;
+  }
+
+  /** Would get() have this one to hand, without working it out? */
+  ready(cls, goal) {
+    const f = this.map.get(`${cls}|${goal}`);
+    return !!f && !f.stale();
+  }
+
+  redo(field) {
+    field.build();
+    this.built++;
   }
 }

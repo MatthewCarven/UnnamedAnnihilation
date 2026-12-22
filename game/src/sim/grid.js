@@ -3,6 +3,10 @@
 // A tile is passable for a class if it is dry (height >= SEA_LEVEL) and no
 // steeper than the class's maxSlope. Movement is 8-connected, but a diagonal
 // step needs both tiles beside it passable too (no cutting corners).
+//
+// Buildings take tiles away and give them back (block). That touches only the
+// tiles round about, except for the region numbers, which are redone the next
+// time somebody asks: several changes in one tick cost one renumbering.
 
 import { TILE, SEA_LEVEL } from './constants.js';
 import { MOVE_CLASSES, CLASS_NAMES } from './defs.js';
@@ -10,6 +14,8 @@ import { MOVE_CLASSES, CLASS_NAMES } from './defs.js';
 // Neighbour order: E, SE, S, SW, W, NW, N, NE (y runs down the screen).
 export const DIR_X = [1, 1, 0, -1, -1, -1, 0, 1];
 export const DIR_Y = [0, 1, 1, 1, 0, -1, -1, -1];
+
+let floodStack = new Int32Array(1024); // shared by every renumbering (they never overlap)
 
 export class ClassGrid {
   constructor(map, name) {
@@ -29,8 +35,17 @@ export class ClassGrid {
     // paths pay extra to use them, so units keep off cliff edges and shores.
     this.steps = new Uint8Array(N);
     this.nearWall = new Uint8Array(N);
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
+    this.lookAround(0, 0, W, H);
+    this.version = 0;                 // goes up with every change
+    this.regions = new Int32Array(N); // see `comp`
+    this.renumber = true;
+  }
+
+  /** Work out steps and nearWall for the tiles from (x0, y0) up to, not including, (x1, y1). */
+  lookAround(x0, y0, x1, y1) {
+    const { W, H } = this;
+    for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) {
+      for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) {
         let mask = 0, near = 0;
         for (let d = 0; d < 8; d++) {
           if (this.canStep(x, y, d)) mask |= 1 << d;
@@ -41,7 +56,28 @@ export class ClassGrid {
         this.nearWall[y * W + x] = near;
       }
     }
-    this.comp = this.labelComponents();
+  }
+
+  /** A building goes up on a rectangle of tiles (on), or is gone from it. */
+  block(tx, ty, w, h, on) {
+    for (let y = ty; y < ty + h; y++) {
+      for (let x = tx; x < tx + w; x++) {
+        const i = y * this.W + x;
+        this.passable[i] = on ? 0 : this.ground[i];
+      }
+    }
+    this.lookAround(tx - 1, ty - 1, tx + w + 1, ty + h + 1);
+    this.version++;
+    this.renumber = true;
+  }
+
+  /** Connected regions: comp[i] is tile i's region number, or -1 for impassable. */
+  get comp() {
+    if (this.renumber) {
+      this.renumber = false;
+      this.labelComponents();
+    }
+    return this.regions;
   }
 
   ok(tx, ty) {
@@ -53,6 +89,11 @@ export class ClassGrid {
     return this.ok(Math.floor(wx / TILE), Math.floor(wy / TILE));
   }
 
+  /** Room to stand at a world position, with `m` clear on every side? */
+  roomAt(wx, wy, m) {
+    return this.okAt(wx, wy) && this.okAt(wx - m, wy) && this.okAt(wx + m, wy) && this.okAt(wx, wy - m) && this.okAt(wx, wy + m);
+  }
+
   /** Can you step from tile (x, y) in direction d? */
   canStep(x, y, d) {
     const nx = x + DIR_X[d], ny = y + DIR_Y[d];
@@ -61,11 +102,11 @@ export class ClassGrid {
     return true;
   }
 
-  /** Connected regions: comp[i] is a region number, or -1 for impassable. */
   labelComponents() {
     const { W, H, steps } = this;
-    const comp = new Int32Array(W * H).fill(-1);
-    const stack = new Int32Array(W * H);
+    const comp = this.regions.fill(-1);
+    if (floodStack.length < W * H) floodStack = new Int32Array(W * H);
+    const stack = floodStack;
     const offs = DIR_X.map((dx, d) => DIR_Y[d] * W + dx);
     let label = 0;
     for (let s = 0; s < W * H; s++) {
@@ -87,7 +128,6 @@ export class ClassGrid {
       label++;
     }
     this.components = label;
-    return comp;
   }
 
   compAt(wx, wy) {
@@ -101,7 +141,7 @@ export class ClassGrid {
    * tile centres; ties go to the lower index. -1 if the region is empty.
    */
   nearestInComp(px, py, comp) {
-    const { W, H } = this;
+    const { W, H } = this, regions = this.comp;
     const cx = Math.min(W - 1, Math.max(0, Math.floor(px / TILE)));
     const cy = Math.min(H - 1, Math.max(0, Math.floor(py / TILE)));
     let best = -1, bestD = Infinity;
@@ -114,7 +154,7 @@ export class ClassGrid {
         for (let x = cx - r; x <= cx + r; x += edge ? 1 : 2 * r) {
           if (x >= 0 && x < W) {
             const i = y * W + x;
-            if (this.comp[i] === comp) {
+            if (regions[i] === comp) {
               const dx = (x + 0.5) * TILE - px, dy = (y + 0.5) * TILE - py;
               const d = dx * dx + dy * dy;
               if (d < bestD || (d === bestD && i < best)) {

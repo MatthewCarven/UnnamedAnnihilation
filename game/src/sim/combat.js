@@ -5,13 +5,18 @@
 // Damage waits for the end of the tick so that nobody gains from being earlier
 // in the list: two units that kill each other in the same tick both die.
 //
+// Units are upright cylinders and buildings upright boxes on whole tiles: how far
+// away a building is, and whether a shot or a blast touches it, goes by the
+// nearest point of its footprint.
+//
 // Heights (z) are world units above sea level. Direct fire flies dead straight.
 // Arc weapons lob: launch slope fixed, speed solved, so only sqrt is needed.
 
-import { UNIT_DEFS } from './defs.js';
+import { UNIT_DEFS, BUILDING_DEFS } from './defs.js';
 import { heightAt, groundZ } from './map.js';
 import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
-import { SEA_LEVEL } from './constants.js';
+import { SEA_LEVEL, TILE } from './constants.js';
+import { footprintDist2 } from './movement.js';
 
 const CELL = 128;                 // spatial hash cell for target and hit searches, world units
 const MAX_RADIUS = 16;            // no unit is wider than this
@@ -29,6 +34,9 @@ const SHOT_STEP = 9;              // and between terrain samples along a shot's 
 const OVERFLY = 1.2;              // a direct shot that hits nothing goes this far past its range
 const RIM = 0.2;                  // share of splash damage left at the rim
 const STEADY_SPEED = 0.05;        // slower than this (per tick) counts as standing still
+
+/** The definition of anything that can be shot at. */
+const defOf = (t) => (t.kind === 'building' ? BUILDING_DEFS[t.type] : UNIT_DEFS[t.type]);
 
 export class Combat {
   constructor(world) {
@@ -77,6 +85,15 @@ export class Combat {
     if (u.charge > 0) u.charge--;
 
     let order = u.orders[0];
+    if (u.building && order && order.kind === 'help') {
+      // At work: the gun hand is on the job. It stands still, faces it and holds its fire.
+      u.halt = true;
+      u.target = 0;
+      u.face = atan2(order.y - u.y, order.x - u.x);
+      this.traverse(u, wp, u.face, false);
+      this.coolGun(u, wp);
+      return;
+    }
     while (order && order.kind === 'attack' && !w.byId.has(order.target)) {
       w.mover.nextOrder(u); // it's dead: on to the next order
       order = u.orders[0];
@@ -192,11 +209,17 @@ export class Combat {
 
   /** In range (scaled by `slack`), and no hill in the way? */
   canHit(u, wp, t, slack = 1) {
+    if (t.kind === 'building') {
+      const far = this.reach(wp, u.z, t.z) * slack, d2 = footprintDist2(t, u.x, u.y);
+      if (d2 > far * far || d2 < wp.minRange * wp.minRange) return false;
+      return this.wayClear(u, wp, t.x, t.y, t.z + BUILDING_DEFS[t.type].height * AIM_HEIGHT);
+    }
     const d = UNIT_DEFS[t.type];
     return this.canReach(u, wp, t.x, t.y, t.z, t.z + d.height * AIM_HEIGHT, d.radius, slack);
   }
 
   tooClose(u, wp, t) {
+    if (t.kind === 'building') return footprintDist2(t, u.x, u.y) < wp.minRange * wp.minRange;
     const dx = t.x - u.x, dy = t.y - u.y;
     return dx * dx + dy * dy < wp.minRange * wp.minRange;
   }
@@ -206,6 +229,11 @@ export class Combat {
     const d2 = dx * dx + dy * dy;
     const far = this.reach(wp, u.z, ground) * slack + radius;
     if (d2 > far * far || d2 < wp.minRange * wp.minRange) return false;
+    return this.wayClear(u, wp, x, y, z);
+  }
+
+  /** Can a shot get from u's gun to a point without meeting a hill? */
+  wayClear(u, wp, x, y, z) {
     const mz = u.z + wp.muzzle[1];
     if (wp.arc) return this.pickClimb(wp, u.x, u.y, mz, x, y, z) > 0;
     return this.lineClear(u.x, u.y, mz, x, y, z);
@@ -246,7 +274,7 @@ export class Combat {
   /** The best enemy that can be hit from here, or null. */
   scan(u, wp, onTheMove, current) {
     const units = this.world.entities;
-    const best = this.best, score = this.bestScore;
+    const best = this.best;
     let n = 0;
     const far = wp.range * (1 + HIGH_GROUND_MAX) + MAX_RADIUS;
     const limited = onTheMove && wp.swingT < 32768;
@@ -269,21 +297,38 @@ export class Combat {
           if (wp.vs) s /= wp.vs[od.cls] ?? 1;
           if (wp.arc) s *= 1 + o.speed * 0.2; // shells are slow: prefer what stands still
           if (o === current) s *= KEEP_TARGET;
-          // Keep the few best, in order. Equal scores: the lower id.
-          if (n === best.length && (s > score[n - 1] || (s === score[n - 1] && o.id > best[n - 1].id))) continue;
-          let k = n < best.length ? n++ : n - 1;
-          while (k > 0 && (score[k - 1] > s || (score[k - 1] === s && best[k - 1].id > o.id))) {
-            score[k] = score[k - 1];
-            best[k] = best[k - 1];
-            k--;
-          }
-          score[k] = s;
-          best[k] = o;
+          n = this.shortlist(o, s, n);
         }
       }
     }
     for (let k = 0; k < n; k++) if (this.canHit(u, wp, best[k])) return best[k];
+
+    // No unit to shoot at: a building, then, nearest first.
+    n = 0;
+    for (const b of this.world.buildings) {
+      if (b.team === u.team) continue;
+      const d2 = footprintDist2(b, u.x, u.y);
+      if (d2 > far * far || d2 < wp.minRange * wp.minRange) continue;
+      if (limited && Math.abs(angleDiff(u.angle, atan2(b.y - u.y, b.x - u.x))) > wp.swingT) continue;
+      n = this.shortlist(b, Math.sqrt(d2) * (b === current ? KEEP_TARGET : 1), n);
+    }
+    for (let k = 0; k < n; k++) if (this.canHit(u, wp, best[k])) return best[k];
     return null;
+  }
+
+  /** Keep the few best (lowest) scores, in order; equal scores: the lower id. Returns how many are kept, from `n` before. */
+  shortlist(o, s, n) {
+    const { best, bestScore: score } = this;
+    if (n === best.length && (s > score[n - 1] || (s === score[n - 1] && o.id > best[n - 1].id))) return n;
+    let k = n < best.length ? n++ : n - 1;
+    while (k > 0 && (score[k - 1] > s || (score[k - 1] === s && best[k - 1].id > o.id))) {
+      score[k] = score[k - 1];
+      best[k] = best[k - 1];
+      k--;
+    }
+    score[k] = s;
+    best[k] = o;
+    return n;
   }
 
   /** Keep a path to a moving target fresh. Everyone after one target repaths together and shares the field. */
@@ -301,6 +346,10 @@ export class Combat {
 
   /** Where to point to hit a unit, leading it if it moves. Fills this.aim. */
   aimAt(u, wp, t) {
+    if (t.kind === 'building') {
+      this.aimAtPoint(u, t.x, t.y, t.z + BUILDING_DEFS[t.type].height * AIM_HEIGHT);
+      return;
+    }
     const d = UNIT_DEFS[t.type];
     const vx = cos(t.angle) * t.speed, vy = sin(t.angle) * t.speed;
     let x = t.x, y = t.y;
@@ -420,8 +469,12 @@ export class Combat {
       order.y = foe.y;
     }
     const ground = groundZ(w.map, order.x, order.y);
-    const z = ground + (foe ? UNIT_DEFS[foe.type].height * AIM_HEIGHT : 4);
-    if (!this.canReach(u, sp, order.x, order.y, ground, z, 0, u.wasHalted ? 1 : CHASE_IN)) {
+    const z = ground + (foe ? defOf(foe).height * AIM_HEIGHT : 4);
+    const slack = u.wasHalted ? 1 : CHASE_IN;
+    const inReach = foe && foe.kind === 'building'
+      ? this.canHit(u, sp, foe, slack)
+      : this.canReach(u, sp, order.x, order.y, ground, z, 0, slack);
+    if (!inReach) {
       if (foe) this.chase(u, def, order, foe.id);
       u.wasHalted = false;
       return false;
@@ -478,6 +531,12 @@ export class Combat {
       what = 'unit';
       victim = hit;
     }
+    const wall = w.buildings.length ? this.buildingHit(p, x0, y0, z0, x1, y1, z1) : null;
+    if (wall && this.hitAt < f) {
+      f = this.hitAt;
+      what = 'building';
+      victim = wall;
+    }
     if (f > 1) {
       if (p.life > 0) return true;
       f = 1;
@@ -485,7 +544,7 @@ export class Combat {
     }
     const x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f, z = z0 + (z1 - z0) * f;
     if (what === 'ground' && heightAt(w.map, x, y) < SEA_LEVEL) what = 'water';
-    if (victim) victim.dmgIn += wp.damage * (wp.vs ? wp.vs[UNIT_DEFS[victim.type].cls] ?? 1 : 1);
+    if (victim) victim.dmgIn += wp.damage * (wp.vs ? wp.vs[defOf(victim).cls] ?? 1 : 1);
     if (wp.splash) this.splash(x, y, z, wp.damage, wp.splash, wp.vs, wp.hurtsFriends ? -1 : p.team, victim, p.owner);
     w.events.push({
       type: 'hit', weapon: wp.key, shot: p.id, team: p.team, what, id: victim ? victim.id : 0,
@@ -565,6 +624,30 @@ export class Combat {
     return best;
   }
 
+  /** The first enemy building the shot meets on this step, looked up by tile. Sets this.hitAt. */
+  buildingHit(p, x0, y0, z0, x1, y1, z1) {
+    const { plots, byId } = this.world, size = p.wp.size;
+    const tx0 = Math.floor((Math.min(x0, x1) - size) / TILE), tx1 = Math.floor((Math.max(x0, x1) + size) / TILE);
+    const ty0 = Math.floor((Math.min(y0, y1) - size) / TILE), ty1 = Math.floor((Math.max(y0, y1) + size) / TILE);
+    let best = null, bestF = 2, seen = 0;
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const id = plots.at(tx, ty);
+        if (!id || id === seen) continue;
+        seen = id;
+        const b = byId.get(id);
+        if (b.team === p.team) continue;
+        const f = enterBox(b, size, BUILDING_DEFS[b.type].height, x0, y0, z0, x1, y1, z1);
+        if (f < bestF || (f === bestF && best && b.id < best.id)) {
+          bestF = f;
+          best = b;
+        }
+      }
+    }
+    this.hitAt = bestF;
+    return best;
+  }
+
   // --- damage ---
 
   /** Everything within `radius` takes damage, less towards the rim. Team `spare` is left out (-1: nobody is). */
@@ -589,42 +672,100 @@ export class Combat {
         }
       }
     }
+    for (const b of this.world.buildings) {
+      if (b === victim || b.team === spare || b.dead) continue;
+      const flat2 = footprintDist2(b, x, y);
+      if (flat2 >= radius * radius) continue;
+      const top = b.z + BUILDING_DEFS[b.type].height;
+      const up = z > top ? z - top : 0;
+      const dist = Math.sqrt(flat2 + up * up);
+      if (dist >= radius) continue;
+      b.dmgIn += damage * (1 - (1 - RIM) * (dist / radius)) * (vs ? vs.building ?? 1 : 1);
+    }
   }
 
   /** Land the tick's damage all at once. Deaths can set off blasts that kill more, until it's quiet. */
   settle() {
-    const w = this.world, units = w.entities;
+    const w = this.world, units = w.entities, { buildings } = w;
     let any = false;
     for (;;) {
       const dead = [];
-      for (const u of units) {
-        if (u.dmgIn === 0) continue;
-        if (!u.dead) {
-          u.hp -= u.dmgIn;
-          if (u.hp <= 0) {
-            u.dead = true;
-            dead.push(u);
-          }
-        }
-        u.dmgIn = 0;
-      }
+      takeDamage(units, dead);
+      takeDamage(buildings, dead);
       if (!dead.length) break;
       any = true;
-      for (const u of dead) this.die(u);
+      for (const o of dead) {
+        if (o.kind === 'building') this.collapse(o);
+        else this.die(o);
+      }
     }
     if (!any) return;
     for (const u of units) if (u.dead) w.byId.delete(u.id);
     w.entities = units.filter((u) => !u.dead);
+    const gone = buildings.filter((b) => b.dead);
+    if (gone.length) w.plots.clear(gone);
   }
 
   die(u) {
     const w = this.world, def = UNIT_DEFS[u.type];
     u.hp = 0;
     w.wrecks.push({
-      id: w.nextWreckId++, type: u.type, team: u.team, x: u.x, y: u.y,
+      id: w.nextWreckId++, kind: 'unit', type: u.type, team: u.team, x: u.x, y: u.y,
       angle: u.angle, turret: u.turret, alloy: def.wreck, tick: w.tick,
     });
     w.events.push({ type: 'death', id: u.id, unit: u.type, team: u.team, x: u.x, y: u.y, z: u.z });
     if (def.blast) this.splash(u.x, u.y, u.z, def.blast.damage, def.blast.splash, null, -1, u, 0);
   }
+
+  /** A building comes down: rubble, and a blast if it had anything in it to blow. */
+  collapse(b) {
+    const w = this.world, def = BUILDING_DEFS[b.type];
+    b.hp = 0;
+    w.wrecks.push({
+      id: w.nextWreckId++, kind: 'building', type: b.type, team: b.team, x: b.x, y: b.y,
+      angle: 0, turret: 0, w: b.w, h: b.h, built: b.built, alloy: Math.floor(def.wreck * b.built), tick: w.tick,
+    });
+    w.events.push({ type: 'collapse', id: b.id, team: b.team, building: b.type, x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, built: b.built });
+    if (def.blast && b.built > 0) this.splash(b.x, b.y, b.z, def.blast.damage * b.built, def.blast.splash, null, -1, b, 0);
+  }
+}
+
+/** Take this round's damage off everything in a list, and add whatever that kills to `dead`. */
+function takeDamage(list, dead) {
+  for (const o of list) {
+    if (o.dmgIn === 0) continue;
+    if (!o.dead) {
+      o.hp -= o.dmgIn;
+      if (o.hp <= 0) {
+        o.dead = true;
+        dead.push(o);
+      }
+    }
+    o.dmgIn = 0;
+  }
+}
+
+/**
+ * How far along a step (0..1) a shot meets a building, or 2 if it misses. The
+ * building is a box, `size` bigger all round; a shot can come in at the side or
+ * down through the roof.
+ */
+function enterBox(b, size, height, x0, y0, z0, x1, y1, z1) {
+  const hx = (b.w * TILE) / 2 + size, hy = (b.h * TILE) / 2 + size;
+  let tIn = 0, tOut = 1;
+  for (const [from, d, mid, half] of [[x0, x1 - x0, b.x, hx], [y0, y1 - y0, b.y, hy]]) {
+    if (Math.abs(d) < 1e-12) {
+      if (from < mid - half || from > mid + half) return 2;
+      continue;
+    }
+    const a = (mid - half - from) / d, c = (mid + half - from) / d;
+    tIn = Math.max(tIn, Math.min(a, c));
+    tOut = Math.min(tOut, Math.max(a, c));
+    if (tIn > tOut) return 2;
+  }
+  const top = b.z + height + size;
+  const zIn = z0 + (z1 - z0) * tIn, zOut = z0 + (z1 - z0) * tOut;
+  if (zIn <= top) return tIn;
+  if (zOut > top) return 2; // passes overhead
+  return tIn + ((tOut - tIn) * (zIn - top)) / (zIn - zOut);
 }

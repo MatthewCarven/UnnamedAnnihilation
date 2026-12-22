@@ -1,7 +1,7 @@
-// The game world: map, units, commands and the fixed-rate tick. Nothing here
+// The game world: map, units, buildings, commands and the fixed-rate tick. Nothing here
 // knows about the screen. The renderer reads it and interpolates between ticks.
 //
-// Nothing outside the sim changes units directly. Players (and later the AI
+// Nothing outside the sim changes units or buildings directly. Players (and later the AI
 // and the network) submit commands; the world applies them at the next tick
 // boundary and keeps a log, so another world can replay a game exactly.
 //
@@ -9,17 +9,24 @@
 // their orders instead of replacing them):
 //   { type: 'move', team, ids, x, y, queue }        go there, shooting on the way where the gun allows
 //   { type: 'attackMove', team, ids, x, y, queue }  go there, stopping to fight whatever comes in range
-//   { type: 'attack', team, ids, target, queue }    chase and shoot one enemy unit
+//   { type: 'attack', team, ids, target, queue }    chase and shoot one enemy unit or building
 //   { type: 'stop', team, ids }                     drop all orders
 //   { type: 'surge', team, ids, x, y, target, queue }  the special shot, at a spot or (target > 0) a unit
 //
-// Each tick leaves `events` behind (shots, hits, deaths, vents) for the renderer
-// and the sound. The sim never reads them back.
+//   { type: 'build', team, ids, building, tx, ty, queue }  put up a building with its top-left tile at (tx, ty)
+//   { type: 'help', team, ids, target, queue }      carry on with one of your unfinished buildings
+// and for factories (`ids` are the factories):
+//   { type: 'produce', team, ids, unit, count }     1 to 20 more on the queue, or -1 to -20 for the last ones off it
+//   { type: 'rally', team, ids, x, y }              where new units go
+//
+// Each tick leaves `events` behind (shots, hits, deaths, vents, and buildings
+// started, finished and lost) for the renderer and the sound. The sim never
+// reads them back.
 
 import { generateMap, mapChecksum, groundZ } from './map.js';
 import { Rng, hashWords } from './rng.js';
 import { TILE } from './constants.js';
-import { UNIT_DEFS, CLASS_NAMES } from './defs.js';
+import { UNIT_DEFS, BUILDING_DEFS, BUILDING_TYPES, UNIT_TYPES, NEIGHBOUR_RULES, CLASS_NAMES } from './defs.js';
 import { atan2 } from './fmath.js';
 import { buildClassGrids } from './grid.js';
 import { FieldCache } from './flowfield.js';
@@ -28,6 +35,10 @@ import { Mover, beginLeg, wallMargin } from './movement.js';
 import { Combat } from './combat.js';
 import { Plots } from './buildings.js';
 import { Economy } from './economy.js';
+import { Construction, siteHealth } from './construction.js';
+import { keepPaths } from './repath.js';
+
+const QUEUE_MAX = 100; // units waiting in one factory
 
 // Each side's opening force, laid out from its start towards the map centre:
 // [type, world units forward, world units to the right].
@@ -58,7 +69,7 @@ export class World {
     this.byId = new Map();      // units and buildings: lookups only; never iterated
     this.shots = [];            // in the air, in firing order
     this.nextShotId = 1;
-    this.wrecks = [];           // { id, type, team, x, y, angle, turret, alloy, tick }: scenery until M3's reclaim
+    this.wrecks = [];           // { id, kind, type, team, x, y, angle, turret, alloy, tick }, and w, h, built for a building's rubble
     this.nextWreckId = 1;
     this.events = [];           // what happened in the last tick, for the renderer and sound
     this.grids = buildClassGrids(this.map);
@@ -68,6 +79,7 @@ export class World {
     this.plots = new Plots(this);
     this.economy = new Economy(this);
     this.econ = this.economy.teams; // by team: stock, room, rates and shares
+    this.construction = new Construction(this);
     this.pending = [];          // commands waiting for their tick
     this.commandLog = [];       // { tick, cmd } as applied
     this.seq = 0;
@@ -97,13 +109,14 @@ export class World {
       id: this.nextId++, kind: 'unit', type, team,
       x, y, z: groundZ(this.map, x, y), angle, speed: 0,
       prevX: x, prevY: y, prevAngle: angle,
-      orders: [],            // [{ kind, x, y, field, target }]: the first is current
+      orders: [],            // [{ kind, x, y, field, target, seen }]: the first is current
       hp: def.hp, dmgIn: 0, dead: false,
       turret: angle, prevTurret: angle, // absolute heading, not relative to the hull
       target: 0, scanAt: 0,  // id of what it's shooting at, and when to look again
       cool: 0,               // ticks (at full rate) until it can fire
       spin: 0, heat: 0, vent: 0, // rotary only: 0..1, 0..1, ticks of venting left
       charge: 0,             // ticks until the special is ready
+      building: 0,           // id of the building it's working on right now
       halt: false, wasHalted: false, face: -1, // combat's say in movement
       stuckX: x, stuckY: y,
       tgtX: x, tgtY: y,      // steering point
@@ -117,6 +130,7 @@ export class World {
   /** Put up a building without asking whether it may go there: for tests and starting bases only. */
   spawnBuilding(type, team, tx, ty, built = 1) {
     const b = this.plots.raise(type, team, tx, ty, built);
+    b.hp = siteHealth(BUILDING_DEFS[type], built);
     this.economy.countRoom();
     return b;
   }
@@ -155,11 +169,15 @@ export class World {
   }
 
   applyCommand(cmd) {
-    const units = [];
+    const units = [], factories = [];
     for (const id of cmd.ids) {
-      const u = this.byId.get(id);
-      if (u && u.kind === 'unit' && u.team === cmd.team) units.push(u);
+      const o = this.byId.get(id);
+      if (!o || o.team !== cmd.team) continue;
+      if (o.kind === 'unit') units.push(o);
+      else if (BUILDING_DEFS[o.type].builds) factories.push(o);
     }
+    if (cmd.type === 'produce') for (const b of factories) this.applyProduce(cmd, b);
+    if (cmd.type === 'rally') for (const b of factories) b.rally = this.onMap(cmd.x, cmd.y);
     if (!units.length) return;
     switch (cmd.type) {
       case 'move':
@@ -167,7 +185,23 @@ export class World {
       case 'attack': this.applyAttack(cmd, units); break;
       case 'stop': this.applyStop(units); break;
       case 'surge': this.applySurge(cmd, units); break;
+      case 'build': this.applyBuild(cmd, units); break;
+      case 'help': this.applyHelp(cmd, units); break;
     }
+  }
+
+  onMap(x, y) {
+    return { x: Math.min(this.map.worldW - 1e-3, Math.max(0, x)), y: Math.min(this.map.worldH - 1e-3, Math.max(0, y)) };
+  }
+
+  /**
+   * Where a unit will be when it starts on a new order: here, or at its last
+   * queued stop. If that stop is somewhere nobody can stand (a building going up,
+   * or one to be shot at) it will still be on this side of it, so: here.
+   */
+  legStart(u, queue) {
+    const last = queue && u.orders.length ? u.orders[u.orders.length - 1] : null;
+    return last && this.grids[UNIT_DEFS[u.type].cls].compAt(last.x, last.y) >= 0 ? last : u;
   }
 
   /** Path for one unit towards a point: a field to the nearest tile its region has. Null if it stands nowhere. */
@@ -180,11 +214,47 @@ export class World {
 
   applyAttack(cmd, units) {
     const foe = this.byId.get(cmd.target);
-    if (!foe || foe.kind !== 'unit' || foe.team === cmd.team) return;
+    if (!foe || foe.team === cmd.team) return;
     for (const u of units) {
-      const last = cmd.queue && u.orders.length ? u.orders[u.orders.length - 1] : u;
-      const field = this.fieldTowards(u, last.x, last.y, foe.x, foe.y);
+      const from = this.legStart(u, cmd.queue);
+      const field = this.fieldTowards(u, from.x, from.y, foe.x, foe.y);
       if (field) this.giveOrder(u, { kind: 'attack', x: foe.x, y: foe.y, field, target: foe.id }, cmd.queue);
+    }
+  }
+
+  /** Builders that can make it go and put up a building, if it may go there as things stand. */
+  applyBuild(cmd, units) {
+    const { building, tx, ty } = cmd, def = BUILDING_DEFS[building];
+    if (!this.canPlace(cmd.team, building, tx, ty).ok && !this.plots.sameSite(cmd.team, building, tx, ty)) return;
+    const x = (tx + def.w / 2) * TILE, y = (ty + def.h / 2) * TILE;
+    for (const u of units) {
+      if (!UNIT_DEFS[u.type].builds?.includes(building)) continue;
+      const from = this.legStart(u, cmd.queue);
+      const field = this.fieldTowards(u, from.x, from.y, x, y);
+      if (field) this.giveOrder(u, { kind: 'build', x, y, field, target: 0, building, tx, ty }, cmd.queue);
+    }
+  }
+
+  applyHelp(cmd, units) {
+    const b = this.byId.get(cmd.target);
+    if (!b || b.kind !== 'building' || b.team !== cmd.team || b.built >= 1) return;
+    for (const u of units) {
+      if (!UNIT_DEFS[u.type].builds) continue;
+      const from = this.legStart(u, cmd.queue);
+      const field = this.fieldTowards(u, from.x, from.y, b.x, b.y);
+      if (field) this.giveOrder(u, { kind: 'help', x: b.x, y: b.y, field, target: b.id }, cmd.queue);
+    }
+  }
+
+  /** More on a factory's queue, or the last ones of a type off it. What was spent on a half-made one is lost. */
+  applyProduce(cmd, b) {
+    if (!BUILDING_DEFS[b.type].builds.includes(cmd.unit)) return;
+    for (let k = 0; k < cmd.count && b.queue.length < QUEUE_MAX; k++) b.queue.push(cmd.unit);
+    for (let k = 0; k > cmd.count; k--) {
+      const at = b.queue.lastIndexOf(cmd.unit);
+      if (at < 0) return;
+      b.queue.splice(at, 1);
+      if (at === 0) b.progress = 0;
     }
   }
 
@@ -202,11 +272,10 @@ export class World {
    */
   applySurge(cmd, units) {
     let target = 0;
-    let x = Math.min(this.map.worldW - 1e-3, Math.max(0, cmd.x));
-    let y = Math.min(this.map.worldH - 1e-3, Math.max(0, cmd.y));
+    let { x, y } = this.onMap(cmd.x, cmd.y);
     if (cmd.target) {
       const foe = this.byId.get(cmd.target);
-      if (foe && foe.kind === 'unit' && foe.team !== cmd.team) {
+      if (foe && foe.team !== cmd.team) {
         target = foe.id;
         x = foe.x;
         y = foe.y;
@@ -214,16 +283,15 @@ export class World {
     }
     for (const u of units) {
       if (!UNIT_DEFS[u.type].special) continue;
-      const last = cmd.queue && u.orders.length ? u.orders[u.orders.length - 1] : u;
-      const field = this.fieldTowards(u, last.x, last.y, x, y);
+      const from = this.legStart(u, cmd.queue);
+      const field = this.fieldTowards(u, from.x, from.y, x, y);
       if (!field) continue;
       const order = { kind: 'surge', x, y, field, target };
       if (cmd.queue) {
         this.giveOrder(u, order, true);
       } else if (u.charge <= 0) {
         if (u.orders.length && u.orders[0].kind === 'surge') u.orders.shift(); // re-aimed
-        u.orders.unshift(order);
-        beginLeg(u, this.tick);
+        this.cutIn(u, order);
       }
     }
   }
@@ -231,16 +299,13 @@ export class World {
   applyMove(cmd, units) {
     const kind = cmd.type;
     const map = this.map;
-    const px = Math.min(map.worldW - 1e-3, Math.max(0, cmd.x));
-    const py = Math.min(map.worldH - 1e-3, Math.max(0, cmd.y));
+    const { x: px, y: py } = this.onMap(cmd.x, cmd.y);
     const tileCentre = (i) => ({ x: ((i % map.W) + 0.5) * TILE, y: (Math.floor(i / map.W) + 0.5) * TILE });
 
-    // Where each unit starts this leg: here, or its last queued stop.
-    const legStart = (u) => {
-      const last = cmd.queue && u.orders.length ? u.orders[u.orders.length - 1] : null;
-      return last ? { x: last.x, y: last.y } : { x: u.x, y: u.y };
-    };
-    const starts = units.map(legStart);
+    const starts = units.map((u) => {
+      const from = this.legStart(u, cmd.queue);
+      return { x: from.x, y: from.y };
+    });
 
     // Per class: the region the first unit of that class is in, the goal tile
     // in that region nearest the click, and a flow field to it.
@@ -310,9 +375,17 @@ export class World {
   }
 
   giveOrder(u, order, queue) {
+    order.seen = this.grids[UNIT_DEFS[u.type].cls].version; // its path and place are good as of now (repath.js)
     if (!queue) u.orders.length = 0;
     u.orders.push(order);
     if (u.orders.length === 1) beginLeg(u, this.tick);
+  }
+
+  /** An order ahead of the current ones, which carry on afterwards. */
+  cutIn(u, order) {
+    order.seen = this.grids[UNIT_DEFS[u.type].cls].version;
+    u.orders.unshift(order);
+    beginLeg(u, this.tick);
   }
 
   // --- the tick ---
@@ -338,8 +411,10 @@ export class World {
       e.prevAngle = e.angle;
       e.prevTurret = e.turret;
     }
+    keepPaths(this);
     this.mover.step();
     if (this.combat) this.combat.step();
+    this.construction.step();
   }
 
   /** Hash of the whole simulation state, for determinism checks. */
@@ -353,7 +428,7 @@ export class World {
     for (const e of this.entities) {
       words.push(
         e.id, e.team, e.angle, e.turret, e.orders.length, e.target, e.scanAt, e.vent, e.charge,
-        (e.halt ? 1 : 0) | (e.wasHalted ? 2 : 0), e.face,
+        (e.halt ? 1 : 0) | (e.wasHalted ? 2 : 0), e.face, e.building,
       );
       put(e.x);
       put(e.y);
@@ -363,10 +438,25 @@ export class World {
       put(e.spin);
       put(e.heat);
       for (const o of e.orders) {
-        words.push(ORDER_KINDS.indexOf(o.kind), o.target, o.field.goal);
+        words.push(ORDER_KINDS.indexOf(o.kind), o.target, o.field.goal, o.field.version, o.seen, o.exact ? 1 : 0);
         put(o.x);
         put(o.y);
+        if (o.kind === 'build') words.push(BUILDING_TYPES.indexOf(o.building), o.tx, o.ty);
       }
+    }
+    for (const b of this.buildings) {
+      words.push(b.id, b.team, BUILDING_TYPES.indexOf(b.type), b.tx, b.ty, b.working ? 1 : 0, b.links.length, b.queue.length);
+      for (const l of b.links) words.push(l.id, NEIGHBOUR_RULES.findIndex((r) => r.key === l.rule));
+      for (const type of b.queue) words.push(UNIT_TYPES.indexOf(type));
+      put(b.hp);
+      put(b.built);
+      put(b.progress);
+      put(b.rally.x);
+      put(b.rally.y);
+    }
+    for (const e of this.econ) {
+      put(e.alloy);
+      put(e.power);
     }
     for (const p of this.shots) {
       words.push(p.id, p.team, p.owner, p.life);
@@ -378,7 +468,7 @@ export class World {
       put(p.vz);
     }
     for (const k of this.wrecks) {
-      words.push(k.id, k.team, k.angle, k.turret, k.alloy);
+      words.push(k.id, k.team, k.angle, k.turret, k.alloy, k.w ?? 0, k.h ?? 0);
       put(k.x);
       put(k.y);
     }
@@ -386,7 +476,7 @@ export class World {
   }
 }
 
-const ORDER_KINDS = ['move', 'attackMove', 'attack', 'surge'];
+const ORDER_KINDS = ['move', 'attackMove', 'attack', 'surge', 'build', 'help'];
 
 /** A validated, copied command, or null. Commands are plain data, so they can be logged and sent. */
 function cleanCommand(cmd) {
@@ -411,6 +501,20 @@ function cleanCommand(cmd) {
       return atPoint
         ? Object.freeze({ type, team, ids, x: cmd.x, y: cmd.y, target: isId(cmd.target) ? cmd.target : 0, queue })
         : null;
+    case 'build':
+      return BUILDING_TYPES.includes(cmd.building) && Number.isInteger(cmd.tx) && Number.isInteger(cmd.ty)
+        ? Object.freeze({ type, team, ids, building: cmd.building, tx: cmd.tx, ty: cmd.ty, queue })
+        : null;
+    case 'help':
+      return isId(cmd.target) ? Object.freeze({ type, team, ids, target: cmd.target, queue }) : null;
+    case 'produce': {
+      const { unit, count } = cmd;
+      return UNIT_TYPES.includes(unit) && Number.isInteger(count) && count !== 0 && count >= -20 && count <= 20
+        ? Object.freeze({ type, team, ids, unit, count })
+        : null;
+    }
+    case 'rally':
+      return atPoint ? Object.freeze({ type, team, ids, x: cmd.x, y: cmd.y }) : null;
     default:
       return null;
   }

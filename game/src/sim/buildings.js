@@ -5,7 +5,7 @@
 // most questions without searching a list.
 
 import { TILE, SEA_LEVEL } from './constants.js';
-import { BUILDING_DEFS, BUILD_SLOPE, NEIGHBOUR_RULES, UNIT_DEFS } from './defs.js';
+import { BUILDING_DEFS, BUILD_SLOPE, NEIGHBOUR_RULES, UNIT_DEFS, CLASS_NAMES } from './defs.js';
 import { groundZ } from './map.js';
 import { wallMargin } from './movement.js';
 
@@ -18,13 +18,7 @@ const BASE_CLUSTER = [['botYard', 0, 0], ['solar', 4, 0], ['battery', 4, 2], ['s
 const BASE_EXTRACTORS = 2;
 const BASE_BEHIND = 5.5;         // tiles from the start, away from the map centre
 const BASE_SEARCH = 16;          // how far round there to look for room
-
-/** Squared distance from a point to the nearest point of a building's footprint. */
-export function footprintDist2(b, x, y) {
-  const dx = Math.max(0, Math.abs(x - b.x) - (b.w * TILE) / 2);
-  const dy = Math.max(0, Math.abs(y - b.y) - (b.h * TILE) / 2);
-  return dx * dx + dy * dy;
-}
+const SPOT_SEARCH = 12;          // tiles to look for somewhere to stand
 
 /** Is a building finished? */
 export const finished = (b) => b.built >= 1;
@@ -153,6 +147,12 @@ export class Plots {
     return best;
   }
 
+  /** This side's own unfinished building of this type in exactly this place, or null. */
+  sameSite(team, type, tx, ty) {
+    const id = this.at(tx, ty), b = id ? this.world.byId.get(id) : null;
+    return b && b.team === team && b.type === type && b.tx === tx && b.ty === ty && !finished(b) ? b : null;
+  }
+
   /** Units standing on a rectangle of tiles, or too close to it to be left outside. */
   unitsOn(tx, ty, w, h) {
     const x0 = tx * TILE, y0 = ty * TILE, x1 = (tx + w) * TILE, y1 = (ty + h) * TILE;
@@ -160,6 +160,46 @@ export class Plots {
       const m = wallMargin(UNIT_DEFS[u.type]);
       return u.x > x0 - m && u.x < x1 + m && u.y > y0 - m && u.y < y1 + m;
     });
+  }
+
+  /** The building within `m` of a point, or null: is something standing there, or as good as? */
+  crowding(x, y, m) {
+    for (const [dx, dy] of [[0, 0], [-m, 0], [m, 0], [0, -m], [0, m]]) {
+      const id = this.at(Math.floor((x + dx) / TILE), Math.floor((y + dy) / TILE));
+      if (id) return this.world.byId.get(id);
+    }
+    return null;
+  }
+
+  /**
+   * Somewhere a unit can walk to and stand just off a rectangle of tiles, as
+   * near the point (x, y) as may be. Null if there's nowhere close.
+   */
+  spotBeside(u, tx, ty, w, h, x, y) {
+    const def = UNIT_DEFS[u.type], grid = this.world.grids[def.cls];
+    const here = grid.compAt(u.x, u.y), off = def.radius + 2, m = wallMargin(def);
+    const away = (px, py) => (px - x) * (px - x) + (py - y) * (py - y);
+    const sides = [[tx * TILE - off, y], [(tx + w) * TILE + off, y], [x, ty * TILE - off], [x, (ty + h) * TILE + off]]
+      .map(([px, py], k) => ({ x: px, y: py, k, d: away(px, py) }))
+      .sort((a, b) => a.d - b.d || a.k - b.k);
+    for (const s of sides) if (grid.compAt(s.x, s.y) === here && grid.roomAt(s.x, s.y, m)) return { x: s.x, y: s.y };
+    // Hemmed in: the nearest open tile, looking further and further round the outside.
+    for (let r = 1; r <= SPOT_SEARCH; r++) {
+      let best = null, bestD = Infinity;
+      for (let cy = ty - r; cy < ty + h + r; cy++) {
+        for (let cx = tx - r; cx < tx + w + r; cx++) {
+          if (cy !== ty - r && cy !== ty + h + r - 1 && cx !== tx - r && cx !== tx + w + r - 1) continue;
+          if (!grid.ok(cx, cy) || grid.comp[cy * this.W + cx] !== here) continue;
+          const px = (cx + 0.5) * TILE, py = (cy + 0.5) * TILE, d = away(px, py);
+          if (d < bestD) {
+            bestD = d;
+            best = { x: px, y: py };
+          }
+        }
+      }
+      if (best) return best;
+    }
+    return null;
   }
 
   // --- putting buildings up and taking them down ---
@@ -175,6 +215,7 @@ export class Plots {
       id: w.nextId++, kind: 'building', type, team, tx, ty, w: def.w, h: def.h,
       x, y, z: this.baseHeight(def, tx, ty),
       hp: def.hp, built, dmgIn: 0, dead: false,
+      effort: 0,            // work rate of the builders on it this tick
       richness: deposit ? deposit.richness : 0, // Extractors: how good the deposit is
       links: [], bonus: {},
       queue: [], progress: 0, working: false,
@@ -191,10 +232,24 @@ export class Plots {
     });
     this.eachTile(b, (i) => { this.owner[i] = b.id; });
     this.markStrip(b, 1);
+    for (const cls of CLASS_NAMES) w.grids[cls].block(tx, ty, b.w, b.h, true);
     w.buildings.push(b);
     w.byId.set(b.id, b);
     this.relink();
     return b;
+  }
+
+  /** Buildings that have just come down give their tiles back. */
+  clear(gone) {
+    const w = this.world;
+    for (const b of gone) {
+      this.eachTile(b, (i) => { this.owner[i] = 0; });
+      this.markStrip(b, -1);
+      for (const cls of CLASS_NAMES) w.grids[cls].block(b.tx, b.ty, b.w, b.h, false);
+      w.byId.delete(b.id);
+    }
+    w.buildings = w.buildings.filter((b) => !b.dead);
+    this.relink();
   }
 
   eachTile(b, fn) {

@@ -1,6 +1,12 @@
 // Alloy and Power: what each side has, makes and spends. Everything is a rate.
+//
+// Once a tick, all the work that anyone wants to do is added up first, then
+// each resource's share is worked out (all of what's wanted, or whatever there
+// is divided by it), and only then is anything done. So a stall slows every job
+// alike, and being first in a list is worth nothing.
 
-import { BUILDING_DEFS, START_STOCK, START_ROOM } from './defs.js';
+import { TICK_RATE } from './constants.js';
+import { BUILDING_DEFS, UNIT_DEFS, START_STOCK, START_ROOM } from './defs.js';
 import { finished } from './buildings.js';
 
 export class Economy {
@@ -32,4 +38,60 @@ export class Economy {
       e.powerMax += stores.power;
     }
   }
+
+  countIncome() {
+    for (const e of this.teams) {
+      e.alloyIn = 0;
+      e.powerIn = 0;
+    }
+    for (const b of this.world.buildings) {
+      if (!finished(b)) continue;
+      const e = this.teams[b.team], { makes, role } = BUILDING_DEFS[b.type];
+      e.alloyIn += makes.alloy * (role === 'extractor' ? b.richness : 1) * (1 + (b.bonus.extractorAlloy ?? 0));
+      e.powerIn += makes.power * (1 + (b.bonus.generatorPower ?? 0));
+    }
+    for (const u of this.world.entities) {
+      const { makes } = UNIT_DEFS[u.type];
+      if (!makes) continue;
+      this.teams[u.team].alloyIn += makes.alloy;
+      this.teams[u.team].powerIn += makes.power;
+    }
+  }
+
+  /**
+   * One tick of income and spending. Each job is { team, alloy, power }, what it
+   * would use this tick at full speed; it comes back with `rate`, the share of
+   * that it gets, already paid for.
+   */
+  step(jobs) {
+    this.countRoom();
+    this.countIncome();
+    for (const e of this.teams) {
+      e.alloyOut = 0;
+      e.powerOut = 0;
+    }
+    for (const j of jobs) {
+      this.teams[j.team].alloyOut += j.alloy * TICK_RATE;
+      this.teams[j.team].powerOut += j.power * TICK_RATE;
+    }
+    for (const e of this.teams) {
+      e.alloy += e.alloyIn / TICK_RATE;
+      e.power += e.powerIn / TICK_RATE;
+      e.alloyShare = shareOf(e.alloy, e.alloyOut / TICK_RATE);
+      e.powerShare = shareOf(e.power, e.powerOut / TICK_RATE);
+    }
+    for (const j of jobs) {
+      const e = this.teams[j.team];
+      j.rate = Math.min(j.alloy > 0 ? e.alloyShare : 1, j.power > 0 ? e.powerShare : 1);
+      e.alloy -= j.alloy * j.rate;
+      e.power -= j.power * j.rate;
+    }
+    for (const e of this.teams) {
+      // Never below nothing (rounding could leave a hair under), never more than there's room for.
+      e.alloy = Math.min(e.alloyMax, Math.max(0, e.alloy));
+      e.power = Math.min(e.powerMax, Math.max(0, e.power));
+    }
+  }
 }
+
+const shareOf = (have, want) => (want > have ? have / want : 1);
