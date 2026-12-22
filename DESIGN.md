@@ -1,6 +1,6 @@
 # Unnamed Annihilation — design plan
 
-*Draft 1, 2026-12-15. Working title. M0 and M1 are built (see "Decided"); the rest is the plan to argue with.*
+*Draft 1, 2026-12-15. Working title. M0, M1 and M2 are built (see "Decided"); the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -220,6 +220,60 @@ their code yet.
   Trooper a two-footed bot with a long rifle, Anvil a tracked hull with a
   round turret, Gadfly an arrowhead buggy. Zoomed out they become hexagon,
   circle, square and triangle icons.
+- **2026-12-23 — Damage lands at the end of the tick** (Claude, M2). Every unit
+  picks a target, turns and fires; then shots fly; then the tick's damage is
+  taken off all at once. So being earlier in the list is worth nothing, and two
+  units that kill each other in one tick both die. Target searches are spaced by
+  6 to 10 ticks at random (the world's RNG), so neither side always looks first.
+- **2026-12-23 — Shots** (Claude, M2). Direct fire is a straight line from the
+  muzzle to 55% of the way up the target, stopped by the ground; a unit doesn't
+  fire if a hill is in the way. Artillery has a fixed launch slope (1.1, or 1.9 or
+  3.4 if something is in the way) and the speed is solved from the distance, with
+  `Math.sqrt` only. Both lead a moving target. High ground adds 0.6 of range per
+  unit of height above the target, up to 20%. Muzzles sit 13 to 22 above the
+  ground: on generated maps that leaves about 90% of 200-unit shots clear and
+  80% of 300-unit ones, so ridges matter without being a nuisance.
+- **2026-12-23 — Friendly fire** (Claude, M2). Shots pass your own units by.
+  Splash from a shot a unit chose to fire spares its own side. The Overcharge,
+  which you aim yourself, and a dying Prime hurt everybody. Splash falls off in a
+  straight line to 20% at the rim.
+- **2026-12-23 — Rotary numbers** (Claude, M2). Cold rate 20% of full; 2.2 to 4 s
+  to spin up; about 7 to 10 s of full-rate fire to overheat; 2.6 to 4.5 s venting.
+  Measured face to face: 1.6 to 1.8 times the single barrel's damage over 40 s,
+  but only 70 to 80% of it in the first second (the Drumfire 28%), with about 15%
+  less range and two to five times the spread. One against one the rotary wins;
+  at equal cost (7 to 5, in the open) Chatters mostly beat Troopers and Anvils
+  mostly beat Grinders. Power upkeep waits for M3: the places it goes are marked
+  `POWER HOOK` in `combat.js`.
+- **2026-12-23 — Turrets and steadiness** (Claude, M2). Vehicles' turrets turn all
+  the way round. Bots twist: Trooper and Chatter 70° either side, Rocketeer 25°,
+  Prime 120°. A standing unit turns its hull when its gun can't reach. Artillery
+  must stand still to fire, and can't hit anything nearer than 190.
+- **2026-12-23 — Orders** (Claude, M2). Move shoots on the way without stopping;
+  attack-move stops for whatever comes in range; attack chases one unit to 93% of
+  range; idle units shoot but hold their ground. An Overcharge cuts in ahead of
+  the current orders, which then carry on; its 30 s recharge stands in for a
+  Power cost.
+- **2026-12-23 — Wrecks** (Claude, M2). Every dead unit leaves one, holding a fixed
+  amount of Alloy (12 for a Trooper, 400 for a Prime). They block nothing.
+- **2026-12-23 — Effects are not the sim's business** (Claude, M2). Each tick
+  leaves a list of events (shot, hit, death, vent). Effects and sound are built
+  from it, on simulation time, and nothing is read back.
+
+### Weapons as of M2
+
+| Unit | Health | Range | Damage | Reload | Splash | Notes |
+|---|---|---|---|---|---|---|
+| Trooper | 110 | 215 | 18 | 1.15 s | | |
+| **Chatter** | 150 | 185 | 3.5 | 0.1 s | | rotary: 2.2 s up, 7 s of heat, 2.6 s vent |
+| Rocketeer | 105 | 310 | 60 | 2.8 s | 20 | 40% damage to bots |
+| Gadfly | 110 | 175 | 4.5 | 0.32 s | | |
+| Anvil | 460 | 250 | 40 | 1.75 s | 24 | |
+| **Grinder** | 560 | 215 | 9 | 0.15 s | | rotary: 2.4 s up, 8 s of heat, 3 s vent |
+| Howler | 240 | 190–900 | 72 | 4.6 s | 54 | strays 3.5% of the distance |
+| **Drumfire** | 270 | 190–760 | 30 | 0.6 s | 38 | strays 7.5%; rotary: 4 s up, 10 s of heat, 4.5 s vent |
+| Prime | 3500 | 265 | 24 | 0.6 s | | dies with a blast: 900 over 260 |
+| Overcharge | | 300 | 700 | 30 s | 75 | the Prime's, on order only |
 
 ## Open questions
 

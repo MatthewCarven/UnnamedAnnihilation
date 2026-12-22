@@ -169,8 +169,8 @@ export class Effects {
 
   boom(x, y, at, size) {
     const seed = this.n;
-    this.add('flash', x, y, at, 110, size * 0.9, { dx: 0, dy: 0 });
-    this.add('fire', x, y, at, 330, size * 0.75);
+    this.add('flash', x, y, at, 100, size * 0.6, { dx: 0, dy: 0 });
+    this.add('fire', x, y, at, 330, size * 0.62);
     const puffs = size > 40 ? 5 : 2;
     for (let k = 0; k < puffs; k++) {
       const a = rand(seed, k) * TAU, v = size * (0.25 + 0.5 * rand(seed, k + 7));

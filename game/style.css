@@ -45,7 +45,7 @@ html, body {
 
 #mode {
   position: fixed;
-  bottom: 84px;
+  bottom: 98px;
   left: 50%;
   transform: translateX(-50%);
   padding: 5px 14px;

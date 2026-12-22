@@ -104,3 +104,45 @@
   the Crucible, the heavy tank the Slab, the T3 assault walker the Ironback.
 - Only the names changed: same stats, same movement, same art (already our own).
 - Rule from here on: check a new name against existing RTS games before using it.
+
+## 2026-12-23 — M2 combat
+
+- Weapons are rows in `sim/defs.js`; the three gatlings are the single-barrel row
+  copied, with a `rotary` block and lighter, faster, looser shots. New units:
+  Chatter, Rocketeer, Grinder, Howler, Drumfire. Each side now starts with 18:
+  the Prime, 4 Troopers, 2 Chatters, 2 Rocketeers, 2 Gadflys, 3 Anvils,
+  2 Grinders, a Howler and a Drumfire.
+- `sim/combat.js` runs after movement: targets, turrets and triggers for every
+  unit, then shots, then all the tick's damage at once. New commands:
+  attackMove, attack, stop, overcharge. Health, turrets, spin, heat, shots,
+  wrecks and the RNG state are all in the checksum.
+- Muzzle heights came from measuring how often terrain blocks a flat shot between
+  random passable points on eight medium maps: at 8 units up, 77% of 200-unit
+  shots are clear; at 12 to 16, about 90%.
+- Balance was tuned on a flat-ground bench of duels and group fights. First try:
+  troopers beat tanks at equal cost and gatlings lost every equal-cost fight.
+  Tanks got tougher, single barrels a bigger, slower first shot, gatlings more
+  damage and health. Now troopers and rocketeers are roughly even with Anvils at
+  equal cost, and troopers beat rocketeers.
+- Checks (`tools/combat-checks.mjs`): ridges against straight and lobbed shots,
+  landing accuracy, range from high ground, leading, friendly fire, splash
+  falloff, mutual kills, blasts, wrecks, rotary timing against the numbers in the
+  row, single-against-rotary duels, every order, turret limits, six whole
+  battles, fairness, a replayed battle, and speed. 40 deliberate breakages
+  caught. A Howler is kept from firing on the move in two places, so breaking
+  either one alone goes unnoticed; breaking both doesn't.
+- M1's crossing, wall and speed checks run with `combat: false`, because the two
+  squads meet halfway and would fight. The crossing limit went from 150 s to
+  175 s for the slower artillery trucks (last in at 152 s on seed 2).
+- Fairness over 4,000 mirrored battles, 44 drawn: team 0 won 1,977, the west side
+  1,940, the side listed first 1,970, of 3,956. The regular run does 200.
+- Speed: 200 units fighting, 378 shots a second and 131 in the air, 0.38 ms a tick.
+- Client: hull and turret drawn apart, five new silhouettes, gatling barrels
+  that roll as they spin, health, heat and spin bars, range rings, wrecks in the
+  unit's own burnt-out shape. Effects are worked out from their age, so there's
+  nothing to update per frame. Sound is all WebAudio.
+- Browser pane, with real mouse and keys: attack, queued attack, attack-move (plain
+  and queued), stop, Overcharge and its recharge message, mute, and the K key.
+  Drawing 236 units with about 200 shots up takes 2.4 ms (median). Sound was
+  measured through an analyser, not heard: at most 25 voices, silent when muted.
+  No console errors.

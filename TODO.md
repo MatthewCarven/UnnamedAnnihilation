@@ -2,6 +2,8 @@
 
 ## Open
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (third resource, air, factions, name)
+- [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
+- [ ] Names to look at again: Rocketeer, Grinder and Overcharge are all names used in other RTS games
 
 ## Milestones (see DESIGN.md)
 - [x] M0 Skeleton — canvas, camera, terrain, fixed-tick loop, Node headless runner (2026-12-15)
@@ -12,7 +14,13 @@
   - [x] Commands applied at the tick boundary, logged, replayable
   - [x] Flow fields, string-pulled steering, formation slots, separation, wall sliding
   - [x] Headless checks for all of it, each run against a deliberately broken sim
-- [ ] M2 Combat — weapons, projectiles, damage, wrecks, rotary mechanic
+- [x] M2 Combat — weapons, projectiles, damage, wrecks, rotary mechanic (2026-12-23)
+  - [x] Weapons as data; a gatling is a copied row with a `rotary` block
+  - [x] Straight and lobbed shots in 2.5D, line of sight, high-ground range, leading
+  - [x] Spin-up, heat, venting; turrets apart from the hull
+  - [x] Attack, attack-move, stop, Overcharge; all queue with Shift except stop
+  - [x] Death, blasts, wrecks holding Alloy; effects and synthesized sound
+  - [x] Headless combat checks, each run against a deliberately broken sim
 - [ ] M3 Economy and building — Alloy/Power/Isotope flow economy, builders, factories, reclaim
 - [ ] M4 T1 playable + AI — first upload to the site
 - [ ] M5 T2 — artillery, Longreach/Hailstorm, fog/radar/jamming, Isotope
@@ -26,8 +34,16 @@
 - [ ] Slope doesn't change speed yet. Uphill slowdown would make high ground matter more
 - [ ] 100 selected units draw 100 waypoint lines. One line per group, or fade with count
 - [ ] Group moves keep each unit's own speed; a "move together at the slowest speed" option is common in RTS games
-- [ ] Turrets (M2) need their own facing; the Anvil's turret is painted on the hull for now
 - [ ] The Prime needs 136 s to cross medium seed 2 (long detour round the lakes); the crossing check allows 150 s
+
+## Follow-ups from M2
+- [ ] Power (M3): rotary upkeep and the Overcharge's cost go at the `POWER HOOK` marks in `combat.js`; then the 30 s recharge can shrink
+- [ ] Reclaim (M3): `world.wrecks` holds the Alloy; nothing removes a wreck yet, so the list only grows
+- [ ] Idle units don't answer fire from beyond their range: artillery can pick them off. A short leash, or a "return fire" move
+- [ ] Attack-move groups string out by speed and arrive piecemeal (see "move together" above). It decides battles now
+- [ ] Artillery sees the whole map until fog and radar (M5)
+- [ ] One weapon per unit, plus a special. Twin-armed T3 units will want a list
+- [ ] The K key (send the enemy squad) goes when the AI arrives (M4)
 
 ## Later
 - [ ] Terrain is soft when zoomed right in (heights are per 32-unit tile). Finer detail if it bothers anyone
