@@ -99,6 +99,7 @@ export class Opponent {
     if (this.world.tick >= this.nextSurvey) {
       this.nextSurvey = this.world.tick + SURVEY;
       chores.push(() => view.survey());
+      chores.push(() => this.openUp());
     }
     chores.push(() => economy.plan());
     for (let k = 0; k < skill.hands; k++) chores.push(() => economy.hand(1));
@@ -118,6 +119,12 @@ export class Opponent {
       if ((o?.kind === 'move' && apart(o, to) < 200) || apart(u, to) < 150) continue;
       this.order({ type: 'move', ids: [u.id], x: to.x, y: to.y });
     }
+  }
+
+  /** Shut in by a building of our own: it comes down. One at a time, and then we look again. */
+  openUp() {
+    const { places, view } = this, b = places.inTheWay([...view.me.builders, ...view.me.fighters]);
+    if (b) this.submit({ type: 'scrap', ids: [b.id] });
   }
 
   // --- giving orders ---

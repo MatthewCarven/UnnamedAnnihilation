@@ -8,6 +8,7 @@
 import { TILE } from '../sim/constants.js';
 import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
 import { edgeDist2 } from '../sim/common.js';
+import { nearestOpen } from './land.js';
 
 const GAP = 2;           // tiles between a building and the next
 const TRIES = 8;         // of the best places, look closely at this many
@@ -111,9 +112,15 @@ export class Places {
       // What it makes has to be able to walk out, and home.
       const { grids } = this.world, cls = type === 'motorYard' ? 'vehicle' : 'bot';
       const out = grids[cls].compAt((tx + e.dx + e.w / 2) * TILE, (ty + e.dy + e.h + 0.5) * TILE);
-      if (out < 0 || out !== grids[cls].compAt(this.land.home.x, this.land.home.y)) return false;
+      if (out < 0 || out !== this.homeRegion(cls)) return false;
     }
     return this.canReach(type, tx, ty, builder);
+  }
+
+  /** The region the base is in, for a movement class; its very middle may be built on. */
+  homeRegion(cls) {
+    const { home } = this.land, grid = this.world.grids[cls], there = grid.compAt(home.x, home.y);
+    return there >= 0 ? there : grid.comp[nearestOpen(grid, home)] ?? -1;
   }
 
   /** Would a building here cut the ground round it in two? Going once round it, the open tiles must be all in one stretch. */
@@ -146,6 +153,46 @@ export class Places {
     if (goal < 0) return false;
     const end = this.land.middle(goal);
     return edgeDist2(site, end.x, end.y) <= buildRange * buildRange;
+  }
+
+  /**
+   * One of our own buildings that shuts something in: the base from the enemy's, or a unit from the
+   * base. Null if every way there was on the bare ground is still there, or it isn't us who's in it.
+   */
+  inTheWay(units) {
+    const { land, world } = this;
+    for (const [cls, { home, away }] of Object.entries(land.ways)) {
+      if (home.goal < 0) continue;
+      const base = land.middle(home.goal);
+      const shut = land.linked[cls] ? this.shutting(cls, away, base) : null;
+      if (shut) return shut;
+      for (const u of units) {
+        if (UNIT_DEFS[u.type].cls !== cls || world.grids[cls].compAt(u.x, u.y) < 0) continue;
+        const b = this.shutting(cls, home, u);
+        if (b) return b;
+      }
+    }
+    return null;
+  }
+
+  /** The first of our buildings that cuts the way from a place to where a field leads; null if there's a way round, or the enemy's cut it too. */
+  shutting(cls, field, from) {
+    const { land, world } = this, { comp } = world.grids[cls], { plots, byId } = world;
+    const start = land.tileAt(from.x, from.y), here = comp[start];
+    if (field.goal < 0 || here < 0 || !field.reachable(start) || here === comp[field.goal]) return null;
+    let last = start, cut = [];
+    for (const i of land.walk(field, start)) {
+      const x = i % land.W, y = Math.floor(i / land.W), px = last % land.W, py = Math.floor(last / land.W);
+      last = i;
+      if (comp[i] === here) {
+        cut = []; // it can be walked round so far
+        continue;
+      }
+      // Going cornerwise, the two tiles beside the step count as well.
+      for (const id of [plots.at(x, y), plots.at(px, y), plots.at(x, py)]) if (id) cut.push(byId.get(id));
+      if (comp[i] >= 0) return cut.length && cut.every((b) => b.team === this.team) ? cut[0] : null; // the other side
+    }
+    return null; // the goal itself is built on, that's all
   }
 
   /** Points a base grows round. `ahead`, `aside` in tiles: towards the enemy, and to the right of that. */

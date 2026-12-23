@@ -14,6 +14,7 @@ import { apart } from './land.js';
 import { near2, total, worth } from './view.js';
 
 const POWER_EACH = 6.5;      // Power a second it takes to spend one Alloy a second
+const KEEPS_UP = 0.8;        // with less than this share of the Power it takes, more Alloy is no use yet
 const SAVING = 12;           // seconds of income to count on when starting something
 const YARD_EATS = 5.5;       // Alloy a second a busy factory uses
 const OPENING_ENDS = 300 * TICK_RATE; // whatever is missing from the opening by then has had its chance
@@ -22,6 +23,10 @@ const WALK_COST = 0.7;       // urgency lost for each second of walking
 const HELP_BELOW = 30;       // a builder that is only helping out is called away for something this urgent
 const NOWHERE_TICKS = 600;   // no room for one of those: try again after this long
 const PATCH = 0.75;          // health below which something is mended
+const PILE = 1000;           // Alloy lying about that calls for one more factory
+const DRAGS_ON = 900 * TICK_RATE;
+const FURTHER = 28;          // tiles from home to look for room when there's none where a building belongs
+const SMALL = 128;           // tiles across a small map
 const SILOS_MAX = 4;         // a store that is full with this many is a sign of something else
 const CROWD = 3;             // most builders at one site
 
@@ -161,8 +166,8 @@ export class Economy {
   }
 
   digWants() {
-    if ((this.has.extractor ?? 0) >= this.mind.skill.digs) return;
-    const short = this.income.power < 0.6 * this.needPower || this.dark;
+    if ((this.has.extractor ?? 0) >= (this.mind.skill.digs * this.greed() * this.land.W) / SMALL) return;
+    const short = this.income.power < KEEPS_UP * this.needPower || this.dark;
     this.freeDeposits().slice(0, 6).forEach((d, k) => this.wantDig(d, (short ? 62 : 84) + 10 * (d.p.richness - 1) - 2 * k));
   }
 
@@ -176,7 +181,7 @@ export class Economy {
 
   powerWants() {
     const e = this.stock, { savvy } = this.mind.skill;
-    let urgency = 100 * (1.12 - this.income.power / this.needPower);
+    let urgency = 200 * (1.12 - this.income.power / this.needPower);
     if (this.dark) urgency += 25;
     else if (e.power > 0.8 * e.powerMax) urgency -= 50; // more than we can use as it is
     urgency = Math.min(92, urgency);
@@ -201,10 +206,15 @@ export class Economy {
     return this.mind.skill.savvy && b * 0.85 > a ? 'wind' : 'solar';
   }
 
+  /** However modest a level is, a game that drags on makes it bigger: or two alike would never get past each other's turrets. */
+  greed() {
+    return 1 + Math.max(0, this.world.tick - DRAGS_ON) / DRAGS_ON;
+  }
+
   /** How many factories the income feeds, on top of what goes into the base. */
   yardsWanted() {
     const { skill } = this.mind;
-    return Math.min(skill.yards, Math.max(1, Math.floor((this.income.alloy * 0.85) / YARD_EATS + (this.rich ? 1 : 0))));
+    return Math.min(Math.floor(skill.yards * this.greed()), Math.max(1, Math.floor((this.income.alloy * 0.85) / YARD_EATS + (this.rich ? 1 + this.stock.alloy / PILE : 0))));
   }
 
   yardWants() {
@@ -280,30 +290,42 @@ export class Economy {
       if (this.land.share(h.x, h.y) > 0.62 || view.risky(h.x, h.y, 1.3)) continue;
       const crew = view.me.builders.filter((u) => u.orders[0]?.kind === 'reclaim' && near2(u.orders[0], h.x, h.y) < 300 * 300).length;
       if (crew * 120 > h.alloy || crew >= CROWD) continue;
-      this.wants.push({ urgency: 40 + Math.min(38, h.alloy / 5) - 12 * crew, at: h, heap: h });
+      this.wants.push({ urgency: 40 + Math.min(38, h.alloy / 5) - 12 * crew + (this.poor ? 14 : 0), at: h, heap: h });
     }
   }
 
   // --- where ---
 
+  /** Where it belongs, or else further out: ground near home runs out in a long game. */
   placeFor(type, u) {
-    const { places, view } = this.mind, def = BUILDING_DEFS[type];
+    const { places, view } = this.mind, def = BUILDING_DEFS[type], { home } = this.land;
+    // Factories to one side and then the other, so the way to the front stays open.
+    const side = ((this.has.botYard ?? 0) + (this.has.motorYard ?? 0)) % 2 ? 1 : -1;
+    if (def.builds) {
+      // The first one goes wherever there is room, however far: without a factory nothing else matters.
+      return this.placeIn(type, u, [places.from(-1, 8 * side), 18], [places.from(-1, -8 * side), 18], [home, view.me.yards.length ? FURTHER : 45]);
+    }
     if (def.role === 'generator' || def.role === 'silo') {
       const yards = [...view.me.yards, ...view.me.sites.filter((b) => BUILDING_DEFS[b.type].builds)];
       const spot = this.mind.skill.savvy && places.leaning(type, yards, u);
       if (spot) return spot;
-      return this.placeNear(type, places.from(-6, 0), 16, u);
+      return this.placeIn(type, u, [places.from(-6, 0), 16], [home, FURTHER]);
     }
-    // Factories to one side and then the other, so the way to the front stays open.
-    const side = ((this.has.botYard ?? 0) + (this.has.motorYard ?? 0)) % 2 ? 1 : -1;
-    if (def.builds) return this.placeNear(type, places.from(-1, 8 * side), 18, u);
-    return this.placeNear(type, places.from(-9, 4 * side), 14, u);
+    return this.placeIn(type, u, [places.from(-9, 4 * side), 14], [home, FURTHER]);
   }
 
   placeNear(type, at, r, u) {
-    const spot = this.mind.places.find(type, at, r, u);
-    if (!spot) this.nowhere[type] = this.world.tick + NOWHERE_TICKS;
-    return spot;
+    return this.placeIn(type, u, [at, r]);
+  }
+
+  /** The first place there is in these circles, each a point and a radius in tiles. */
+  placeIn(type, u, ...circles) {
+    for (const [at, r] of circles) {
+      const spot = this.mind.places.find(type, at, r, u);
+      if (spot) return spot;
+    }
+    this.nowhere[type] = this.world.tick + NOWHERE_TICKS;
+    return null;
   }
 
   // --- who does it ---
@@ -317,10 +339,11 @@ export class Economy {
     return [...idle.sort(last), ...helping.sort(last)];
   }
 
-  /** Is it doing something it can be called away from: speeding up a factory, going home, or lending a hand? */
+  /** Is it doing something it can be called away from: speeding up a factory, going home, digging for a full store, or lending a hand? */
   onlyHelping(u) {
     const o = u.orders[0];
     if (o.kind === 'move') return true;
+    if (o.kind === 'reclaim') return this.stock.alloy > 0.95 * this.stock.alloyMax; // digging with nowhere to put it
     if (o.kind !== 'help') return false;
     const t = this.world.byId.get(o.target);
     return !t || (t.kind === 'building' && finished(t) && t.hp >= defOf(t).hp);
