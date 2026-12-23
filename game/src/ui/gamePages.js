@@ -50,7 +50,7 @@ const ROWS = [
   ['fallen', 'Buildings lost'],
   ['alloy', 'Alloy brought in'],
   ['reclaimed', 'of it from wrecks'],
-  ['marks', 'Guns bettered from wrecks'],
+  ['marks', 'Better guns from wrecks'],
 ];
 
 const WORDS = {
@@ -97,7 +97,7 @@ export function resultPage(world, game, does) {
     if (name) cell.scope = 'col';
   }
   const body = el('tbody', '', table);
-  for (const [key, name] of ROWS) tallyRow(body, name, tally[PLAYER_TEAM][key], tally[THEM][key]);
+  for (const [key, name] of ROWS) tallyRow(body, name, ...[PLAYER_TEAM, THEM].map((team) => Math.floor(tally[team][key])));
   const go = el('div', 'go', card), next = nextFoe(game.foe, how);
   button(go, 'main', 'Again on this map', does.again);
   button(go, '', 'New map', does.newMap);

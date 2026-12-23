@@ -17,6 +17,7 @@
   position: absolute;
   inset: 0;
   overflow: auto;
+  color-scheme: dark;
   outline: none;
   user-select: none;
 }
@@ -214,7 +215,8 @@
 }
 .seed button { min-height: 0; height: 2.35em; padding: 0 0.8em; }
 
-.start .go { margin-top: 0.2em; }
+/* In a window too low for all of it, Start stays in sight. */
+.start .go { position: sticky; bottom: 0; z-index: 1; margin: -0.4em -0.5em -0.6em; padding: 0.6em 0.5em; background: rgba(7, 10, 15, 0.92); }
 .start .go button { min-height: 2.9em; }
 .start .go .main { flex: 1; font-size: 1.15em; letter-spacing: 0.1em; text-transform: uppercase; }
 .start .go .mute { min-width: 7.6em; }
@@ -267,7 +269,7 @@
 
 /* --- the result --- */
 
-.result .card { width: 640px; padding: 20px 26px 24px; text-align: center; }
+.result .card { width: 690px; padding: 20px 24px 24px; text-align: center; }
 .verdict { line-height: 1.05; }
 .page .verdict { font-size: 52px; font-weight: 800; letter-spacing: 0.16em; margin-right: -0.16em; }
 .result .why { margin-top: 6px; font-size: 16px; color: var(--steel); }

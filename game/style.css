@@ -386,6 +386,22 @@ html, body {
   #notices { left: calc(100vw - 316px - 239px); }
 }
 
+/* Smaller still (a small laptop with the page zoomed in): the menu and clock go under the bar. */
+@media (max-width: 1010px) {
+  #bar { top: 74px; }
+  #tip { top: 142px; }
+  #notices { top: 108px; left: auto; right: 316px; align-items: flex-end; transform: none; }
+}
+
+/* Too low for the build panel over the minimap: beside it, then. */
+@media (max-height: 610px) {
+  #minimap { right: 316px; }
+  #mode { left: 8px; bottom: 82px; max-width: 430px; transform: none; }
+  #debug { bottom: 116px; }
+  #finders .prime .text { width: 92px; }
+  #finders .idle .text { min-width: 0; }
+}
+
 /* --- the build panel --- */
 
 #panel {

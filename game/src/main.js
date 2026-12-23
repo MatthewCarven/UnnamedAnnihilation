@@ -760,6 +760,7 @@ function drawAll(alpha, now) {
   topbar.update(world.econ[PLAYER_TEAM], windNow(), lived, reclaimPace(world, PLAYER_TEAM));
   updatePanel(now);
   const { last: warned } = alerts;
+  $('hint').hidden = !inCharge();
   hud.update(world, {
     paused, speed, over: world.over, beaten: !inCharge(), underFire: alerts.primeUnderFire(clock),
     warning: warned && !warned.seen && !world.over && lived - warned.at < SHOW_MS ? warned : null,
@@ -808,7 +809,8 @@ function afterEnd() {
     ended = { shown: false, glide: null };
     speed = 1;
     disarm();
-    if (!inCharge()) selection.clear();
+    selection.clear(); // for the winner too: nothing in front of what there is to see
+    notice.until = 0;
     $('verdict').textContent = VERDICTS[outcome(over)][over.why];
     $('verdict').hidden = false;
     const fell = world.events.filter((e) => e.type === 'death' && e.unit === 'prime' && over.beaten.includes(e.team)).sort((a, b) => a.team - b.team)[0];

@@ -1,5 +1,6 @@
 // A few hints for a first game. Each comes when it's of use, goes when it has been done (or
-// put away), and never comes back: which ones are over with is remembered between visits.
+// put away), and never comes back: which ones are over with is remembered between visits. One that's
+// left lying makes room for the others after a while, and gets another chance in the next game.
 //
 // `when` says it's time and `done` that there's no need any more; both look at a summary of
 // the player's side, made after every tick that matters (see `look`).
@@ -12,6 +13,7 @@ import { button, el } from './pages.js';
 
 const EVERY = 5;           // ticks between looks at the whole side
 const BREAK_MS = 1200;     // between one hint going and the next coming
+const STAY_MS = 75000;     // how long one waits to be followed
 
 const TIPS = [
   {
@@ -74,8 +76,9 @@ export class Tips {
 
   reset() {
     this.did = new Set();      // orders the player has given in this game
+    this.passed = new Set();   // hints not followed in this game
     this.now = null;
-    this.clock = this.quietTill = 0;
+    this.clock = this.quietTill = this.since = 0;
     this.root.hidden = true;
   }
 
@@ -117,8 +120,14 @@ export class Tips {
     }
     const s = this.look(world, selection);
     for (const t of TIPS) if (!this.over.has(t.key) && t.when(s) && t.done(s)) this.finish(t);
+    if (this.now && clock - this.since > STAY_MS) {
+      this.passed.add(this.now.key);
+      this.hide();
+      this.quietTill = clock + BREAK_MS;
+    }
     if (!this.now && clock >= this.quietTill) {
-      this.now = TIPS.find((t) => !this.over.has(t.key) && t.when(s)) ?? null;
+      this.now = TIPS.find((t) => !this.over.has(t.key) && !this.passed.has(t.key) && t.when(s)) ?? null;
+      this.since = clock;
       this.root.hidden = !this.now;
     }
     if (!this.now) return;
