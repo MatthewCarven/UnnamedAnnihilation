@@ -41,6 +41,17 @@ export class Army {
     this.raidAt = this.first;
     this.joinAt = 0;
     this.wave = mind.skill.force; // the least the next attack should be
+    this.sent = 0;               // attacks so far
+  }
+
+  /**
+   * Does it send all it can spare, and everybody to finish it? Not in its first few attacks: those are just
+   * waves that come by the clock, each a bit bigger than the last, for whoever is still finding out how this
+   * works. An enemy who is well ahead of us has found out.
+   */
+  pressing() {
+    const { skill, view } = this.mind;
+    return this.sent >= skill.mercy || view.power.theirs > skill.match * view.power.mine;
   }
 
   // --- the reserve ---
@@ -149,28 +160,22 @@ export class Army {
     this.raid();
     this.reinforce();
     const fit = this.reserve().filter((u) => u.hp > SCRATCHED * defOf(u).hp && near2(u, this.gather.x, this.gather.y) < 900 * 900);
-    // Two good reasons not to wait: this is all the army it may have, or the enemy's has just been broken.
-    const all = total(fit, worth), full = fit.length > FULL * skill.army;
-    const broken = skill.press && all > CRUSHING * (view.power.theirs + total(view.foe.guns, worth) * 0.5);
-    const strong = skill.press && (full || broken);
-    if ((tick < this.rested && !full && !strong) || this.groups.filter((g) => g.kind === 'attack' && !g.joins).length >= skill.prongs) return;
+    // Two good reasons not to wait, once it presses: this is all the army it may have, or the enemy's has just been broken.
+    const all = total(fit, worth), full = fit.length > FULL * skill.army, press = this.pressing();
+    const broken = press && all > CRUSHING * (view.power.theirs + total(view.foe.guns, worth) * 0.5);
+    const strong = press && (full || broken);
+    if ((tick < this.rested && !strong) || this.groups.filter((g) => g.kind === 'attack' && !g.joins).length >= skill.prongs) return;
     const patience = skill.patience * temper.haste;
-    // Each wave is bigger than the last. But whoever has waited long for more isn't going to get it.
+    // Each wave is bigger than the last. But whoever has waited long for more isn't going to get it, and with
+    // a full army there is no more to be had.
     const waited = (tick - this.ready) / patience;
-    const least = strong ? skill.force : Math.max(0.6 * skill.force, this.wave * (1 - 0.5 * Math.max(0, waited - 1)));
+    const least = strong ? skill.force : Math.max(0.6 * skill.force, (full ? Math.min(all, this.wave) : this.wave) * (1 - 0.5 * Math.max(0, waited - 1)));
     if (all < least) return;
     const settled = Math.max(skill.settle, 1 - waited);
-    const odds = strong && full ? 0 : skill.odds * (strong ? Math.min(0.7, settled) : settled);
-    // A level that doesn't press sends just that; more only if it can't have a bigger army anyway, and never the first time.
-    const more = skill.press || (full && this.wave > skill.force);
-    const force = strong ? all : more ? Math.max(least, all * (1 - skill.guard)) : least;
+    const odds = !press || full ? 0 : skill.odds * (strong ? Math.min(0.7, settled) : settled);
+    const force = strong ? all : press ? Math.max(least, all * (1 - skill.guard)) : least;
     const target = this.pick(force, odds, this.gather, strong);
-    if (!target) {
-      // Nothing a wave could do, and no room for a bigger army: then all together.
-      const last = full ? this.pick(all, 0, this.gather, true) : null;
-      if (last) this.send('attack', fit, all, last);
-      return;
-    }
+    if (!target) return;
     // For a small target, not everybody.
     const need = target.prime || strong ? force : Math.max(least, Math.min(force, target.defence * odds * 1.5));
     this.send('attack', fit, need, target);
@@ -213,13 +218,14 @@ export class Army {
     if (!picked.length) return;
     this.groups.push(new Group(this, kind, picked, target, joins));
     if (kind !== 'attack' || joins) return;
+    this.sent++;
     this.wave = WAVE_MORE * Math.max(this.wave, sum);
     this.rested = this.world.tick + PRONGS_APART; // a second one, for those who can, some time after
   }
 
   /** An attack that is holding its own gets whoever has gathered since, in one go rather than one by one. */
   reinforce() {
-    if (!this.mind.skill.press) return;
+    if (!this.pressing()) return;
     const front = this.groups.find((g) => g.kind === 'attack' && g.state !== 'back' && !g.joins && g.stop > 0);
     if (!front || this.world.tick < this.joinAt || this.groups.some((g) => g.joins)) return;
     const fresh = this.reserve().filter((u) => u.hp > SCRATCHED * defOf(u).hp && near2(u, this.gather.x, this.gather.y) < 900 * 900);

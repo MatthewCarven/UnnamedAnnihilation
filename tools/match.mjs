@@ -16,7 +16,7 @@ import { Opponent } from '../game/src/ai/opponent.js';
 import { TEMPERS } from '../game/src/ai/levels.js';
 
 const MINUTE = 60 * TICK_RATE;
-const BIG = 40; // an army of this many has no business staying at home
+const BIG = 0.6; // an army with this share of all it may have has no business staying at home
 
 /** The world a game is played in. `start`: 'prime', or 'army' with a base each, as on the start page. */
 export const arenaFor = ({ seed, size = 'small', start = 'prime', map = null }) =>
@@ -41,13 +41,13 @@ class Observer {
       this[`${what}Run`] = on ? this[`${what}Run`] + 1 : 0;
       this[what] = Math.max(this[what], this[`${what}Run`]);
     };
-    const waiting = foe?.army && w.tick < foe.army.first; // no attack before that, and with a full army nothing to make either
-    const done = waiting && army.length >= 0.95 * foe.skill.army;
+    // With all the army it may have there's nothing to make. What it does with that army is `home`.
+    const done = foe?.army && army.length >= 0.95 * foe.skill.army;
     stretch('full', !done && e.alloy > 0.98 * e.alloyMax);
     stretch('idle', !done && mine.some((u) => UNIT_DEFS[u.type].builds && !u.orders.length));
     stretch('asleep', !done && e.alloy > 0.5 * e.alloyMax && w.buildings.some((b) => b.team === team && finished(b) && BUILDING_DEFS[b.type].builds && !b.queue.length));
     if (!foe?.army) return;
-    stretch('home', !waiting && army.length >= BIG && !foe.army.groups.some((g) => g.kind === 'attack'));
+    stretch('home', w.tick >= foe.army.first && army.length >= BIG * foe.skill.army && !foe.army.groups.some((g) => g.kind === 'attack'));
     if (w.tick % 200 === 0) this.shutIn = this.anyShutIn(mine);
     stretch('shut', this.shutIn);
     for (const g of foe.army.groups) {

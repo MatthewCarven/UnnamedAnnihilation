@@ -126,7 +126,8 @@ function rulesChecks(check, games) {
 const LIKE = 12;           // games between two alike
 const PER_STEP = 12;       // and between a level and the one below
 const STEPS = [['step1', 'normal', 'easy'], ['step2', 'hard', 'normal']];
-const SOON = { small: 17, medium: 21, large: 27 }; // minutes in which somebody who does nothing has lost
+// Minutes in which somebody who does nothing has lost. The first few attacks are small on Easy and Normal.
+const SOON = { easy: { small: 36, medium: 38, large: 40 }, normal: { small: 24, medium: 26, large: 30 }, hard: { small: 14, medium: 17, large: 22 } };
 
 function gameJob({ set, ...game }) {
   const seen = { repaired: 0, scrapped: 0 };
@@ -144,7 +145,7 @@ function nobodyChecks(check, games) {
   for (const g of games) {
     const side = g.levels[0] ? 0 : 1, tag = `${g.levels[side]} as side ${'AB'[side]}, ${g.size}, ${g.start}, against nobody:`;
     check(g.winner === side, `${tag} ${g.over ? 'lost' : `not won in ${clock(g.tick)}`}`);
-    check(g.tick <= SOON[g.size] * MINUTE, `${tag} took ${clock(g.tick)}`);
+    check(g.tick <= SOON[g.levels[side]][g.size] * MINUTE, `${tag} took ${clock(g.tick)}`);
     (lengths[g.levels[side]] ??= []).push(g.tick);
   }
   console.log(`nobody ${games.length} games against a side that does nothing, on every size, with both starts, from both sides: all won, in ` +
@@ -174,12 +175,14 @@ function likeChecks(check, games) {
 
 // --- Never idle, in any of those games. ---
 
-// Not counted: a side with all the army it may have, before it may attack. There's nothing for it to do.
+// Not counted: a side with all the army it may have. It has nothing to make, but it had better attack.
 const MOST = { full: 100, idle: 75, asleep: 75, home: 240, shut: 45 }; // seconds on end
 const SAYS = { full: 'the store was full', idle: 'a builder stood about', asleep: 'a factory stood still with Alloy in store', home: 'a big army stayed at home', shut: "somebody couldn't walk home" };
 
+const DEAREST = 400;  // Alloy for a Drumfire, which comes with a starting army
+
 function idleChecks(check, games) {
-  const worst = {}, attacks = [], tally = { reclaimed: 0 }, seen = { repaired: 0, scrapped: 0 };
+  const worst = {}, attacks = [], grown = [], tally = { reclaimed: 0 }, seen = { repaired: 0, scrapped: 0 };
   for (const g of games) {
     for (const k of Object.keys(seen)) seen[k] += g.seen[k];
     g.levels.forEach((level, team) => {
@@ -189,6 +192,14 @@ function idleChecks(check, games) {
       // Everybody gets a while to build in peace.
       const early = s.attacks.find((a) => a.at < SKILL[level].first);
       check(!early, `${level}, side ${'AB'[team]}, seed ${g.seed}: ${early?.kind} at ${clock(early?.at ?? 0)}, before ${clock(SKILL[level].first)}`);
+      // Easy's first few attacks are small, and each at most 40% bigger than the last, give or take a unit. Its army would
+      // be a massacre for somebody's first game.
+      if (level === 'easy') {
+        const { mercy, force } = SKILL.easy, waves = s.attacks.filter((a) => a.kind === 'attack').slice(0, mercy).map((a) => a.worth);
+        const big = waves.findIndex((v, k) => v > (k ? 1.4 * Math.max(waves[k - 1], force * 1.4 ** (k - 1)) : force) + DEAREST);
+        check(big < 0, `easy, side ${'AB'[team]}, seed ${g.seed} ${g.size} ${g.start} against ${g.levels[1 - team] ?? 'nobody'}: attacks worth ${waves.join(', ')} Alloy`);
+        if (waves.length === mercy) grown.push(waves);
+      }
       if (level !== 'easy') attacks.push(...s.attacks.filter((a) => a.kind === 'attack' && a.close >= 0));
       for (const [k, most] of Object.entries(MOST)) {
         // Easy takes its time over everything: twice as long.
@@ -199,10 +210,11 @@ function idleChecks(check, games) {
     });
   }
   const together = sum(attacks.map((a) => a.close)) / attacks.length;
+  check(grown.length >= 5, `only ${grown.length} games in which Easy got through its small attacks`);
   check(together > 0.8, `only ${(100 * together).toFixed(0)}% of an attack was together when the fighting began`);
   check(seen.repaired > 0 && tally.reclaimed > 0, `never seen in ${games.length} games: ${JSON.stringify({ ...seen, ...tally })}`);
   console.log(`idle   longest in ${games.length} games: a full store ${worst.full} s, a builder ${worst.idle} s or a factory ${worst.asleep} s with nothing to do, a big army at home ${worst.home} s, ` +
-    `anybody shut in ${worst.shut} s; ${(100 * together).toFixed(0)}% of an attack together when it met somebody (${attacks.length} attacks)`);
+    `anybody shut in ${worst.shut} s; ${(100 * together).toFixed(0)}% of an attack together when it met somebody (${attacks.length} attacks); Easy's first attacks ${(grown[0] ?? []).map((_, k) => median(grown.map((v) => v[k]))).join(', ')} Alloy`);
 }
 
 // --- Out of every corner. ---
@@ -512,6 +524,7 @@ const SCENES = {
       w.spawnBuilding('solar', 1, 80, 40);
     });
     s.due();
+    s.f.army.sent = 9; // the time for small attacks is over
     s.run(120);
     return !living(s.w, 1, 'prime').length || "thirty Anvils left the enemy's Prime alone";
   },
