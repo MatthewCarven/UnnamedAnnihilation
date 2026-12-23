@@ -3,7 +3,7 @@
 ## Open
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions, name)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
-- [ ] Matthew: play in a normal browser window. M2 and the first two steps of M3 have only been stepped by script, so real frame rate and feel are unknown
+- [ ] Matthew: play in a normal browser window. M2 and M3 have only been stepped by script, so real frame rate and feel are unknown
 - [ ] Before it goes on the site: finish checking the unit names against other RTS games. Only part of one list has been read so far. From memory, Ravager and Tempest are both StarCraft II units
 
 ## Milestones (see DESIGN.md)
@@ -22,10 +22,10 @@
   - [x] Attack, attack-move, stop, Surge Shot; all queue with Shift except stop
   - [x] Death, blasts, wrecks holding Alloy; effects and synthesized sound
   - [x] Headless combat checks, each run against a deliberately broken sim
-- [ ] M3 Economy and building, in three steps, each playable and pushed on its own
+- [x] M3 Economy and building, in three steps, each playable and pushed on its own (2026-12-23)
   - [x] Step 1 (2026-12-23), **bases and the neighbour bonus**: Alloy and Power income, storage and the proportional stall; placing buildings on tiles (paths go round them); the Prime builds Extractor, Solar Array, Alloy Silo, Battery and Bot Yard; the Bot Yard makes Troopers and Chatters; the neighbour bonus, with exploding generators and lines while placing
   - [x] Step 2 (2026-12-23), **the rest of T1 building**: idle units answer fire from beyond their range; Builder Bot and Rover, helping and repairing, Motor Yard, Wind Turbine, Geothermal Tap, Pulse Tower, Spinner Post, Barricade; scrapping your own buildings; guns spend Power, and get it first
-  - [ ] Step 3, **wrecks**: reclaim for Alloy, or salvage for a better gun
+  - [x] Step 3 (2026-12-23), **wrecks**: builders reclaim them for Alloy, fighting units strip them for a better gun, one at a time or all in a circle; builders clear wrecks off a site
 - [ ] M4 T1 playable + AI — first upload to the site
 - [ ] M5 T2 — artillery, Longreach/Hailstorm, fog/radar/jamming, Isotope with capture and hold at the Rift vents
 - [ ] M6 T3 — Crucible, experimentals, superweapons, shields
@@ -42,7 +42,7 @@
 
 ## Follow-ups from M2
 - [x] Power for gatlings and the Surge Shot, and a 15 s recharge (M3 step 2)
-- [ ] Reclaim (M3): `world.wrecks` holds the Alloy; nothing removes a wreck yet, so the list only grows
+- [x] Reclaim: wrecks can be used up (M3 step 3)
 - [x] Idle units answer fire from beyond their range (M3 step 2). The trial that lost a base is now held on all 12 maps tried
 - [ ] Attack-move groups string out by speed and arrive piecemeal (see "move together" above). It decides battles now
 - [ ] Artillery sees the whole map until fog and radar (M5)
@@ -62,6 +62,14 @@
 - [ ] A turret can't be told what to shoot
 - [ ] A builder only mends while standing still, so a patient that keeps moving is mended in bits
 - [ ] In a deep stall the last sliver of a building or repair takes long to finish
+
+## Follow-ups from M3 step 3
+- [ ] Reclaim or salvage is hardly a choice yet. After 20 against 20, the survivors can all have three marks in about 15 s and still leave two thirds of the Alloy for the builders. Ideas: each mark needs a bigger wreck than the last, or fewer marks from small wrecks
+- [ ] Rocks to reclaim: the plan has them, the maps don't
+- [ ] Builders that look for wrecks by themselves near where they stand
+- [ ] The first sight of 1,000 wrecks at once costs one frame of about 55 ms
+- [ ] The worst tick with 1,000 wrecks and a battle is about 8 ms (0.4 on average). What it's spent on hasn't been looked into
+- [ ] At 1024×640 the build panel ends 8 pixels above the minimap. One more row of buildings won't fit
 
 ## Later
 - [ ] Terrain is soft when zoomed right in (heights are per 32-unit tile). Finer detail if it bothers anyone

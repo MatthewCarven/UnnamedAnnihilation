@@ -1,6 +1,6 @@
 # Unnamed Annihilation — design plan
 
-*Draft 1, 2026-12-15. Working title. M0, M1, M2 and the first two steps of M3 are built (see "Decided"); the rest is the plan to argue with.*
+*Draft 1, 2026-12-15. Working title. M0 to M3 are built (see "Decided"); the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -28,7 +28,7 @@ resources and look are our own — nothing lifted from it.
 
 | Resource | Where it comes from | What it's for | What it does to the game |
 |---|---|---|---|
-| **Alloy** | Extractors on fixed deposits; reclaiming wrecks and rocks | Everything | Map control: deposits are worth fighting over |
+| **Alloy** | Extractors on fixed deposits; reclaiming wrecks (and rocks, later) | Everything | Map control: deposits are worth fighting over |
 | **Power** | Solar, wind (varies by map), geothermal vents, fusion (T2) | Building drains it; lasers, rotary spin-up and the commander's Surge Shot spend it per shot | Big guns need big generators, which are big targets |
 | **Isotope** | Holding the few Rift vents, better with an Isotope Tap on them (T2); or a Synthesizer that turns lots of Power into a trickle | T3 units, superweapons, shields | A reason to fight over the middle of the map all game long |
 
@@ -74,10 +74,12 @@ fighting unit strips it for a better gun and the Alloy is lost.
 
 - Order a fighting unit onto a wreck. It stands there for 3 s, can't shoot
   meanwhile, and the wreck is gone.
-- It gains a mark: +10% damage, three marks at most. Marks show on the unit and die
+- It gains a mark: +20% damage, three marks at most. Marks show on the unit and die
   with it.
-- The wreck must hold at least half the Alloy the unit's own wreck would. A tank
-  learns nothing from a rifle bot, and the Prime only from another Prime.
+- The wreck must be of something that had a gun, and hold at least half the Alloy the
+  unit's own wreck would. A tank learns nothing from a rifle bot, and the Prime only
+  from another Prime.
+- Either job can be given for one wreck or, with one drag, for all of them in a circle.
 
 ### Capture and hold (M5, with Isotope; idea from Company of Heroes)
 
@@ -336,6 +338,22 @@ their code yet.
 - **2026-12-23 — Wind** (Claude, M3 step 2). One speed for the whole map, drifting
   between limits set by the seed. A turbine beat a Solar Array for its Alloy on 10 of
   24 maps, so it's worth reading the wind first.
+- **2026-12-23 — Reclaim** (Claude, M3 step 3). A builder takes out 10 Alloy a second times
+  its work rate, for no Power. With a full store it waits, and the wreck keeps the rest.
+  Clearing a building site is the exception: that goes on regardless, and what doesn't fit
+  is lost (the label says so beforehand). A battle of 20 a side leaves about 840 Alloy,
+  which takes two Builder Bots 100 s.
+- **2026-12-23 — A mark is worth 20%, not 10%** (Claude, M3 step 3). In trials a squad
+  that had just won a fight met a fresh one. Unmarked it beat seven fresh units in 5
+  of 40 trials and eight in 1; with marks at 10% that was 19 and 7, and at 20% it was
+  26 and 19. Marks add up rather than multiply: three are +60%.
+- **2026-12-23 — Salvage is always asked for** (Claude, M3 step 3). It has its own key and
+  button, and a right-click never starts it: battlefields are littered with wrecks, and a
+  unit stripping one can't shoot. Builders do reclaim with a right-click.
+- **2026-12-23 — Sharing wrecks** (Claude, M3 step 3). Units on a circle each take the
+  nearest wreck that's any use and that no friend is on. Builders with none left help each
+  other. Friends sent to a wreck that one of them is stripping wait a little way off. If two
+  units finish with a wreck in the same tick, lots decide.
 
 ### Weapons as of M3 step 2
 

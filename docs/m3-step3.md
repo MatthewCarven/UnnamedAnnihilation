@@ -12,6 +12,12 @@ way; and the two are worth choosing between.
 Not in this step: rocks to reclaim, builders that find work by themselves, taking apart your
 own living units, AI.
 
+*Built 2026-12-23. Changed on the way: a mark is worth 20%, not 10%; friends sent to a wreck
+that one of them is stripping wait a little way off, or they'd shove each other off it for ever;
+a building with no Alloy in it yet leaves no rubble; and placing on wrecks says when the store
+hasn't room for what's in them. The last clause of "Done when" is only half true: see the
+follow-ups in `TODO.md`.*
+
 ## Numbers
 
 They are in `defs.js`: `RECLAIM_RATE`, `SALVAGE` and `AREA_MAX`. A wreck's Alloy is `wreck`
@@ -46,7 +52,7 @@ in it is gone.
   `SALVAGE.time` seconds without shooting. Then the wreck is gone, Alloy and all, and the unit
   has one more **mark**. On its way there it shoots like any unit on a move.
 - Each mark adds `SALVAGE.damage` of its weapon's own damage to every shot it fires from then on:
-  hits and splash, and the Surge Shot. (Two marks at 0.1 are +20%, not +21%.) A shot in the air
+  hits and splash, and the Surge Shot. (Two marks at 0.2 are +40%, not +44%.) A shot in the air
   keeps the damage it was fired with. `SALVAGE.marks` is the most a unit can have. They die with
   it, and its wreck is an ordinary one.
 - **What it can use:** the wreck of something with a gun, a unit or a turret, that still holds

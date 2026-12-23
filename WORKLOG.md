@@ -218,3 +218,25 @@
   building repaired, two scrapped at once for the right refund, the K attack beaten by
   an idle squad that then went home, guns short of Power. No console errors.
 - Still not seen at real speed, and nobody has heard the new sounds.
+
+## 2026-12-23 — M3 step 3: wrecks, and M3 is done
+
+- Built like steps 1 and 2: two agents at once, rules and screen, from one spec
+  (`docs/m3-step3.md`), then reviewed, tuned and played by Claude.
+- New: builders reclaim wrecks for Alloy (right-click, or R); fighting units strip them for
+  a better gun (V), up to three marks, which show on the gun; either for one wreck or for
+  all in a circle; builders clear wrecks off a site before they build. Wrecks are now baked
+  pictures: 1,000 in view went from 13.3 to 1.2 ms a frame.
+- Tuned: a mark went from +10% to +20% damage. At 10% it hardly paid for the Alloy it cost.
+  The trials are in `DESIGN.md`.
+- Not settled: whether the two are worth choosing between. After most battles there are
+  enough wrecks for both.
+- Checks: a fifth part, `wrecks`. All five pass. The agent made 119 deliberate breakages: 103
+  were caught at first, 14 more after sharper checks, and 2 were judged harmless. Eight more
+  after the tuning were all caught. One older check is a little looser: both kinds of turret
+  must now shoot in at least one of the two long games, not in each.
+- Browser, with real mouse and keys: seven units stripped 21 wrecks from one drag; two
+  builders reclaimed nine for exactly the Alloy that was in them; a full store made them wait;
+  a Motor Yard went up where two wrecks had been. No console errors. That turned up one fix:
+  the label for a site with wrecks on it now says when the store has no room.
+- Still not seen at real speed, and nobody has heard the sounds.
