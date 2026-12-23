@@ -17,11 +17,11 @@ export const sweepers = (kind, units) => units.filter(CAN[kind]);
 
 export const wreckName = (k) => `${(BUILDING_DEFS[k.type] ?? UNIT_DEFS[k.type]).name} ${k.kind === 'building' ? 'rubble' : 'wreck'}`;
 
-/** Why these units can't salvage a wreck, by World.whyNotSalvage's answer. The first that any of them gives is the one to tell. */
+/** Why these units can't salvage a wreck, by World.whyNotSalvage's answer. The first that any of them gives is the one to tell: for one gun, and for more. */
 const WHY = {
   unarmed: 'no gun in it',
-  small: 'too little in it to better these guns',
-  marks: 'these guns have every mark they can take',
+  small: ['too little in it to better this gun', 'too little in it to better these guns'],
+  marks: ['this gun has every mark it can take', 'these guns have every mark they can take'],
   noGun: 'nobody here has a gun to better',
 };
 
@@ -47,7 +47,8 @@ export function salvageOf(world, units, k) {
     if (why) said.add(why);
     else n += kind.n;
   }
-  return { n, why: n ? '' : WHY[Object.keys(WHY).find((w) => said.has(w))] ?? '' };
+  const why = n ? '' : WHY[Object.keys(WHY).find((w) => said.has(w))] ?? '';
+  return { n, why: Array.isArray(why) ? why[units.length > 1 ? 1 : 0] : why };
 }
 
 export class Sweep {
@@ -107,7 +108,7 @@ export class Sweep {
       const has = new Set(kinds.filter((c) => c.use).map((c) => `${c.u.type} ${c.u.marks ?? 0}`));
       users = able.filter((u) => has.has(`${u.type} ${u.marks ?? 0}`));
       const some = users.length < units.filter(armedUnit).length ? ` for ${users.length} of your ${units.filter(armedUnit).length}` : '';
-      text = good.size ? `${good.size} of ${found.length} good for a better gun${some}` : `None of ${plural(found.length, 'wreck')} any good for these guns`;
+      text = good.size ? `${good.size} of ${found.length} good for a better gun${some}` : `None of ${plural(found.length, 'wreck')} any good for ${units.length > 1 ? 'these guns' : 'this gun'}`;
     }
     if (!found.length) text = 'No wrecks in here';
     return (this.circle = { kind, area, to, good, users: good.size ? users.map((u) => u.id) : [], text });

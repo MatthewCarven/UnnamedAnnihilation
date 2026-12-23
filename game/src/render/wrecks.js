@@ -286,11 +286,15 @@ function outline(ctx, list, colour, px, filled) {
 /** How far up from its middle to write over a wreck. */
 const above = (k, px) => (k.kind === 'building' ? (k.h * TILE) / 2 : UNIT_DEFS[k.type].radius) + 22 * px;
 
+/** Would a tag at this height be under the bar at the top of the screen? Then it goes below what it's about. */
+const underBar = (v, y, dpr) => v.oy + y * v.z < 108 * dpr;
+
 /** The wreck under the pointer: { k, lines, kind }, with what there is to say about it; kind '' when there's nothing to be done with it. */
 export function drawPointed(ctx, v, { k, lines, kind }, dpr) {
   const px = dpr / v.z, colour = TASK_COLORS[kind] ?? NO_USE;
   outline(ctx, [k], colour, px, false);
-  tag(ctx, v, dpr, k.x, k.y - above(k, px) - 9 * px * (lines.length - 1), lines, colour, []);
+  const up = above(k, px) + 9 * px * (lines.length - 1);
+  tag(ctx, v, dpr, k.x, k.y + (underBar(v, k.y - up, dpr) ? up : -up), lines, colour, []);
 }
 
 /** The circle being drawn: { kind, area: { x, y, r }, to: { x, y } (the pointer), text, good }. */
@@ -309,7 +313,7 @@ export function drawCircle(ctx, v, { kind, area, to, text, good }, dpr) {
   ctx.beginPath();
   ctx.arc(area.x, area.y, 2.6 * px, 0, TAU);
   ctx.fill();
-  tag(ctx, v, dpr, to.x, to.y - 24 * px, text, good.size ? colour : NO_USE, []);
+  tag(ctx, v, dpr, to.x, to.y + (underBar(v, to.y - 24 * px, dpr) ? 34 : -24) * px, text, good.size ? colour : NO_USE, []);
 }
 
 /** The circles the selected units have been given. */

@@ -317,7 +317,7 @@ function armSweep(kind) {
   if (was === kind) return;
   if (!sweepers(kind, units).length) {
     say(kind === 'reclaim' ? 'Reclaim: select a builder first'
-      : units.some(armedUnit) ? 'Salvage: these guns have every mark they can take' : 'Salvage: select units with a gun first', 2500);
+      : units.some(armedUnit) ? `Salvage: ${units.length > 1 ? 'these guns have every mark they' : 'this gun has every mark it'} can take` : 'Salvage: select units with a gun first', 2500);
     sound.cue('deny');
     return;
   }
