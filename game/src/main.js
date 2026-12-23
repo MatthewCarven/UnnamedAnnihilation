@@ -458,7 +458,11 @@ const input = new Input(canvas, camera, {
   onGesture: () => sound.unlock(),
   minimap,
   drawn: () => ready && (sweep.kind !== null || (armed === 'build' && placing.drawn)),
-  onDrawStart: (p) => (sweep.kind ? sweep.begin(p) : placing.startLine(world, p.x, p.y)),
+  onDrawStart: (p) => {
+    notice.until = 0; // it's in the way of what the drag would do
+    if (sweep.kind) sweep.begin(p);
+    else placing.startLine(world, p.x, p.y);
+  },
   onDrawEnd: (p, queue, at) => (sweep.kind ? endSweep(p, queue, at) : endLine(p, queue)),
   onDrawCancel: () => {
     placing.dropLine();
@@ -661,6 +665,7 @@ window.UA = {
   armSweep,
   /** Click a world point with that tool. Returns what's armed after: the tool stays if nothing came of it. */
   clickWreck(x, y, queue = false) {
+    if (!sweep.kind) return armed;
     sweep.begin({ x, y });
     endSweep({ x, y }, queue, camera.worldToScreen(x, y));
     return armed;

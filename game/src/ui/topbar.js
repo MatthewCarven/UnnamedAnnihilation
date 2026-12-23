@@ -111,7 +111,7 @@ export class TopBar {
     const some = econ.reclaimIn > 0 || pace < 1;
     if (some) {
       this.wrecksAt = now;
-      setText(this.wrecks, pace < 0.995 ? `Store full: wrecks at ${Math.floor(pace * 100)}% speed` : `+${rate(econ.reclaimIn)} of it from wrecks`);
+      setText(this.wrecks, pace < 0.01 ? 'Store full: wrecks wait for room' : pace < 0.995 ? `Store full: wrecks at ${Math.floor(pace * 100)}% speed` : `+${rate(econ.reclaimIn)} of it from wrecks`);
       this.wrecks.classList.toggle('wait', pace < 0.995);
     }
     const on = now - this.wrecksAt < LINGER_MS / 2;

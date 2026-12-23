@@ -355,6 +355,9 @@ html, body {
 #panel .queue { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 @media (max-height: 700px) {
   #panel .hint.how { display: none; }
+  #panel.wide .state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* and a builder's likewise */
+  #panel.wide .tools, #panel.wide .list { margin-top: 4px; }
+  #panel.wide .about { margin-top: 3px; }
 }
 
 #panel .scrap {

@@ -207,16 +207,18 @@ export class Panel {
     this.showTools(units, tool);
     this.showScrap(buildings.length, asked, refund);
     this.about.hidden = !this.wide;
+    this.hint.hidden = false;
     if (this.wide) this.describe(this.over ?? placing, mode, world);
     for (const r of this.rows) {
       for (const k of ['alloy', 'power']) r[k].classList.toggle('short', TopBar.stalled(econ, k) && r[`${k}Text`].textContent !== '0');
     }
   }
 
-  /** What the row under the pointer is, or the building being placed, where rows are too small to say. */
+  /** What the row under the pointer is, or the building being placed, where rows are too small to say. Else the hint, if there is one: there's no room for both. */
   describe(type, mode, world) {
     setText(this.aboutName, type ? nameOf(type) : '');
-    setText(this.aboutText, type ? blurb(type, world) : `Point at a ${mode === 'build' ? 'building' : 'unit'} to see what it does`);
+    setText(this.aboutText, type ? blurb(type, world) : this.hint.textContent || `Point at a ${mode === 'build' ? 'building' : 'unit'} to see what it does`);
+    this.hint.hidden = true;
   }
 
   /** Nothing to scrap: no button. Asked once: it says what a second press will do, and for how long. */
@@ -235,7 +237,7 @@ export class Panel {
     for (const { kind, button, who } of this.tools) {
       const n = sweepers(kind, units).length, could = kind === 'reclaim' ? n : units.filter((u) => UNIT_DEFS[u.type].weapon).length;
       button.hidden = !could;
-      setText(who, n && n < units.length ? `${n} of ${units.length}` : n ? '' : 'all marks taken');
+      setText(who, n && n < units.length ? `${n} of ${units.length}` : n ? '' : 'full marks');
       button.classList.toggle('off', !n);
       button.classList.toggle('on', tool === kind);
     }
@@ -305,7 +307,7 @@ export class Panel {
     const prime = builders.find((u) => UNIT_DEFS[u.type].special);
     this.setFacts(prime ? [
       `${prime.charge > 0 && TopBar.gunsShort(econ) ? '! ' : prime.charge > 0 ? '' : '+ '}Surge Shot (C) ${surgeText(prime, econ)}`,
-      ...(prime.marks ? [`+ ${marksText(prime.marks)}: ${hits(UNIT_DEFS[prime.type].weapon, prime.marks)}`] : []),
+      ...(prime.marks ? [`+ ${marksText(prime.marks)}, now ${hits(UNIT_DEFS[prime.type].weapon, prime.marks)}`] : []),
     ] : []);
     const plans = plannedBuilds(world, team);
     const free = {
@@ -334,7 +336,7 @@ export class Panel {
     } else {
       const n = units.filter((x) => x.task === 'salvage').length, off = units.filter((x) => x.orders[0]?.kind === 'salvage').length - n;
       const busy = units.filter((x) => x.orders.length).length;
-      setText(this.state, n + off ? [n && `${n} stripping wrecks`, off && `${off} on the way to one`].filter(Boolean).join(' · ')
+      setText(this.state, n + off ? [n && `${n} stripping wrecks`, off && `${off} on the way`].filter(Boolean).join(' · ')
         : busy ? `${busy === units.length ? 'All' : busy} under orders` : 'Standing by');
       this.setMeter(-1);
     }
