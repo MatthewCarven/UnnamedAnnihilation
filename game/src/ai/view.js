@@ -9,7 +9,7 @@ import { BUILDING_DEFS, UNIT_DEFS, SALVAGE } from '../sim/defs.js';
 import { defOf, finished, footprintDist2 } from '../sim/common.js';
 
 const GUN_WORTH = 1.6;     // a turret holds off this many times its price (measured: see AGAINST in levels.js)
-const PRIME_WORTH = 900;   // what a Prime counts for in a fight, with its Surge Shot
+const PRIME_WORTH = 1500;  // what a Prime counts for in a fight, running and with its Surge Shot (measured: it beats 1360 Alloy of units, not 1700)
 const BAND = 320;          // enemies this close to each other are one band
 const CAMP = 480;          // and buildings this close one camp
 const HOT_TICKS = 900;     // how long a place where something was lost is given a miss...

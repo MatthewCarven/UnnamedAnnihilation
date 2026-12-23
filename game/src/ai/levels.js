@@ -14,14 +14,16 @@ const seconds = (s) => s * TICK_RATE;
 // The base:
 //   builders  most builders, apart from the Prime
 //   yards     most factories
-//   digs      most Extractors
+//   digs      most Extractors on a small map; more on a bigger one
 //   claim     how far it goes for a deposit, as a share of the way to the enemy
 //   guns      turrets for the front of the base once its income is good; and `posts`: does it guard outlying Extractors too?
 //   savvy     reads the wind, uses the geothermal vent and the neighbour bonus
 // The army:
+//   army      most fighting units; with nearly that many it attacks with everybody, at once
 //   lean      how far it builds what beats the enemy's units (0: not at all)
 //   first     no attack before this, `rest` between two of them
-//   force     the least it attacks with (Alloy's worth), ten minutes into the game twice that, and so on
+//   force     the least it attacks with (Alloy's worth), ten minutes into the game twice that, and so on;
+//   most      and the most, the same way, unless it has all the army it can have
 //   odds      goes if it's this much stronger than what it expects to meet...
 //   patience  ...and settles for less the longer it has waited, down to `settle` of that after so long
 //   wary      how much of the enemy's army it reckons with when it works that out
@@ -35,22 +37,22 @@ const seconds = (s) => s * TICK_RATE;
 export const SKILL = Object.freeze({
   easy: {
     look: 60, hands: 1, queue: 1,
-    builders: 2, yards: 2, digs: 6, claim: 0.38, guns: 2, posts: false, savvy: false,
-    lean: 0, first: seconds(480), rest: seconds(150), force: 200, odds: 0.9, patience: seconds(150), settle: 0, wary: 0.3, nerve: 0.4,
+    builders: 2, yards: 2, digs: 5, claim: 0.4, guns: 2, posts: false, savvy: false,
+    army: 50, lean: 0, first: seconds(480), rest: seconds(150), force: 200, most: 450, odds: 0.9, patience: seconds(150), settle: 0, wary: 0.3, nerve: 0.4,
     prongs: 1, raids: 0, guard: 0.6, strip: false,
     flee: 0.35, surge: 200,
   },
   normal: {
-    look: 30, hands: 1, queue: 2,
-    builders: 5, yards: 6, digs: 12, claim: 0.52, guns: 4, posts: true, savvy: true,
-    lean: 0.5, first: seconds(300), rest: seconds(60), force: 450, odds: 1.3, patience: seconds(180), settle: 0.4, wary: 0.8, nerve: 0.55,
-    prongs: 1, raids: 1, guard: 0.2, strip: true,
+    look: 40, hands: 1, queue: 1,
+    builders: 4, yards: 4, digs: 6, claim: 0.5, guns: 4, posts: true, savvy: true,
+    army: 80, lean: 0.5, first: seconds(300), rest: seconds(60), force: 450, most: Infinity, odds: 1.1, patience: seconds(180), settle: 0.4, wary: 0.7, nerve: 0.55,
+    prongs: 1, raids: 1, guard: 0.25, strip: true,
     flee: 0.45, surge: 110,
   },
   hard: {
     look: 12, hands: 2, queue: 2,
-    builders: 8, yards: 9, digs: 40, claim: 0.65, guns: 5, posts: true, savvy: true,
-    lean: 1, first: seconds(180), rest: seconds(15), force: 500, odds: 1.3, patience: seconds(180), settle: 0.5, wary: 1, nerve: 0.65,
+    builders: 8, yards: 9, digs: 40, claim: 0.65, guns: 2, posts: false, savvy: true,
+    army: 90, lean: 1, first: seconds(180), rest: seconds(15), force: 500, most: Infinity, odds: 1.4, patience: seconds(180), settle: 0.5, wary: 1, nerve: 1.1,
     prongs: 2, raids: 1, guard: 0.1, strip: true,
     flee: 0.5, surge: 90,
   },

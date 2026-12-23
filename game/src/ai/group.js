@@ -10,14 +10,18 @@ import { UNIT_DEFS } from '../sim/defs.js';
 import { apart } from './land.js';
 import { near2, nearest, total, worth } from './view.js';
 
+export const PREY_GUARD = 0.5;       // a raid leaves alone what is guarded by more than this share of its own strength
+
 const STAGE = 15;                    // tiles between stops
-const RAID_STAGE = 40;               // a raid is all one speed
+const POUNCE = 420;                  // a raid drives past everything until it's this near its target
+const RAID_LOSSES = 0.6;             // and goes home with fewer than this share of those who set out
 const TOGETHER = 0.75;               // go on when this share is there...
 const WAIT = 12 * TICK_RATE;         // ...or this long after half of them were
 const STAGE_MAX = 60 * TICK_RATE;    // or this long after setting off, whoever is there
 const SEES = 640;                    // enemies this near are its business
 const LOOT = 380;                    // how far round it salvages
 const LOOT_TICKS = 13 * TICK_RATE;   // and for how long at a time
+const AHEAD = 1.8;                   // so much more army than the enemy is well ahead
 const NOT_NOW = 0.7;                 // turn aside if the odds have got this much worse on the way
 const MEET = 420;                    // reinforcements this near have arrived
 const CLOSE = 12 * TILE;             // and this near the middle is more or less together
@@ -34,6 +38,7 @@ export class Group {
     this.over = false;
     this.fighting = false;
     this.lootAt = 0;
+    this.size = units.length;
     this.at = middle(units);
     this.goTo(target, units);
   }
@@ -53,9 +58,15 @@ export class Group {
   goTo(target, units) {
     this.target = target;
     const cls = units.some((u) => UNIT_DEFS[u.type].cls === 'vehicle') ? 'vehicle' : 'bot';
-    this.stops = this.mind.land.route(cls, middle(units), target, this.kind === 'raid' ? RAID_STAGE : STAGE);
-    this.stop = 0;
     this.state = 'march';
+    this.stop = 0;
+    if (this.kind === 'raid') {
+      this.stops = [target];
+      this.since = this.world.tick;
+      this.mind.march(units, 'move', target);
+      return;
+    }
+    this.stops = this.mind.land.route(cls, middle(units), target, STAGE);
     this.set(units);
   }
 
@@ -97,7 +108,12 @@ export class Group {
       this.goHome(units);
       return;
     }
-    const nerve = this.kind === 'raid' ? 1.2 : skill.nerve;
+    if (this.kind === 'raid') {
+      this.raid(units);
+      return;
+    }
+    // Well ahead of them altogether, a costly fight is a good bargain: it's what ends the game.
+    const nerve = view.power.mine > AHEAD * view.power.theirs ? skill.nerve / 2 : skill.nerve;
     if (foes > 0 && ours < foes * nerve) {
       this.fallBack();
       return;
@@ -121,9 +137,24 @@ export class Group {
     }
     if (near2(this.at, front.at.x, front.at.y) > MEET * MEET) return false;
     front.ids.push(...units.map((u) => u.id));
+    front.size += units.length;
     this.ids = [];
     this.over = true;
     return true;
+  }
+
+  /** In past whoever is about, take the thing down, and out again before anybody comes who could stop us. */
+  raid(units) {
+    const { view } = this.mind, { target } = this, b = this.world.byId.get(target.id), force = total(units, worth);
+    if (units.length < RAID_LOSSES * this.size) this.fallBack();
+    else if (!b || view.theirs(b.x, b.y, SEES) > PREY_GUARD * force || this.world.tick - this.since > STAGE_MAX) this.next(units);
+    else if (near2(this.at, b.x, b.y) < POUNCE * POUNCE) {
+      const ids = units.filter((u) => u.orders[0]?.target !== b.id).map((u) => u.id);
+      if (ids.length) this.mind.order({ type: 'attack', ids, target: b.id });
+    } else {
+      const idle = units.filter((u) => !u.orders.length);
+      if (idle.length) this.mind.march(idle, 'move', b);
+    }
   }
 
   /** On to the next stop once most are at this one. */
@@ -184,7 +215,7 @@ export class Group {
   /** That's done, or not to be had. Somewhere else in the same go, or home? */
   next(units) {
     const { skill } = this.mind, force = total(units, worth);
-    const target = this.joins ? null : this.kind === 'raid' ? this.army.prey(force) : force > skill.force * 0.6 && this.army.pick(force, skill.odds, this.at);
+    const target = this.joins ? null : this.kind === 'raid' ? this.army.prey(force, this.at) : force > skill.force * 0.6 && this.army.pick(force, skill.odds, this.at);
     if (target) this.goTo(target, units);
     else this.fallBack();
   }
@@ -199,7 +230,7 @@ export class Group {
 
   /** Is there anything about that would better somebody's gun? */
   lootable(units) {
-    if (!this.mind.skill.strip || this.kind === 'raid' || this.world.tick < this.lootAt) return false;
+    if (!this.mind.skill.strip || this.world.tick < this.lootAt) return false;
     const { x, y } = this.at, lying = this.world.wrecksIn(x, y, LOOT);
     return lying.length > 0 && units.some((u) => near2(u, x, y) < LOOT * LOOT && lying.some((k) => !this.world.whyNotSalvage(u, k)));
   }

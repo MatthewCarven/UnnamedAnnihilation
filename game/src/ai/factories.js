@@ -4,7 +4,6 @@
 import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
 import { AGAINST } from './levels.js';
 
-const ARMY_MAX = 90;      // fighting units: more than this is no fun for the machine that runs it
 const LEAN = 1.6;         // how strongly the table in levels.js counts, at full `lean`
 const HUNGRY = 90;        // Alloy in store below which the base comes first, if all is quiet
 
@@ -41,7 +40,7 @@ export class Factories {
     const builders = me.builders.filter((u) => u.type !== 'prime').length + (making.builderBot ?? 0) + (making.builderRover ?? 0);
     const wanted = economy.buildersWanted();
     if (builders < wanted && (!pressed || builders === 0) && !making[builder]) return builder;
-    if (me.fighters.length + total(making) >= ARMY_MAX) return null;
+    if (me.fighters.length + total(making) >= this.mind.skill.army) return null;
     // Quiet, and hardly any Alloy: finish what's going up first, unless the enemy is getting ahead.
     if (!pressed && economy.stock.alloy < HUNGRY && economy.owed.alloy > 60 && view.power.mine >= army.wanted()) return null;
     return this.fighter(can, making);
@@ -86,7 +85,7 @@ export class Factories {
       all += alloy;
     }
     const lean = all ? 1 + LEAN * skill.lean * (good / all) : 1;
-    const thirsty = UNIT_DEFS[type].weapon.power > 0 && (economy.dark || economy.income.power < 0.8 * economy.needPower);
+    const thirsty = UNIT_DEFS[type].weapon.power > 0 && (economy.dark || (economy.income.power < 0.8 * economy.needPower && economy.stock.power < 0.4 * economy.stock.powerMax));
     return temper.taste[type] * Math.max(0.05, lean) * (thirsty ? 0.3 : 1);
   }
 }
