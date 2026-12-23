@@ -2,6 +2,8 @@
 //   node tools/headless.mjs            everything
 //   node tools/headless.mjs combat     only the combat checks (combat-checks.mjs)
 //   node tools/headless.mjs base       only the base-building checks (base-checks.mjs)
+//   node tools/headless.mjs move       only the rest: maps, trig, movement, the idle world
+// The three parts share nothing, so they can run side by side.
 // Exits 1 if any check fails.
 
 import fs from 'node:fs';
@@ -419,6 +421,8 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 175);
   console.log(`world  2000 idle ticks, ${(perTick * 1000).toFixed(1)} µs/tick, checksum ${a.checksum().toString(16)}`);
 }
 
-combatChecks(check);
-baseChecks(check);
+if (process.argv[2] !== 'move') {
+  combatChecks(check);
+  baseChecks(check);
+}
 finish();

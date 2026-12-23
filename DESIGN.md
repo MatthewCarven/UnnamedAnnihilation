@@ -1,6 +1,6 @@
 # Unnamed Annihilation — design plan
 
-*Draft 1, 2026-12-15. Working title. M0, M1 and M2 are built (see "Decided"); the rest is the plan to argue with.*
+*Draft 1, 2026-12-15. Working title. M0, M1, M2 and the first step of M3 are built (see "Decided"); the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -315,6 +315,9 @@ their code yet.
   under those names.
 - **2026-12-23 — Neighbour bonus, salvage, capture and hold** (Matthew). All three
   are in, neighbour bonus first. The rules and numbers above are Claude's first draft.
+- **2026-12-23 — Base numbers** (Claude, M3). Costs and output are in
+  `docs/m3-step1.md`. Power is kept scarce on purpose: with plenty of it, the
+  neighbour bonus is worth nothing.
 
 ### Weapons as of M2
 

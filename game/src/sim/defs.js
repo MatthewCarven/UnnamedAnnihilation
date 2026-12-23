@@ -162,7 +162,7 @@ export const UNIT_DEFS = {
     speed: 54, accel: 110, brake: 220, turn: 220,
     weapon: 'primeRifle', special: 'surge', blast: { damage: 900, splash: 260 },
     builds: ['extractor', 'solar', 'silo', 'battery', 'botYard'], workRate: 1, buildRange: 110,
-    makes: { alloy: 1, power: 20 }, // a trickle, so nobody can get stuck for good
+    makes: { alloy: 1, power: 10 }, // a trickle, so nobody can get stuck for good
   }),
   trooper: unit({
     name: 'Trooper', cls: 'bot', radius: 8, height: 20, mass: 1, hp: 110, wreck: 12,
@@ -240,7 +240,7 @@ export const BUILDING_DEFS = {
   }),
   solar: building({
     name: 'Solar Array', role: 'generator', w: 2, h: 2, height: 14, hp: 260,
-    cost: { alloy: 100, power: 0 }, work: 12, makes: { alloy: 0, power: 20 },
+    cost: { alloy: 100, power: 0 }, work: 12, makes: { alloy: 0, power: 8 },
     blast: { damage: 220, splash: 90 },
   }),
   silo: building({
@@ -265,7 +265,7 @@ export const BUILD_SLOPE = 0.35;
 
 /** What each side has to begin with, and the room it has before any storage is built. */
 export const START_STOCK = Object.freeze({ alloy: 1000, power: 1000 });
-export const START_ROOM = Object.freeze({ alloy: 1000, power: 1000 });
+export const START_ROOM = Object.freeze({ alloy: 1500, power: 1500 });
 
 /**
  * The neighbour bonus: a finished `giver` sharing a tile of edge with a finished

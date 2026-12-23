@@ -172,3 +172,24 @@
   First-draft rules and numbers are in `DESIGN.md`; nothing is built yet.
 - M3 is split into three steps in `TODO.md`. The neighbour bonus is in step 1,
   salvage in step 3. Capture and hold waits for Isotope in M5.
+
+## 2026-12-23 — M3 step 1: bases and the neighbour bonus
+
+- Built by two agents working at once to one spec (`docs/m3-step1.md`): one the
+  rules, one the screen. Neither had to change the other's files.
+- New: Alloy and Power flowing, with a shared stall; the Prime builds Extractors,
+  Solar Arrays, Silos, Batteries and Bot Yards; yards make Troopers and Chatters;
+  buildings block the way and can be shot; the neighbour bonus, shown while placing.
+  The enemy starts with a small base.
+- Numbers changed after a scripted trial opening. Solar Arrays made 20 Power and the
+  Prime 20, and Power sat full for five of the first six minutes, so saving it was
+  worth nothing. At 8 and 10, the same build order makes 57 bots in eight minutes
+  with the base packed and 44 with it spread out. Starting room went from 1,000 to
+  1,500, because full stores were wasting income from the first second.
+- Checks: all passing. Two 450 s games replay to the same checksums; two mirrored
+  sides stay equal; 205 units among 60 buildings take 0.6 ms a tick, 11.6 at worst.
+  75 deliberate breakages: 70 caught at first, and the other five after more checks.
+- Browser, with real mouse and keys: placing, queueing, refusals, the Bot Yard's
+  menu, rally point, and the enemy attack. No console errors. Still stepped by script,
+  so nobody has seen it at full speed or heard the new sounds.
+- `headless.mjs` now splits into three parts that can run side by side.

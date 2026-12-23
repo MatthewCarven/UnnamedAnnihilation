@@ -3,7 +3,7 @@
 ## Open
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions, name)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
-- [ ] Matthew: play a battle in a normal browser window. M2 has only been stepped by script, so real frame rate and feel are unknown
+- [ ] Matthew: play in a normal browser window. M2 and M3 step 1 have only been stepped by script, so real frame rate and feel are unknown
 - [ ] Before it goes on the site: finish checking the unit names against other RTS games. Only part of one list has been read so far. From memory, Ravager and Tempest are both StarCraft II units
 
 ## Milestones (see DESIGN.md)
@@ -23,8 +23,8 @@
   - [x] Death, blasts, wrecks holding Alloy; effects and synthesized sound
   - [x] Headless combat checks, each run against a deliberately broken sim
 - [ ] M3 Economy and building, in three steps, each playable and pushed on its own
-  - [ ] Step 1, **bases and the neighbour bonus**: Alloy and Power income, storage and the proportional stall; placing buildings on tiles (paths go round them); the Prime builds Extractor, Solar Array, Alloy Silo, Battery and Bot Yard; the Bot Yard makes Troopers and Chatters; the neighbour bonus, with exploding generators and lines while placing
-  - [ ] Step 2, **the rest of T1 building**: Builder Bot and Rover, helping and repairing, Vehicle Plant, Wind Turbine, Geothermal Tap, Pulse Tower, Spinner Post, Barricade; weapons spend Power
+  - [x] Step 1 (2026-12-23), **bases and the neighbour bonus**: Alloy and Power income, storage and the proportional stall; placing buildings on tiles (paths go round them); the Prime builds Extractor, Solar Array, Alloy Silo, Battery and Bot Yard; the Bot Yard makes Troopers and Chatters; the neighbour bonus, with exploding generators and lines while placing
+  - [ ] Step 2, **the rest of T1 building**: first, idle units answer fire from beyond their range (below); then Builder Bot and Rover, helping and repairing, Vehicle Plant, Wind Turbine, Geothermal Tap, Pulse Tower, Spinner Post, Barricade; weapons spend Power
   - [ ] Step 3, **wrecks**: reclaim for Alloy, or salvage for a better gun
 - [ ] M4 T1 playable + AI — first upload to the site
 - [ ] M5 T2 — artillery, Longreach/Hailstorm, fog/radar/jamming, Isotope with capture and hold at the Rift vents
@@ -43,11 +43,18 @@
 ## Follow-ups from M2
 - [ ] Power (M3): rotary upkeep and the Surge Shot's cost go at the `POWER HOOK` marks in `combat.js`; then the 30 s recharge can shrink
 - [ ] Reclaim (M3): `world.wrecks` holds the Alloy; nothing removes a wreck yet, so the list only grows
-- [ ] Idle units don't answer fire from beyond their range: artillery can pick them off. A short leash, or a "return fire" move
+- [ ] Idle units don't answer fire from beyond their range: artillery can pick them off. A short leash, or a "return fire" move. **Now matters**: in a trial, about 25 idle defenders and a whole base were lost to an attack of 18, with 5 attackers left
 - [ ] Attack-move groups string out by speed and arrive piecemeal (see "move together" above). It decides battles now
 - [ ] Artillery sees the whole map until fog and radar (M5)
 - [ ] One weapon per unit, plus a special. Twin-armed T3 units will want a list
 - [ ] The K key (send the enemy squad) goes when the AI arrives (M4)
+
+## Follow-ups from M3 step 1
+- [ ] One hit Battery burns a whole packed base (16 of 16 buildings in the check). That's the trade for the bonus, but see how it feels
+- [ ] No way to knock down your own building, so a badly placed one stays
+- [ ] Factories always face south. Turning them while placing
+- [ ] A site won't start while an enemy stands on it
+- [ ] Cancelling a half-made bot loses what was spent on it
 
 ## Later
 - [ ] Terrain is soft when zoomed right in (heights are per 32-unit tile). Finer detail if it bothers anyone

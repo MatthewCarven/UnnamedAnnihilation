@@ -1,5 +1,7 @@
 # M3 step 1: bases and the neighbour bonus
 
+*Built 2026-12-23. Some numbers changed after a trial; this page has the current ones.*
+
 What gets built, and how the rules (`game/src/sim/`) and the screen side
 (`game/src/render/`, `game/src/ui/`, `game/src/main.js`) fit together. The game
 design is in `DESIGN.md`: "Resources", "Flow rules" and "Neighbour bonus".
@@ -19,7 +21,7 @@ Work is in seconds for one Prime (work rate 1). Tiles are width × height.
 | Building | Tiles | Health | Alloy | Power | Work | Gives | Dies with |
 |---|---|---|---|---|---|---|---|
 | Extractor | 2×2 | 400 | 60 | 400 | 10 | 2 Alloy/s × the deposit's richness | |
-| Solar Array | 2×2 | 260 | 100 | 0 | 12 | 20 Power/s | a blast: 220 over 90 |
+| Solar Array | 2×2 | 260 | 100 | 0 | 12 | 8 Power/s | a blast: 220 over 90 |
 | Alloy Silo | 2×2 | 500 | 120 | 300 | 12 | room for 1,000 Alloy | |
 | Battery | 1×1 | 220 | 80 | 600 | 12 | room for 2,000 Power | a blast: 400 over 110 |
 | Bot Yard | 4×3 | 1600 | 450 | 1200 | 30 | builds bots, work rate 1 | |
@@ -29,8 +31,8 @@ Work is in seconds for one Prime (work rate 1). Tiles are width × height.
 | Trooper | 50 | 400 | 10 |
 | Chatter | 70 | 560 | 14 |
 
-Each side starts with 1,000 of each and room for 1,000 of each. The Prime makes 1 Alloy
-and 20 Power a second, so nobody can get stuck for good. The Solar Array costs no Power
+Each side starts with 1,000 of each and room for 1,500 of each. The Prime makes 1 Alloy
+and 10 Power a second, so nobody can get stuck for good. The Solar Array costs no Power
 for the same reason. Rubble holds a quarter of a building's Alloy, like the units' wrecks.
 
 ## Rules

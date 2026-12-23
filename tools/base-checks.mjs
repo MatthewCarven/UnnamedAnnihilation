@@ -4,12 +4,13 @@
 
 import { World } from '../game/src/sim/world.js';
 import { MAP_SIZES, SEA_LEVEL, TILE, TICK_RATE } from '../game/src/sim/constants.js';
-import { UNIT_DEFS, BUILDING_DEFS, BUILDING_TYPES, NEIGHBOUR_RULES, WEAPONS, CLASS_NAMES } from '../game/src/sim/defs.js';
+import { UNIT_DEFS, BUILDING_DEFS, BUILDING_TYPES, NEIGHBOUR_RULES, START_ROOM, START_STOCK, WEAPONS, CLASS_NAMES } from '../game/src/sim/defs.js';
 import { ClassGrid } from '../game/src/sim/grid.js';
 import { Rng } from '../game/src/sim/rng.js';
 import { madeMap, arena, dummy, lost, run, FLAT, MID, FOREVER } from './combat-checks.mjs';
 
 const EAST = 0;
+const SUN = BUILDING_DEFS.solar.makes.power, PRIME = UNIT_DEFS.prime.makes; // what they make a second
 const spot = (tx, ty, more = {}) => ({ tx, ty, x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE, ...more });
 const close = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
 const events = (w, type) => w.events.filter((e) => e.type === type);
@@ -66,9 +67,9 @@ function economyChecks(check) {
           b = w.buildings[0];
         }
         if (!from) continue;
-        // A Prime by itself makes 1 Alloy and 20 Power a second.
-        spent.alloy += had.alloy + 1 / TICK_RATE - e.alloy;
-        spent.power += had.power + 20 / TICK_RATE - e.power;
+        // All there is coming in is the Prime's own trickle.
+        spent.alloy += had.alloy + PRIME.alloy / TICK_RATE - e.alloy;
+        spent.power += had.power + PRIME.power / TICK_RATE - e.power;
         if (b.hp < lastHp) falls++;
         lastHp = b.hp;
         if (events(w, 'built').length) to = w.tick;
@@ -78,7 +79,7 @@ function economyChecks(check) {
         `cost: ${type} from a stock of ${start} took ${spent.alloy.toFixed(3)} Alloy and ${spent.power.toFixed(3)} Power, expected ${def.cost.alloy} and ${def.cost.power}`);
       check(low >= 0 && over <= 0, `stock: went to ${low}, or ${over} over the cap, while building ${type}`);
       // With nothing in store it goes at the speed of the scarcer income.
-      const slow = Math.max(def.work, def.cost.alloy / 1, def.cost.power / 20);
+      const slow = Math.max(def.work, def.cost.alloy / PRIME.alloy, def.cost.power / PRIME.power);
       const want = start ? def.work : slow;
       check(close(secs, want, want * 0.02 + 0.1), `time: ${type} from a stock of ${start} took ${secs.toFixed(1)} s, expected ${want}`);
       check(b && b.built === 1 && b.hp === def.hp && falls === 0, `health: ${type} finished at ${b?.hp} of ${def.hp}`);
@@ -109,8 +110,8 @@ function economyChecks(check) {
     // Seconds of work done in a second: 1 is full speed.
     return [made.solar.built, made.silo.built, made.yard.progress].map((v, i) => (v - before[i]) * jobs[i]);
   };
-  // Wanted a second: Alloy 100/12 + 120/12 + 50/10, Power 0 + 300/12 + 400/10. Made: 2 and 40.
-  const alloyRate = 2 / (100 / 12 + 10 + 5), powerRate = 40 / (25 + 40);
+  // Wanted a second: Alloy 100/12 + 120/12 + 50/10, Power 0 + 300/12 + 400/10. Made: by two Primes.
+  const alloyRate = (2 * PRIME.alloy) / (100 / 12 + 10 + 5), powerRate = (2 * PRIME.power) / (25 + 40);
   const short = stall(['solar', 'silo', 'yard'], 0, 1000), dark = stall(['solar', 'silo', 'yard'], 1000, 0);
   check(short.every((r) => close(r, alloyRate, 1e-9)), `stall: short of Alloy, jobs went at ${short.map((r) => r.toFixed(4))}, expected ${alloyRate.toFixed(4)}`);
   check(close(dark[0], 1, 1e-9) && close(dark[1], powerRate, 1e-9) && close(dark[2], powerRate, 1e-9),
@@ -126,19 +127,20 @@ function economyChecks(check) {
   w.spawnBuilding('solar', 0, 20, 30, 0.99);
   const e = w.econ[0];
   run(w, 1);
-  check(close(e.alloyIn, 2 * 1.3) && close(e.powerIn, 20), `income: ${e.alloyIn} Alloy and ${e.powerIn} Power a second from a 1.3 deposit and one Solar Array`);
-  check(e.alloyMax === 2000 && e.powerMax === 3000, `room: ${e.alloyMax} and ${e.powerMax} with a Silo and a Battery (unfinished ones shouldn't count)`);
-  e.alloy = 1999.95;
-  e.power = 2999.95;
+  check(close(e.alloyIn, 2 * 1.3) && close(e.powerIn, SUN), `income: ${e.alloyIn} Alloy and ${e.powerIn} Power a second from a 1.3 deposit and one Solar Array`);
+  const most = { alloy: START_ROOM.alloy + 1000, power: START_ROOM.power + 2000 };
+  check(e.alloyMax === most.alloy && e.powerMax === most.power, `room: ${e.alloyMax} and ${e.powerMax} with a Silo and a Battery (unfinished ones shouldn't count)`);
+  e.alloy = most.alloy - 0.05;
+  e.power = most.power - 0.05;
   run(w, 5);
-  check(e.alloy === 2000 && e.power === 3000, `overflow: ${e.alloy} and ${e.power} in store, over a cap of 2000 and 3000`);
+  check(e.alloy === most.alloy && e.power === most.power, `overflow: ${e.alloy} and ${e.power} in store, against a cap of ${most.alloy} and ${most.power}`);
   flatten(w, silo);
   flatten(w, cell);
-  check(e.alloyMax === 1000 && e.alloy === 1000 && e.powerMax === 1000 && e.power === 1000, `room: ${e.alloy} of ${e.alloyMax} and ${e.power} of ${e.powerMax} left when the stores were lost`);
+  check(e.alloyMax === START_ROOM.alloy && e.alloy === START_ROOM.alloy && e.powerMax === START_ROOM.power && e.power === START_ROOM.power, `room: ${e.alloy} of ${e.alloyMax} and ${e.power} of ${e.powerMax} left when the stores were lost`);
   flatten(w, dig);
   flatten(w, sun);
   check(e.alloyIn === 0 && e.powerIn === 0, 'income: still coming in from buildings that are gone');
-  check(w.econ[1].alloy === 1000 && w.econ[1].alloyMax === 1000, "economy: one side's buildings changed the other's stock");
+  check(w.econ[1].alloy === START_STOCK.alloy && w.econ[1].alloyMax === START_ROOM.alloy, "economy: one side's buildings changed the other's stock");
   console.log(`econ   ${times.join(', ')}; exact cost from full and from nothing; stalls at ${(alloyRate * 100).toFixed(1)}% and ${(powerRate * 100).toFixed(1)}% shared evenly`);
 }
 
@@ -301,7 +303,7 @@ function neighbourChecks(check) {
       if (rule.key === 'factoryPower') check(close(e.powerOut, 40 * (1 - want)) && close(e.alloyOut, 5), `neighbours: a Trooper beside ${n} ${giver} costs ${e.powerOut} Power a second`);
       if (rule.key === 'factoryAlloy') check(close(e.alloyOut, 5 * (1 - want)) && close(e.powerOut, 40), `neighbours: a Trooper beside ${n} ${giver} costs ${e.alloyOut} Alloy a second`);
       if (rule.key === 'extractorAlloy') check(close(e.alloyIn, 2 * (1 + want)), `neighbours: an Extractor beside ${n} ${giver} digs ${e.alloyIn} a second`);
-      if (rule.key === 'generatorPower') check(close(e.powerIn, 20 * (1 + want)), `neighbours: a Solar Array beside ${n} ${giver} makes ${e.powerIn} a second`);
+      if (rule.key === 'generatorPower') check(close(e.powerIn, SUN * (1 + want)), `neighbours: a Solar Array beside ${n} ${giver} makes ${e.powerIn} a second`);
     }
     // Not across a corner, not from the enemy, not to or from anything unfinished.
     const g = BUILDING_DEFS[giver];
@@ -322,7 +324,7 @@ function neighbourChecks(check) {
     w.spawnBuilding('solar', 0, 34, 30);
     for (const [x, y] of [[36, 30], [36, 31], [34, 29]]) w.spawnBuilding('battery', 0, x, y);
     const e = rate(w, 'factory');
-    check(close(yard.bonus.factoryPower, 0.1, 1e-12) && close(e.powerOut, 36) && close(e.powerIn, 23), `neighbours: chained: the yard uses ${e.powerOut} Power, the Solar Array makes ${e.powerIn}`);
+    check(close(yard.bonus.factoryPower, 0.1, 1e-12) && close(e.powerOut, 36) && close(e.powerIn, SUN * 1.15), `neighbours: chained: the yard uses ${e.powerOut} Power, the Solar Array makes ${e.powerIn}`);
   }
 
   // The same whatever order it was all put up in, and the preview says what will happen.
