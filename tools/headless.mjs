@@ -3,8 +3,9 @@
 //   node tools/headless.mjs combat     only the combat checks (combat-checks.mjs)
 //   node tools/headless.mjs base       only the base-building checks (base-checks.mjs)
 //   node tools/headless.mjs t1         only the rest of T1: answering fire, guns on Power, builders and so on (t1-checks.mjs)
+//   node tools/headless.mjs wrecks     only wrecks: reclaim and salvage (wreck-checks.mjs)
 //   node tools/headless.mjs move       only the rest: maps, trig, movement, the idle world
-// The four parts share nothing, so they can run side by side.
+// The five parts share nothing, so they can run side by side.
 // Exits 1 if any check fails.
 
 import fs from 'node:fs';
@@ -20,6 +21,7 @@ import * as F from '../game/src/sim/fmath.js';
 import { combatChecks } from './combat-checks.mjs';
 import { baseChecks } from './base-checks.mjs';
 import { t1Checks } from './t1-checks.mjs';
+import { wreckChecks } from './wreck-checks.mjs';
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -44,6 +46,10 @@ if (process.argv[2] === 'base') {
 }
 if (process.argv[2] === 't1') {
   t1Checks(check);
+  finish();
+}
+if (process.argv[2] === 'wrecks') {
+  wreckChecks(check);
   finish();
 }
 
@@ -431,5 +437,6 @@ if (process.argv[2] !== 'move') {
   combatChecks(check);
   baseChecks(check);
   t1Checks(check);
+  wreckChecks(check);
 }
 finish();

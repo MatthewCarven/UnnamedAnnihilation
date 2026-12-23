@@ -15,21 +15,21 @@ import { madeMap, arena, dummy, lost, run, FLAT, MID, FOREVER } from './combat-c
 import { gridTrouble, placeNear } from './base-checks.mjs';
 
 const EAST = 0, WEST = 32768;
-const spot = (tx, ty, more = {}) => ({ tx, ty, x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE, ...more });
-const close = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
-const events = (w, type) => w.events.filter((e) => e.type === type);
-const shotsBy = (w, o) => w.events.filter((e) => e.type === 'shot' && e.id === o.id).length;
-const apart = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
-const doing = (u) => (u.orders.length ? u.orders[0].kind : 'idle');
+export const spot = (tx, ty, more = {}) => ({ tx, ty, x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE, ...more });
+export const close = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+export const events = (w, type) => w.events.filter((e) => e.type === type);
+export const shotsBy = (w, o) => w.events.filter((e) => e.type === 'shot' && e.id === o.id).length;
+export const apart = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+export const doing = (u) => (u.orders.length ? u.orders[0].kind : 'idle');
 /** Distance from a point to a building's nearest edge, worked out here rather than by the sim. */
-const edgeDist = (b, x, y) => {
+export const edgeDist = (b, x, y) => {
   const nx = Math.min((b.tx + b.w) * TILE, Math.max(b.tx * TILE, x)), ny = Math.min((b.ty + b.h) * TILE, Math.max(b.ty * TILE, y));
   return Math.sqrt((x - nx) ** 2 + (y - ny) ** 2);
 };
 /** A unit that can take anything. */
-const tough = (w, type, team, x, y, angle) => Object.assign(w.spawnUnit(type, team, x, y, angle), { hp: FOREVER });
+export const tough = (w, type, team, x, y, angle) => Object.assign(w.spawnUnit(type, team, x, y, angle), { hp: FOREVER });
 /** Run until something is so. How many ticks that took, or -1 if it never was. */
-const until = (w, limit, so, each = () => {}) => {
+export const until = (w, limit, so, each = () => {}) => {
   for (let k = 1; k <= limit; k++) {
     w.step();
     each(w);
@@ -37,7 +37,7 @@ const until = (w, limit, so, each = () => {}) => {
   }
   return -1;
 };
-const WIDE = madeMap(128); // flat, 4096 units across: room for artillery
+export const WIDE = madeMap(128); // flat, 4096 units across: room for artillery
 
 export function t1Checks(check) {
   answerChecks(check);
@@ -1026,7 +1026,7 @@ function mirrorChecks(check) {
 const KINDS = ['attack', 'attackMove', 'build', 'help', 'move', 'produce', 'rally', 'scrap', 'stop', 'surge'];
 
 /** A player of sorts, who gets round to everything: builds, helps, repairs, assists, walls, scraps, holds, shoots off the Surge Shot. */
-function play(w, team, rng) {
+export function play(w, team, rng) {
   const mine = w.entities.filter((u) => u.team === team), own = w.buildings.filter((b) => b.team === team), s = w.map.starts[team];
   const foes = w.entities.filter((u) => u.team !== team), theirs = w.buildings.filter((b) => b.team !== team);
   const submit = (cmd) => w.submit({ team, ...cmd });
@@ -1071,22 +1071,24 @@ function play(w, team, rng) {
   }
 }
 
+/** A game in which each side has a little more than a starting base, to get on with things sooner. */
+export function headStart(seed) {
+  const v = new World({ seed, size: MAP_SIZES.small, bases: [0, 1] });
+  for (const [team, s] of v.map.starts.entries()) {
+    for (const type of ['silo', 'motorYard', 'solar', 'solar', 'solar', 'solar', 'battery']) {
+      const { w: tw, h: th } = BUILDING_DEFS[type], at = placeNear(v, type, s.tx, s.ty, (x, y) => !v.plots.unitsOn(x, y, tw, th).length);
+      v.spawnBuilding(type, team, at.tx, at.ty);
+    }
+    Object.assign(v.econ[team], { alloy: v.econ[team].alloyMax, power: v.econ[team].powerMax });
+  }
+  return v;
+}
+
 function gameChecks(check) {
   const TICKS = 9000, EVERY = 50, tally = [], guns = new Set(); // the kinds of turret that got to shoot, in either game
   for (const seed of [3, 10]) {
     const tag = `game seed ${seed}:`, rng = new Rng(seed);
-    const start = () => {
-      // Each side has a little more than a starting base, to get on with things sooner.
-      const v = new World({ seed, size: MAP_SIZES.small, bases: [0, 1] });
-      for (const [team, s] of v.map.starts.entries()) {
-        for (const type of ['silo', 'motorYard', 'solar', 'solar', 'solar', 'solar', 'battery']) {
-          const { w: tw, h: th } = BUILDING_DEFS[type], at = placeNear(v, type, s.tx, s.ty, (x, y) => !v.plots.unitsOn(x, y, tw, th).length);
-          v.spawnBuilding(type, team, at.tx, at.ty);
-        }
-        Object.assign(v.econ[team], { alloy: v.econ[team].alloyMax, power: v.econ[team].powerMax });
-      }
-      return v;
-    };
+    const start = () => headStart(seed);
     let errors = 0, answers = 0;
     const seen = { built: 0, produced: 0, collapse: 0, scrapped: 0, repaired: 0, death: 0 }, tasks = { build: 0, repair: 0, assist: 0 };
     const last = new Map(); // id -> where it last got somewhere

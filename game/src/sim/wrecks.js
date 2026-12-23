@@ -119,8 +119,10 @@ export class Wreckage {
   wayTo(u, kind, k) {
     const def = UNIT_DEFS[u.type], grid = this.world.grids[def.cls], here = grid.compAt(u.x, u.y);
     if (here < 0) return -1;
-    if (grid.compAt(k.x, k.y) === here) return Math.floor(k.y / TILE) * grid.W + Math.floor(k.x / TILE);
+    const tile = (o) => Math.floor(o.y / TILE) * grid.W + Math.floor(o.x / TILE);
+    if (grid.compAt(k.x, k.y) === here) return tile(k);
     const reach = kind === 'reclaim' ? def.buildRange : def.radius + TOUCH, m = wallMargin(def);
+    if (edgeDist2(k, u.x, u.y) <= reach * reach) return tile(u);
     const far = reach + (k.w ? BIGGEST * TILE : UNIT_DEFS[k.type].radius);
     let best = -1, bestD = Infinity;
     for (let ty = Math.max(0, Math.floor((k.y - far) / TILE)); ty <= Math.min(grid.H - 1, Math.floor((k.y + far) / TILE)); ty++) {
