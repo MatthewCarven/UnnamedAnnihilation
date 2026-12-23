@@ -351,7 +351,7 @@ export const RECLAIM_RATE = 10;
  * the least the wreck must hold, as a share of what the unit's own would; the most
  * marks a unit can have; and what each adds to its damage.
  */
-export const SALVAGE = Object.freeze({ time: 3, share: 0.5, marks: 3, damage: 0.1 });
+export const SALVAGE = Object.freeze({ time: 3, share: 0.5, marks: 3, damage: 0.2 });
 
 /** The biggest circle a reclaim or salvage order can cover: its radius, in world units. */
 export const AREA_MAX = 1500;
