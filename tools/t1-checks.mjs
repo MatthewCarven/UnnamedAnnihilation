@@ -96,9 +96,10 @@ function answerChecks(check) {
       if (held) v.submit({ type: 'stop', team: 0, ids: [u.id] });
       let left = false;
       until(v, 500, () => left, () => { left ||= u.orders.length > 0 || apart(u, { x: 1000, y: 2000 }) > 1; });
-      const def = UNIT_DEFS[type], goes = !held && !!def.weapon && !def.weapon.steady && !def.builds;
-      check(lost(u) > 0 && left === goes, `answer: a ${held ? 'held' : 'free'} ${def.name} hit for ${lost(u).toFixed(0)} ${left ? 'went' : 'stayed'}`);
-      // Nothing on the flat outranges a Howler, so this for the rest of them.
+      const def = UNIT_DEFS[type], goes = !held && !!def.weapon && !def.builds;
+      // A Howler can shoot back from where it is, so it has no reason to leave.
+      check(lost(u) > 0 && left === (goes && def.weapon.range < 880), `answer: a ${held ? 'held' : 'free'} ${def.name} hit for ${lost(u).toFixed(0)} ${left ? 'went' : 'stayed'}`);
+      // Nothing on the flat outranges a Howler, so this for being hurt from further away.
       g.x = 1000 + 930;
       u.orders.length = 0;
       v.combat.step();
@@ -263,7 +264,7 @@ function answerChecks(check) {
 
 // --- Guns and Power. ---
 function powerChecks(check) {
-  const PULSE = WEAPONS.pulse;
+  const PULSE = WEAPONS.pulse, DRAW = PULSE.power / PULSE.reload; // Power a second while one loads
   // One gun, one target that lasts, and nothing else that makes or takes Power.
   const gunner = (type, team = 0) => {
     const w = arena();
@@ -284,11 +285,12 @@ function powerChecks(check) {
       shots += shotsBy(w, u);
       const share = Math.min(1, (had + income / TICK_RATE) / PULSE.powerT);
       had = e.power;
-      if (!close(e.gunOut, 20) || !close(e.powerOut, 20) || !close(e.gunShare, share)) wrong++;
+      if (!close(e.gunOut, DRAW) || !close(e.powerOut, DRAW) || !close(e.gunShare, share)) wrong++;
     });
     const paid = stock + income * 30 - e.power, loaded = (first + shots * PULSE.reloadT - u.cool) * PULSE.powerT;
     check(close(paid, loaded, 1e-5), `power: ${name}: a Pulse Tower paid ${paid.toFixed(3)} for ${loaded.toFixed(3)} worth of loading`);
-    check(shots === (stock ? 19 : income ? 7 : 0), `power: ${name}: a Pulse Tower fired ${shots} times in 30 s`);
+    const loads = Math.min(600 / PULSE.reloadT, stock ? Infinity : (income * 30) / PULSE.power); // the last is done just too late to fire
+    check(shots === Math.max(0, Math.ceil(loads) - 1), `power: ${name}: a Pulse Tower fired ${shots} times in 30 s`);
     check(wrong === 0, `power: ${name}: gunOut, powerOut or gunShare were wrong for ${wrong} ticks (last ${e.gunOut}, ${e.powerOut}, ${e.gunShare})`);
   }
   // Loaded and nobody about: it draws nothing, and is ready to fire at once.
@@ -395,35 +397,35 @@ function powerChecks(check) {
     until(w, 100, () => p.building);
     for (const b of w.buildings) if (b.turret !== undefined) b.cool = 30;
     e.power = 0;
-    const b = w.byId.get(p.building), before = b.built;
+    const b = w.byId.get(p.building), before = b.built, left = (42 - 2 * DRAW) / 50; // the share the site gets
     run(w, 1);
-    check(close(e.gunOut, 40) && e.gunShare === 1 && close(e.powerOut, 90) && close(e.powerShare, 2 / 50) && close(e.power, 0),
+    check(left > 0 && left < 1 && close(e.gunOut, 2 * DRAW) && e.gunShare === 1 && close(e.powerOut, 2 * DRAW + 50) && close(e.powerShare, left) && close(e.power, 0),
       `power: 42 a second for two Pulse Towers and a Battery site: guns get ${e.gunShare} of ${e.gunOut}, the site ${e.powerShare}`);
-    check(close(b.built - before, 2 / 50 / 240, 1e-9), `power: the site got ${(b.built - before) * 240} of a tick's work`);
+    check(close(b.built - before, left / 240, 1e-9), `power: the site got ${(b.built - before) * 240} of a tick's work`);
     // Not enough for the guns alone: they share alike, and the site gets none.
-    for (const s of w.buildings.filter((o) => o.type === 'solar').slice(0, 2)) s.dmgIn = 1e12;
+    for (const s of w.buildings.filter((o) => o.type === 'solar').slice(0, 3)) s.dmgIn = 1e12;
     run(w, 1);
     const towers = w.buildings.filter((o) => o.type === 'pulseTower'), cools = towers.map((o) => o.cool), done = b.built;
     e.power = 0;
     run(w, 1);
-    check(close(e.gunShare, 26 / 40) && e.powerShare === 0 && towers.every((o, k) => close(cools[k] - o.cool, 26 / 40)) && b.built === done,
-      `power: 26 a second: the guns got ${e.gunShare}, loaded ${towers.map((o, k) => cools[k] - o.cool)}, the site ${e.powerShare}`);
+    check(DRAW > 9 && close(e.gunShare, 9 / DRAW) && e.powerShare === 0 && towers.every((o, k) => close(cools[k] - o.cool, 9 / DRAW)) && b.built === done,
+      `power: 18 a second: the guns got ${e.gunShare}, loaded ${towers.map((o, k) => cools[k] - o.cool)}, the site ${e.powerShare}`);
     // One lost in the very tick it asked in doesn't pay, and doesn't count.
     Object.assign(e, { power: 500 });
     towers[0].dmgIn = 1e12;
     p.orders.length = 0;
     run(w, 1);
-    check(close(e.gunOut, 20) && close(e.power, 500 + 26 / 20 - 1), `power: with one of two towers lost, guns want ${e.gunOut} and used ${500 + 26 / 20 - e.power}`);
+    check(close(e.gunOut, DRAW) && close(e.power, 500 + (18 - DRAW) / TICK_RATE), `power: with one of two towers lost, guns want ${e.gunOut} and used ${500 + 18 / TICK_RATE - e.power}`);
   }
   // Generators beside a tower make its shots cheaper, not quicker.
   {
     const w = arena(), alone = w.spawnBuilding('pulseTower', 0, 20, 20), fed = w.spawnBuilding('pulseTower', 1, 40, 20);
     for (const [tx, ty] of [[38, 20], [42, 20], [40, 18]]) w.spawnBuilding('solar', 1, tx, ty);
     let shares = '';
-    const t = until(w, 60, () => fed.cool === 0, () => { shares ||= `${w.econ[0].gunOut} ${w.econ[1].gunOut.toFixed(6)}`; });
-    check(t === 30 && alone.cool === 0 && shares === '20 14.000000', `power: with three Solar Arrays it loads in ${t} ticks, drawing ${shares}`);
+    const t = until(w, 60, () => fed.cool === 0, () => { shares ||= `${+w.econ[0].gunOut.toFixed(9)} ${w.econ[1].gunOut.toFixed(6)}`; });
+    check(t === PULSE.reloadT && alone.cool === 0 && shares === `${+DRAW.toFixed(9)} ${(DRAW * 0.7).toFixed(6)}`, `power: with three Solar Arrays it loads in ${t} ticks, drawing ${shares}`);
   }
-  console.log(`power  a Pulse Tower pays 30 a shot to the last bit, with plenty, 8 a second or none; rounds a second at full, half and no Power: ${rows.join(', ')}; ` +
+  console.log(`power  a Pulse Tower pays ${PULSE.power} a shot to the last bit, with plenty, 8 a second or none; rounds a second at full, half and no Power: ${rows.join(', ')}; ` +
     `Surge Shot back in ${surge.full / TICK_RATE} s, or ${surge.short / TICK_RATE} s on the Prime's own Power; guns before builders`);
 }
 
@@ -1114,7 +1116,7 @@ function gameChecks(check) {
         if (!!u.building !== !!u.task || (u.building && (!on || on.team !== u.team || on === u))) bad(`${u.type} #${u.id} is busy with ${u.task} on ${u.building}`);
         if (u.task) tasks[u.task]++;
         if (o?.kind === 'answer') answers++;
-        if ((o?.kind === 'answer' || o?.kind === 'return') && (u.hold || u.orders.length > 1 || def.builds || def.weapon.steady)) bad(`${u.type} #${u.id} shouldn't be answering`);
+        if ((o?.kind === 'answer' || o?.kind === 'return') && (u.hold || u.orders.length > 1 || def.builds)) bad(`${u.type} #${u.id} shouldn't be answering`);
         // Under way but going nowhere for a minute, and not fighting or working?
         const l = last.get(u.id);
         if (!l || !o || u.halt || u.building || (u.x - l.x) ** 2 + (u.y - l.y) ** 2 > 40 * 40) last.set(u.id, { x: u.x, y: u.y, tick: w.tick });

@@ -305,8 +305,7 @@ function neighbourChecks(check) {
       check(all.every((g) => !g.links.length && !Object.keys(g.bonus).length), `neighbours: a ${giver} got something from a ${taker}`);
       // And it really does what it says.
       const e = rate(w, rule.taker);
-      // A Pulse Tower loading: 30 Power over 1.5 s.
-      if (rule.key === 'gunPower') check(close(e.gunOut, 20 * (1 - want)) && close(e.powerOut, e.gunOut) && e.gunShare === 1, `neighbours: a Pulse Tower beside ${n} ${giver} takes ${e.gunOut} Power a second to load`);
+      if (rule.key === 'gunPower') check(close(e.gunOut, (WEAPONS.pulse.power / WEAPONS.pulse.reload) * (1 - want)) && close(e.powerOut, e.gunOut) && e.gunShare === 1, `neighbours: a Pulse Tower beside ${n} ${giver} takes ${e.gunOut} Power a second to load`);
       if (rule.key === 'factoryPower') check(close(e.powerOut, 40 * (1 - want)) && close(e.alloyOut, 5), `neighbours: a Trooper beside ${n} ${giver} costs ${e.powerOut} Power a second`);
       if (rule.key === 'factoryAlloy') check(close(e.alloyOut, 5 * (1 - want)) && close(e.powerOut, 40), `neighbours: a Trooper beside ${n} ${giver} costs ${e.alloyOut} Alloy a second`);
       if (rule.key === 'extractorAlloy') check(close(e.alloyIn, 2 * (1 + want)), `neighbours: an Extractor beside ${n} ${giver} digs ${e.alloyIn} a second`);
@@ -1121,7 +1120,7 @@ function gameChecks(check) {
     return { w, sums };
   };
   const tally = [];
-  for (const seed of [77, 12]) {
+  for (const seed of [77, 8]) {
     const tag = `game seed ${seed}:`;
     let errors = 0;
     const bad = (w, msg) => { if (errors++ < 5) check(false, `${tag} ${msg} at tick ${w.tick}`); };

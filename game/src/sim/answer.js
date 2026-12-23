@@ -76,10 +76,13 @@ export function answerFire(combat, hurts) {
   }
 }
 
-/** Is this one for a unit to go after? Not if it can shoot it from here, and never for artillery or anybody who builds. */
+/**
+ * Is this one for a unit to go after? Not if it can shoot it from here, and never
+ * for anybody who builds. Artillery does go: it has only to step up until it's in range.
+ */
 function wouldGo(combat, u, foe) {
   const def = UNIT_DEFS[u.type], wp = def.weapon;
-  if (!wp || wp.steady || def.builds || u.hold) return false;
+  if (!wp || def.builds || u.hold) return false;
   if (!inLeash(foe, postOf(u), wp) || combat.canHit(u, wp, foe)) return false;
   // Is there a way there, or at least to somewhere in range of it?
   const { map } = combat.world, goal = goalFor(combat.world, u, foe);

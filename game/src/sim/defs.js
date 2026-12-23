@@ -66,7 +66,7 @@ const howitzer = {
 const WEAPON_ROWS = {
   rifle,
   chainRifle: {
-    ...rifle, range: 185, damage: 3.5, reload: 0.1, spread: 4.5, power: 2,
+    ...rifle, range: 195, damage: 3.7, reload: 0.1, spread: 4.5, power: 2,
     rotary: { minRate: 0.2, spinUp: 2.2, spinDown: 1.8, heatTime: 7, coolTime: 6, vent: 2.6 },
   },
   cannon,
@@ -94,11 +94,11 @@ const WEAPON_ROWS = {
   },
   // Turrets. The Spinner Post is the Pulse Tower's rotary cousin: bullets, not bolts.
   pulse: {
-    range: 300, damage: 45, reload: 1.5, speed: 1100, spread: 0.4, power: 30,
+    range: 330, damage: 45, reload: 1.5, speed: 1100, spread: 0.4, power: 20,
     turn: 200, swing: 180, muzzle: [16, 30], size: 2, look: 'pulse',
   },
   spinner: {
-    range: 255, damage: 7, reload: 0.1, speed: 680, spread: 3.5, power: 12,
+    range: 275, damage: 7, reload: 0.1, speed: 680, spread: 3.5, power: 12,
     turn: 160, swing: 180, muzzle: [16, 28], size: 1.5, look: 'bullet',
     rotary: { minRate: 0.2, spinUp: 2.4, spinDown: 2, heatTime: 8, coolTime: 7, vent: 3 },
   },
@@ -206,7 +206,7 @@ export const UNIT_DEFS = {
     cost: { alloy: 50, power: 400 }, work: 10,
   }),
   chatter: unit({
-    name: 'Chatter', cls: 'bot', radius: 9, height: 20, mass: 1.3, hp: 150, wreck: 17,
+    name: 'Chatter', cls: 'bot', radius: 9, height: 20, mass: 1.3, hp: 165, wreck: 17,
     speed: 64, accel: 210, brake: 340, turn: 460, weapon: 'chainRifle',
     cost: { alloy: 70, power: 560 }, work: 14,
   }),
