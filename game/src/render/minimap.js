@@ -1,8 +1,11 @@
 // The minimap: the whole map from the smallest terrain bake, wrecks, buildings, unit
-// dots and the camera's view as a rectangle. Its own canvas, in a corner of the page.
+// dots, the camera's view as a rectangle, and rings where something has just gone wrong.
+// Its own canvas, in a corner of the page.
 
 import { TILE } from '../sim/constants.js';
 import { TEAM_COLORS } from './renderer.js';
+
+const RING_MS = 1300;      // a warning's ring closes in on the place this often
 
 export class Minimap {
   constructor(canvas) {
@@ -85,7 +88,30 @@ export class Minimap {
     g.fill();
   }
 
-  draw(world, cam, selected) {
+  /**
+   * Where there's trouble: a ring that closes in on the place again and again, round a mark that stays.
+   * pings: [{ x, y, prime, age (ms) }]. calm: nothing moves, so the ring just stands there.
+   */
+  drawPings(pings, kx, ky, calm) {
+    const g = this.ctx, d = this.dpr;
+    for (const p of pings) {
+      const x = p.x * kx, y = p.y * ky, k = calm ? 0.55 : (p.age % RING_MS) / RING_MS, colour = p.prime ? '#ff6a55' : '#ffc46b';
+      g.beginPath();
+      g.arc(x, y, (4 + 18 * (1 - k)) * d, 0, Math.PI * 2);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        g.moveTo(x + dx * 4 * d, y + dy * 4 * d);
+        g.lineTo(x + dx * 8 * d, y + dy * 8 * d);
+      }
+      for (const [width, style] of [[4 * d, 'rgba(8,10,14,0.75)'], [2 * d, colour]]) {
+        g.lineWidth = width;
+        g.strokeStyle = style;
+        g.stroke();
+      }
+    }
+  }
+
+  /** pings, calm: see `drawPings`. */
+  draw(world, cam, selected, pings = [], calm = false) {
     const g = this.ctx, W = this.canvas.width, H = this.canvas.height;
     if (!this.base || !world) return;
     const m = world.map, kx = W / m.worldW, ky = H / m.worldH;
@@ -118,5 +144,6 @@ export class Minimap {
     g.strokeStyle = 'rgba(255,255,255,0.9)';
     g.lineWidth = Math.max(1, this.dpr);
     g.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.max(1, Math.round(x1 - x0) - 1), Math.max(1, Math.round(y1 - y0) - 1));
+    this.drawPings(pings, kx, ky, calm);
   }
 }

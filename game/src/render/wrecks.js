@@ -316,13 +316,13 @@ export function drawCircle(ctx, v, { kind, area, to, text, good }, dpr) {
   tag(ctx, v, dpr, to.x, to.y + (underBar(v, to.y - 24 * px, dpr) ? 34 : -24) * px, text, good.size ? colour : NO_USE, []);
 }
 
-/** The circles the selected units have been given. */
-export function drawAreas(ctx, world, v, selected, dpr) {
+/** The circles the selected units have been given. coming: orders still on their way in (Map of unit id -> orders), or null. */
+export function drawAreas(ctx, world, v, selected, dpr, coming = null) {
   if (!selected?.size) return;
   const px = dpr / v.z, seen = new Set(); // forty units may share one
   for (const u of world.entities) {
     if (!selected.has(u.id)) continue;
-    for (const { kind, area } of u.orders) {
+    for (const { kind, area } of coming?.get(u.id) ?? u.orders) {
       if (!area) continue;
       const key = `${kind} ${area.x} ${area.y} ${area.r}`;
       if (seen.has(key)) continue;

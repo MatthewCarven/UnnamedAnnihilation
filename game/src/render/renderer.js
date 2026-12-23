@@ -145,7 +145,8 @@ export class Renderer {
    * the Barricades being drawn, or null, plans: build orders to show, team: whose,
    * wreck: the one under the pointer and what to say about it, or null, circle: the one being
    * drawn round some, or null (see wrecks.js for both), panel: { left, bottom } of the panel
-   * in the corner, in CSS pixels, or null: labels keep out from under it }.
+   * in the corner, in CSS pixels, or null: labels keep out from under it, coming: Map of unit id ->
+   * its orders once the commands waiting for the next tick are in, or null }.
    */
   draw(world, cam, alpha, timeMs, ui = null) {
     const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height;
@@ -162,8 +163,8 @@ export class Renderer {
     ctx.setTransform(z, 0, 0, z, ox, oy);
     const view = { x0: -ox / z, y0: -oy / z, x1: (W - ox) / z, y1: (H - oy) / z, z, ox, oy, panel: ui?.panel };
     if (this.showGrid && cam.zoom > 0.3) this.drawGrid(map, view);
-    this.drawFeatures(world, view, timeMs);
-    const fx = this.effects, now = Effects.clock(world, alpha);
+    const fx = this.effects, now = Effects.clock(world, alpha); // the game's time: everything out there stands still when it does
+    this.drawFeatures(world, view, now);
     const icons = z < ICON_ZOOM * this.dpr;
     fx.drawGround(ctx, view, now);
     if (!icons) bases.drawExitStrips(ctx, world, view);
@@ -177,7 +178,7 @@ export class Renderer {
     fx.drawShots(ctx, view, world, alpha, PALETTES, this.dpr);
     fx.drawAir(ctx, view, now, this.dpr);
     if (cam.zoom >= ICON_ZOOM * 0.6) this.drawBars(world, view, alpha, now, ui?.selected, ui?.team);
-    wrecks.drawAreas(ctx, world, view, ui?.selected, this.dpr);
+    wrecks.drawAreas(ctx, world, view, ui?.selected, this.dpr, ui?.coming);
     if (ui?.hover) bases.drawHoverTag(ctx, world, view, ui.hover, this.dpr);
     if (ui?.circle) wrecks.drawCircle(ctx, view, ui.circle, this.dpr);
     else if (ui?.wreck) wrecks.drawPointed(ctx, view, ui.wreck, this.dpr);
@@ -330,11 +331,12 @@ export class Renderer {
     const selected = ui?.selected, fx = this.effects;
     const icons = z < ICON_ZOOM * this.dpr;
     const pad = icons ? 10 * px : 40;
+    const ordersOf = (u) => ui?.coming?.get(u.id) ?? u.orders;
     const shown = [];
     for (const u of world.entities) {
       const x = u.prevX + (u.x - u.prevX) * alpha, y = u.prevY + (u.y - u.prevY) * alpha;
       if (x + pad < v.x0 || x - pad > v.x1 || y + pad < v.y0 || y - pad > v.y1) {
-        if (!(selected?.has(u.id) && u.orders.length)) continue; // off screen, but its waypoint line may not be
+        if (!(selected?.has(u.id) && ordersOf(u).length)) continue; // off screen, but its waypoint line may not be
       }
       shown.push({ u, x, y });
     }
@@ -347,7 +349,7 @@ export class Renderer {
       for (const { u, x, y } of shown) {
         if (!selected.has(u.id)) continue;
         let fromX = x, fromY = y;
-        for (const o of u.orders) {
+        for (const o of ordersOf(u)) {
           (legs[o.kind] ??= []).push(fromX, fromY, o.x, o.y);
           fromX = o.x;
           fromY = o.y;

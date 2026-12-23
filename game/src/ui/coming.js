@@ -1,0 +1,54 @@
+// What orders will look like once the commands waiting for the next tick are in. At full speed
+// that's a twentieth of a second away and nobody would notice; while the game is paused it's
+// the only way to see what you've told anybody to do.
+
+import { TILE } from '../sim/constants.js';
+import { BUILDING_DEFS } from '../sim/defs.js';
+import { idle } from '../sim/common.js';
+
+/** The order a command would give, as far as the screen needs it: { kind, x, y, ... }, or null if there's nothing to see. */
+function orderOf(world, cmd) {
+  const { type: kind } = cmd;
+  if (kind === 'build') {
+    const { building, tx, ty } = cmd, d = BUILDING_DEFS[building];
+    return { kind, building, tx, ty, target: 0, x: (tx + d.w / 2) * TILE, y: (ty + d.h / 2) * TILE };
+  }
+  const on = cmd.target ? (kind === 'reclaim' || kind === 'salvage' ? world.wreck(cmd.target) : world.byId.get(cmd.target)) : null;
+  if (cmd.target && !on) return null;
+  const { x, y } = on ?? cmd;
+  return { kind, x, y, target: cmd.target ?? 0, area: cmd.r ? { x, y, r: cmd.r } : null };
+}
+
+/** { orders: Map of unit id -> its orders to be, queues: Map of factory id -> its queue to be }, of those that will change. Null if nothing is waiting. */
+export function comingUp(world, team) {
+  if (!world.pending.length) return null;
+  const orders = new Map(), queues = new Map();
+  for (const { cmd } of world.pending) {
+    if (cmd.team !== team) continue;
+    const next = ['stop', 'produce', 'rally', 'scrap', 'resign'].includes(cmd.type) ? null : orderOf(world, cmd);
+    for (const id of cmd.ids) {
+      const o = world.byId.get(id);
+      if (o?.team !== team) continue;
+      if (cmd.type === 'produce' && o.queue) queues.set(id, queueWith(queues.get(id) ?? o.queue, cmd));
+      if (o.kind !== 'unit') continue;
+      const has = orders.get(id) ?? (idle(o) ? [] : o.orders);
+      if (cmd.type === 'stop') orders.set(id, []);
+      else if (next) orders.set(id, cmd.queue ? [...has, next] : cmd.type === 'surge' ? [next, ...has] : [next]);
+    }
+  }
+  return { orders, queues };
+}
+
+function queueWith(queue, { unit, count }) {
+  const out = [...queue];
+  for (let k = 0; k < count; k++) out.push(unit);
+  for (let k = 0; k > count; k--) {
+    const at = out.lastIndexOf(unit);
+    if (at >= 0) out.splice(at, 1);
+  }
+  return out;
+}
+
+/** A unit's orders, and a factory's queue, counting what's on its way. */
+export const ordersOf = (coming, u) => coming?.orders.get(u.id) ?? u.orders;
+export const queueOf = (coming, b) => coming?.queues.get(b.id) ?? b.queue;

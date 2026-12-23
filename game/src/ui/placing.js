@@ -5,6 +5,7 @@
 
 import { TILE } from '../sim/constants.js';
 import { BUILDING_DEFS } from '../sim/defs.js';
+import { comingUp, ordersOf } from './coming.js';
 import { whole } from './topbar.js';
 
 /**
@@ -17,12 +18,12 @@ function clearing(world, team, wrecks) {
   return `${wrecks.length === 1 ? 'A wreck' : `${wrecks.length} wrecks`} to clear first: ${whole(holds)} Alloy${room < holds ? `, but room for only ${whole(room)}` : ''}`;
 }
 
-/** The build orders a side has given and not yet begun: [{ building, tx, ty, ... }]. */
+/** The build orders a side has given and not yet begun, those waiting for the next tick too: [{ building, tx, ty, ... }]. */
 export function plannedBuilds(world, team) {
-  const plans = [], seen = new Set(); // several builders may have the same long line of Barricades to do
+  const plans = [], coming = comingUp(world, team), seen = new Set(); // several builders may have the same long line of Barricades to do
   for (const u of world.entities) {
     if (u.team !== team) continue;
-    for (const o of u.orders) {
+    for (const o of ordersOf(coming, u)) {
       if (o.kind !== 'build') continue;
       const key = `${o.building} ${o.tx} ${o.ty}`;
       if (seen.has(key)) continue;

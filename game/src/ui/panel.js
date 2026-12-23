@@ -11,6 +11,7 @@
 import { TICK_RATE } from '../sim/constants.js';
 import { BUILDING_DEFS, NEIGHBOUR_RULES, SALVAGE, UNIT_DEFS } from '../sim/defs.js';
 import { held, loaded, reclaimPace, ruleText } from '../render/bases.js';
+import { comingUp, queueOf } from './coming.js';
 import { resourceIcon, typePicture } from './icons.js';
 import { TopBar, rate, setText, whole } from './topbar.js';
 import { plannedBuilds } from './placing.js';
@@ -418,6 +419,7 @@ export class Panel {
     }
     this.setFacts(lone && !unfinished ? this.factsAbout(world, lone, econ) : []);
 
+    const coming = makers.length ? comingUp(world, makers[0].team) : null; // what's been clicked counts at once, paused or not
     const ready = makers.filter((b) => b.built >= 1);
     for (const r of this.rows) {
       const { cost } = UNIT_DEFS[r.type], bonus = lone?.bonus ?? {};
@@ -425,11 +427,11 @@ export class Panel {
         alloy: Math.round(cost.alloy * (1 - (bonus.factoryAlloy ?? 0))),
         power: Math.round(cost.power * (1 - (bonus.factoryPower ?? 0))),
         cheaper: !!(bonus.factoryAlloy || bonus.factoryPower),
-        count: makers.reduce((n, b) => n + b.queue.filter((t) => t === r.type).length, 0),
+        count: makers.reduce((n, b) => n + queueOf(coming, b).filter((t) => t === r.type).length, 0),
         off: ready.length ? '' : 'Not finished yet',
       });
     }
-    this.showQueue(mode === 'make' && lone && !unfinished ? lone.queue : []);
+    this.showQueue(mode === 'make' && lone && !unfinished ? queueOf(coming, lone) : []);
     this.showHelpers(world, makers);
     let hint = '';
     if (lone && unfinished) hint = 'With a builder selected, right-click it to carry on';

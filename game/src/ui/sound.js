@@ -19,6 +19,7 @@ const GAP_MS = {
   crack: 28, thump: 45, mortar: 60, rocket: 60, boom: 55, surge: 0, hiss: 200, blast: 0,
   clank: 120, done: 150, ready: 150, crumble: 90, burst: 70, tick: 20, settle: 40, deny: 120, warn: 1000,
   zap: 40, fizz: 45, strip: 90, mend: 300, weld: 260, falter: 1000, gnash: 240, ratchet: 220, emptied: 180, marked: 220,
+  alarm: 1000, mayday: 1000, victory: 3000, defeat: 3000, standoff: 3000,
 };
 const WHINES = 5;             // rotary loops at a time
 const QUIET = 0.02;           // don't bother below this
@@ -148,7 +149,7 @@ export class Sound {
     }
   }
 
-  /** A sound of the panels' own, from nowhere on the map: 'tick', 'settle', 'deny', 'warn' or 'falter'. */
+  /** A sound of the panels' and pages' own, from nowhere on the map: 'tick', 'settle', 'deny', 'warn', 'falter', 'alarm', 'mayday', 'victory', 'defeat' or 'standoff'. */
   cue(kind) {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
     const now = performance.now();
@@ -331,6 +332,61 @@ export class Sound {
       this.tone(t + at, out, 'triangle', f, f * 0.94, at > 0.2 ? 0.32 : 0.09);
       this.tone(t + at, out, 'sawtooth', f * 3, f * 2.8, 0.05, true);
     }
+  }
+
+  /** Something is being hit out of sight: a knock on a pipe, twice, rising. The makers' warning falls. */
+  alarm(t, s) {
+    for (const [at, f] of [[0, 494], [0.13, 659], [0.34, 494], [0.47, 659]]) {
+      const out = this.voice(t + at, s, 0.27, 0.004, 0.2);
+      if (!out) return;
+      this.tone(t + at, out, 'triangle', f, f * 0.99, 0.16);
+      this.tone(t + at, out, 'square', f * 2, f * 1.98, 0.04, true);
+    }
+  }
+
+  /** The Prime is being hit: the same knock, lower, harder and three times over. */
+  mayday(t, s) {
+    for (let k = 0; k < 3; k++) {
+      for (const [at, f] of [[0, 330], [0.15, 494]]) {
+        const when = t + k * 0.4 + at, out = this.voice(when, s, 0.36, 0.004, 0.24);
+        if (!out) return;
+        this.tone(when, out, 'triangle', f, f * 0.98, 0.2);
+        this.tone(when, out, 'sawtooth', f / 2, f * 0.49, 0.18);
+        this.tone(when, out, 'square', f * 2, f * 1.96, 0.05, true);
+      }
+    }
+  }
+
+  // How a game ends, in the building chord's key (D). Slow notes, each with an octave under or over it.
+
+  /** Notes as [when, frequency, how long, wave], each with a partner at `ratio` times the pitch. */
+  sting(t, s, notes, peak, ratio) {
+    for (const [at, f, len, wave] of notes) {
+      const out = this.voice(t + at, s, peak, 0.02, len);
+      if (!out) return;
+      this.tone(t + at, out, wave, f, f, len * 0.95);
+      this.tone(t + at, out, 'sine', f * ratio, f * ratio, len * 0.7, true);
+    }
+  }
+
+  /** Won: up the chord, and it stays up, over a drum. */
+  victory(t, s) {
+    this.thump(t, { ...s, loud: 0.5 });
+    this.thump(t + 0.54, { ...s, loud: 0.7 });
+    this.sting(t, s, [[0, 294, 0.5, 'triangle'], [0.18, 370, 0.5, 'triangle'], [0.36, 440, 0.5, 'triangle'],
+      [0.54, 587, 2.2, 'triangle'], [0.54, 370, 2.2, 'triangle'], [0.54, 220, 2.2, 'triangle']], 0.3, 2);
+  }
+
+  /** Lost: down, in the minor, and the last note sinks into the ground. */
+  defeat(t, s) {
+    this.sting(t, s, [[0, 294, 0.7, 'triangle'], [0.34, 262, 0.7, 'triangle'], [0.68, 220, 0.7, 'triangle'],
+      [1.02, 147, 2.4, 'triangle'], [1.02, 175, 2, 'triangle']], 0.3, 0.5);
+    this.mortar(t + 1.02, { ...s, loud: 0.5 });
+  }
+
+  /** Neither: two open notes that don't settle. */
+  standoff(t, s) {
+    this.sting(t, s, [[0, 220, 1, 'triangle'], [0, 330, 1, 'triangle'], [0.5, 196, 2, 'triangle'], [0.5, 294, 2, 'triangle']], 0.28, 2);
   }
 
   /** Repairing: a moment's crackle from the torch. */
