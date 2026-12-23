@@ -1,4 +1,4 @@
-// The minimap: the whole map from the smallest terrain bake, buildings, unit
+// The minimap: the whole map from the smallest terrain bake, wrecks, buildings, unit
 // dots and the camera's view as a rectangle. Its own canvas, in a corner of the page.
 
 import { TILE } from '../sim/constants.js';
@@ -73,12 +73,25 @@ export class Minimap {
     g.globalAlpha = 1;
   }
 
+  /** Wrecks: faint specks, there to be seen where they lie thick. */
+  drawWrecks(world, kx, ky) {
+    const g = this.ctx, d = Math.max(1, Math.round(this.dpr));
+    g.fillStyle = 'rgba(16,13,12,0.6)';
+    g.beginPath();
+    for (const k of world.wrecks) {
+      const w = Math.max(d, Math.round((k.w ?? 0) * TILE * kx)), h = Math.max(d, Math.round((k.h ?? 0) * TILE * ky));
+      g.rect(Math.round(k.x * kx - w / 2), Math.round(k.y * ky - h / 2), w, h);
+    }
+    g.fill();
+  }
+
   draw(world, cam, selected) {
     const g = this.ctx, W = this.canvas.width, H = this.canvas.height;
     if (!this.base || !world) return;
     const m = world.map, kx = W / m.worldW, ky = H / m.worldH;
     g.drawImage(this.base, 0, 0);
 
+    this.drawWrecks(world, kx, ky);
     this.drawBuildings(world, kx, ky, selected);
     const dot = Math.max(2, Math.round(2 * this.dpr));
     for (let team = 0; team < TEAM_COLORS.length; team++) {

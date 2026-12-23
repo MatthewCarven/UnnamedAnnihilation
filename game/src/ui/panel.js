@@ -1,6 +1,7 @@
 // The panel on the right: what the selected builder is doing and can build, what
-// the selected factory can make and has queued, or what a selected building is
-// doing and who is helping it. Rows are built once per kind of selection; after
+// the selected factory can make and has queued, what a selected building is
+// doing and who is helping it, or how fighting units and their guns are. Units that
+// can take wrecks apart get a button for that. Rows are built once per kind of selection; after
 // that only the text and classes that changed are touched.
 //
 // Up to five things to choose from get a row each, with a line on what they're for.
@@ -8,11 +9,12 @@
 // pointer is on.
 
 import { TICK_RATE } from '../sim/constants.js';
-import { BUILDING_DEFS, NEIGHBOUR_RULES, UNIT_DEFS } from '../sim/defs.js';
-import { loaded, ruleText } from '../render/bases.js';
+import { BUILDING_DEFS, NEIGHBOUR_RULES, SALVAGE, UNIT_DEFS } from '../sim/defs.js';
+import { held, loaded, reclaimPace, ruleText } from '../render/bases.js';
 import { resourceIcon, typePicture } from './icons.js';
 import { TopBar, rate, setText, whole } from './topbar.js';
 import { plannedBuilds } from './placing.js';
+import { sweepers, wreckName } from './sweep.js';
 
 const EVERY_MS = 125;
 const LINES = 8;              // most facts shown about a building
@@ -22,6 +24,12 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'B'];
 const GUNS = {
   rifle: 'Rifle', chainRifle: 'Rotary rifle', cannon: 'Cannon', chainCannon: 'Rotary cannon', howitzer: 'Long-range artillery',
   chainMortar: 'Rotary mortar', rockets: 'Rockets', autogun: 'Light gun', primeRifle: 'Heavy rifle', pulse: 'Pulse gun', spinner: 'Rotary gun',
+};
+
+/** The tools for wrecks: name, key, and the tooltip. */
+const TOOLS = {
+  reclaim: ['Reclaim', 'R', 'Takes the Alloy out of wrecks and rubble, for your store. Click a wreck, or drag a circle round some'],
+  salvage: ['Salvage', 'V', `Strips a wreck to better a unit's own gun: ${Math.round(SALVAGE.damage * 100)}% more damage each time, up to ${SALVAGE.marks} times. The wreck must have had a gun, and be big enough. Click one, or drag a circle round some`],
 };
 
 const nameOf = (type) => (BUILDING_DEFS[type] ?? UNIT_DEFS[type]).name;
@@ -93,19 +101,25 @@ export function surgeText(u, econ) {
   return `${done} charged, ${left > 599 ? 'a long time' : `${left} s`} to go, drawing ${rate(drawOf(special) * share)} Power/s`;
 }
 
+/** What marks have done for a gun: "2 marks: 20% more damage". */
+const marksText = (n) => `${n} ${plural(n, 'mark')}: ${Math.round(n * SALVAGE.damage * 100)}% more damage`;
+/** A gun's damage with a unit's marks in it. */
+const hits = (w, marks = 0) => rate(w.damage * (1 + marks * SALVAGE.damage));
+
 export class Panel {
   /**
    * onBuild(type): pick a building to place. onMake(type, count): add to a factory's
-   * queue, or take off. onScrap(): the Scrap button, pressed once.
+   * queue, or take off. onScrap(): the Scrap button, pressed once. onSweep(kind): the
+   * Reclaim or Salvage button.
    */
-  constructor(root, { color, onBuild, onMake, onScrap }) {
+  constructor(root, { color, onBuild, onMake, onScrap, onSweep }) {
     this.root = root;
     this.color = color;
     this.onBuild = onBuild;
     this.onMake = onMake;
     this.shape = '';         // what the rows were built for
     this.rows = [];          // [{ type, button, ... }], in number-key order
-    this.mode = null;        // 'build', 'make', 'info' or null
+    this.mode = null;        // 'build', 'make', 'info', 'fight' (units, none of them builders) or null
     this.next = 0;
     this.over = null;        // the row the pointer is on: a type, or null
     this.pictures = new Map();
@@ -117,6 +131,18 @@ export class Panel {
     this.meter = el('div', 'meter', root);
     this.fill = el('div', '', this.meter);
     this.facts = Array.from({ length: LINES }, () => el('div', 'fact', root));
+    this.toolRow = el('div', 'tools', root);
+    this.tools = Object.entries(TOOLS).map(([kind, [name, key, title]]) => {
+      const button = el('button', `tool ${kind}`, this.toolRow);
+      button.type = 'button';
+      button.tabIndex = -1;
+      button.title = title;
+      el('span', 'name', button, name);
+      const who = el('span', 'who', button);
+      el('kbd', '', button, key);
+      button.addEventListener('pointerdown', (e) => { if (e.button === 0 && !button.classList.contains('off')) onSweep(kind); });
+      return { kind, button, who };
+    });
     this.list = el('div', 'list', root);
     this.about = el('div', 'about', root);
     this.aboutName = el('b', '', this.about);
@@ -145,38 +171,41 @@ export class Panel {
   }
 
   /**
-   * placing: the type waiting for a place, or null. asked: how much is left, 1 to 0,
+   * placing: the type waiting for a place, or null. tool: 'reclaim' or 'salvage' if that's in hand, or null. asked: how much is left, 1 to 0,
    * of the time to press Scrap again, or 0. refund: Alloy scrapping would give back.
    */
-  update(world, selection, team, { placing, asked, refund }, now) {
+  update(world, selection, team, { placing, tool, asked, refund }, now) {
     if (asked && !this.root.hidden) this.scrapFuse.style.width = `${Math.round(asked * 1000) / 10}%`; // every frame, or it jerks
-    const key = `${[...selection.ids].join()}|${placing}|${asked > 0}|${this.over}`;
+    const key = `${[...selection.ids].join()}|${placing}|${tool}|${asked > 0}|${this.over}`;
     if (now < this.next && key === this.key) return;
     this.next = now + EVERY_MS;
     this.key = key;
 
     const builders = selection.builders(world), buildings = selection.buildings(world), makers = selection.factories(world);
-    const mode = builders.length ? 'build' : makers.length && makers.length === buildings.length ? 'make' : buildings.length ? 'info' : null;
+    const units = selection.units(world);
+    const mode = builders.length ? 'build' : units.length ? 'fight' : makers.length && makers.length === buildings.length ? 'make' : buildings.length ? 'info' : null;
     this.mode = mode;
     this.root.hidden = !mode;
     if (!mode) return;
 
-    const group = mode === 'build' ? builders : buildings;
-    const types = mode === 'info' ? [] : [...new Set(group.flatMap((x) => defOf(x).builds))];
+    const group = mode === 'build' ? builders : mode === 'fight' ? units : buildings;
+    const types = mode === 'info' || mode === 'fight' ? [] : [...new Set(group.flatMap((x) => defOf(x).builds))];
     const shape = `${mode}:${types}`;
     if (shape !== this.shape) this.makeRows(types, shape, mode, world);
 
     const first = group[0], same = group.every((x) => x.type === first.type);
     const lone = group.length === 1;
-    setText(this.title, lone ? nameOf(first.type) : same ? `${group.length} ${plural(group.length, nameOf(first.type))}` : `${group.length} buildings`);
+    setText(this.title, lone ? nameOf(first.type) : same ? `${group.length} ${plural(group.length, nameOf(first.type))}` : `${group.length} ${mode === 'fight' ? 'units' : mode === 'build' ? 'builders' : 'buildings'}`);
     const hpMax = group.reduce((n, x) => n + defOf(x).hp, 0);
     const hp = group.reduce((n, x) => n + x.hp, 0);
     setText(this.health, `${whole(Math.ceil(hp))} / ${whole(hpMax)}`);
 
     const econ = world.econ[team];
     if (mode === 'build') this.showBuilders(world, builders, team, placing, econ);
+    else if (mode === 'fight') this.showFighters(world, units, econ);
     else this.showBuildings(world, buildings, makers, econ, mode);
-    this.showScrap(mode === 'build' ? 0 : buildings.length, asked, refund);
+    this.showTools(units, tool);
+    this.showScrap(buildings.length, asked, refund);
     this.about.hidden = !this.wide;
     if (this.wide) this.describe(this.over ?? placing, mode, world);
     for (const r of this.rows) {
@@ -198,6 +227,18 @@ export class Panel {
     setText(this.scrapText, asked ? `Press again to scrap (${back})` : `Scrap${n > 1 ? ` all ${n}` : ''} (${back})`);
     this.scrap.classList.toggle('asked', asked > 0);
     if (!asked) this.scrapFuse.style.width = '0';
+  }
+
+  /** A button for each thing the selected units can do with wrecks, saying how many of them if it isn't all. */
+  showTools(units, tool) {
+    this.toolRow.hidden = !units.length;
+    for (const { kind, button, who } of this.tools) {
+      const n = sweepers(kind, units).length, could = kind === 'reclaim' ? n : units.filter((u) => UNIT_DEFS[u.type].weapon).length;
+      button.hidden = !could;
+      setText(who, n && n < units.length ? `${n} of ${units.length}` : n ? '' : 'all marks taken');
+      button.classList.toggle('off', !n);
+      button.classList.toggle('on', tool === kind);
+    }
   }
 
   makeRows(types, shape, mode, world) {
@@ -252,16 +293,20 @@ export class Panel {
 
   showBuilders(world, builders, team, placing, econ) {
     const lone = builders.length === 1 ? builders[0] : null;
-    if (lone) this.showWork(world, lone, team);
+    const pace = reclaimPace(world, team), waiting = builders.some((u) => held(u, pace));
+    if (lone) this.showWork(world, lone, team, waiting);
     else {
       const count = (task) => builders.filter((u) => u.task === task).length;
-      const parts = [['build', 'building'], ['repair', 'repairing'], ['assist', 'helping']].map(([task, word]) => [count(task), word]).filter(([n]) => n);
+      const parts = [['build', 'building'], ['repair', 'repairing'], ['assist', 'helping'], ['reclaim', 'reclaiming'], ['salvage', 'salvaging']].map(([task, word]) => [count(task), word]).filter(([n]) => n);
       const rest = builders.length - parts.reduce((n, [k]) => n + k, 0);
       setText(this.state, parts.length ? [...parts, ...(rest ? [[rest, 'not at work']] : [])].map(([n, word]) => `${n} ${word}`).join(' · ') : 'Pick a building, then a place for it');
       this.setMeter(-1);
     }
     const prime = builders.find((u) => UNIT_DEFS[u.type].special);
-    this.setFacts(prime ? [`${prime.charge > 0 && TopBar.gunsShort(econ) ? '! ' : prime.charge > 0 ? '' : '+ '}Surge Shot (C) ${surgeText(prime, econ)}`] : []);
+    this.setFacts(prime ? [
+      `${prime.charge > 0 && TopBar.gunsShort(econ) ? '! ' : prime.charge > 0 ? '' : '+ '}Surge Shot (C) ${surgeText(prime, econ)}`,
+      ...(prime.marks ? [`+ ${marksText(prime.marks)}: ${hits(UNIT_DEFS[prime.type].weapon, prime.marks)}`] : []),
+    ] : []);
     const plans = plannedBuilds(world, team);
     const free = {
       deposit: world.map.deposits.some((d) => !world.plots.at(d.tx, d.ty)),
@@ -275,15 +320,62 @@ export class Panel {
       });
     }
     this.queue.hidden = this.helpers.hidden = true;
-    setText(this.hint, TopBar.gunsShort(econ) ? 'Guns take Power first: building that needs it waits'
+    setText(this.hint, waiting ? 'Your Alloy store is full: reclaiming waits for room' : TopBar.gunsShort(econ) ? 'Guns take Power first: building that needs it waits'
       : econ.alloy < 1 || econ.power < 1 ? 'Building carries on at the pace of your income' : '');
   }
 
-  /** What one builder is at, and how far along that is. */
-  showWork(world, u, team) {
+  /** What fighting units are at, and what their guns do. */
+  showFighters(world, units, econ) {
+    const u = units[0], lone = units.length === 1;
+    if (lone) {
+      const strip = this.stripping(world, u);
+      setText(this.state, strip?.state ?? doing(world, u));
+      this.setMeter(strip?.done ?? -1);
+    } else {
+      const n = units.filter((x) => x.task === 'salvage').length, off = units.filter((x) => x.orders[0]?.kind === 'salvage').length - n;
+      const busy = units.filter((x) => x.orders.length).length;
+      setText(this.state, n + off ? [n && `${n} stripping wrecks`, off && `${off} on the way to one`].filter(Boolean).join(' · ')
+        : busy ? `${busy === units.length ? 'All' : busy} under orders` : 'Standing by');
+      this.setMeter(-1);
+    }
+    const w = UNIT_DEFS[u.type].weapon, marked = units.filter((x) => x.marks);
+    const facts = [];
+    if (units.every((x) => x.type === u.type)) {
+      const least = Math.min(...units.map((x) => x.marks ?? 0)), most = Math.max(...units.map((x) => x.marks ?? 0));
+      const each = least < most ? `${hits(w, least)} to ${hits(w, most)}` : hits(w, least);
+      facts.push(w.rotary ? `${each} damage a shot, ${rate(1 / w.reload)} shots a second at full spin` : `${each} damage, every ${rate(w.reload)} s`);
+      facts.push(`Range ${w.range}${w.power ? `, draws up to ${rate(drawOf(w))} Power/s` : ''}`);
+      if (w.power && TopBar.gunsShort(econ)) facts.push('! Short of Power');
+    }
+    if (lone && u.marks) facts.push(`+ ${marksText(u.marks)}`);
+    else if (marked.length) facts.push(`+ ${marked.length} of ${units.length} with marks, ${marked.reduce((n, x) => n + x.marks, 0)} in all`);
+    this.setFacts(facts);
+    this.queue.hidden = this.helpers.hidden = true;
+    setText(this.hint, '');
+  }
+
+  /** A unit salvaging, or off to: { state, done }, or null. */
+  stripping(world, u) {
+    const o = u.orders[0], k = u.task === 'salvage' ? world.wreck(u.wreck) : null;
+    if (k) return { state: `Stripping: ${wreckName(k)}, ${percent(u.strip)}`, done: u.strip };
+    if (o?.kind !== 'salvage') return null;
+    const to = o.target ? world.wreck(o.target) : null;
+    return { state: to ? `Off to salvage: ${wreckName(to)}` : 'Off to salvage', done: -1 };
+  }
+
+  /** What one builder is at, and how far along that is. waiting: it's by a wreck, but the store is full. */
+  showWork(world, u, team, waiting) {
     const on = u.building ? world.byId.get(u.building) : null, o = u.orders[0];
+    const k = u.task === 'reclaim' ? world.wreck(u.wreck) : null, strip = this.stripping(world, u);
     let state = 'Pick a building, then a place for it', done = -1;
-    if (on && u.task === 'repair') {
+    if (strip) ({ state, done } = strip);
+    else if (k) {
+      done = 1 - k.alloy / k.full;
+      state = `${o?.kind === 'build' ? 'Clearing the site' : waiting ? 'Waiting by' : 'Reclaiming'}: ${wreckName(k)}, ${whole(k.alloy)} Alloy left`;
+    } else if (o?.kind === 'reclaim') {
+      const to = o.target ? world.wreck(o.target) : null;
+      state = to ? `Off to reclaim: ${wreckName(to)}` : 'Off to reclaim';
+    } else if (on && u.task === 'repair') {
       done = on.hp / defOf(on).hp;
       state = `Repairing: ${nameOf(on.type)}, ${percent(done)}`;
     } else if (on && u.task === 'assist') {
@@ -418,7 +510,7 @@ export class Panel {
 
   /** Below 0: nothing under way. With buttons below it the empty bar stays, or they'd jump about under the pointer. */
   setMeter(k) {
-    this.meter.hidden = k < 0 && this.mode === 'info';
+    this.meter.hidden = k < 0 && (this.mode === 'info' || this.mode === 'fight');
     const width = `${Math.round(Math.max(0, Math.min(1, k)) * 1000) / 10}%`;
     if (this.fill.style.width !== width) this.fill.style.width = width;
   }
@@ -433,6 +525,20 @@ export class Panel {
     const text = runs.map((r) => (r.n > 1 ? `${r.n} × ${nameOf(r.t)}` : nameOf(r.t))).join('  ›  ');
     this.queue.hidden = !text;
     setText(this.queue, text);
+  }
+}
+
+/** What a unit with no builder's job is about, in a word or two. */
+function doing(world, u) {
+  const o = u.orders[0];
+  if (!o) return u.hold ? 'Holding here' : u.target ? 'Shooting' : 'Standing by';
+  const foe = o.target ? world.byId.get(o.target) : null;
+  switch (o.kind) {
+    case 'attack': return foe ? `Attacking: ${nameOf(foe.type)}` : 'Attacking';
+    case 'attackMove': return 'Attack-moving';
+    case 'answer': return 'Going after whoever shot';
+    case 'return': return 'Going back to its post';
+    default: return 'On the move';
   }
 }
 

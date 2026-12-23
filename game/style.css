@@ -172,6 +172,25 @@ html, body {
 
 .guns canvas { display: block; }
 
+/* What's coming out of wrecks hangs below Alloy the same way. */
+.fromWrecks {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: -1px;
+  right: -1px;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 9px;
+  background: rgba(6, 9, 14, 0.82);
+  border: 1px solid rgba(198, 238, 90, 0.4);
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #d6ee94;
+}
+
+.fromWrecks.wait { border-color: rgba(255, 190, 90, 0.85); font-weight: 600; color: #ffc76e; }
+
 .guns.short {
   height: 23px;
   background: repeating-linear-gradient(-55deg, #5b1650 0 9px, #3d0d38 9px 18px);
@@ -235,6 +254,35 @@ html, body {
 #panel .fact { margin-top: 3px; color: #cdd8e4; }
 #panel .fact.good { color: #8bea9f; }
 #panel .fact.bad { color: #ffb07a; }
+#panel .tools { display: flex; gap: 4px; margin-top: 7px; }
+
+#panel .tool {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 5px 0 8px;
+  background: rgba(40, 54, 74, 0.55);
+  border: 1px solid rgba(120, 150, 190, 0.25);
+  border-left: 3px solid #c6ee5a;
+  border-radius: 4px;
+  font: inherit;
+  color: #aebccc;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#panel .tool.salvage { border-left-color: #cdb6ff; }
+#panel .tool:hover { background: rgba(62, 84, 114, 0.75); }
+#panel .tool:active { background: rgba(80, 108, 146, 0.85); }
+#panel .tool.on { background: rgba(30, 92, 58, 0.75); border-color: #7dff9a; }
+#panel .tool.off { opacity: 0.5; cursor: not-allowed; }
+#panel .tool .name { font-size: 12px; }
+#panel .tool .who { flex: 1; overflow: hidden; text-align: right; text-overflow: ellipsis; font-size: 11px; }
+#panel .tool kbd { position: static; flex: none; }
 #panel .list { display: flex; flex-direction: column; gap: 4px; margin-top: 7px; }
 #panel .list:empty { display: none; }
 

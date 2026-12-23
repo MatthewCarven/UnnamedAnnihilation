@@ -7,17 +7,17 @@
 // unit, ox and oy the world's origin on the canvas in device pixels.
 
 import { TILE } from '../sim/constants.js';
-import { BUILDING_DEFS, NEIGHBOUR_RULES, UNIT_DEFS } from '../sim/defs.js';
+import { BUILDING_DEFS, NEIGHBOUR_RULES, RECLAIM_RATE, UNIT_DEFS } from '../sim/defs.js';
 import { RAD_PER_ANGLE, angleDiff } from '../sim/fmath.js';
 import { siteHealth } from '../sim/construction.js';
 import {
-  ALLOY_COLOR, POWER_COLOR, BUILDING_SHAPES, buildingPalette, buildingWreckPalette, drawBuildingIcon, sprite,
+  ALLOY_COLOR, POWER_COLOR, BUILDING_SHAPES, buildingPalette, drawBuildingIcon, sprite,
 } from './buildings.js';
 
 const TAU = Math.PI * 2;
 const GOOD = '#7dff9a', BAD = '#ff5b4d', RALLY = '#9fd0ff';
 /** What a builder is doing, or would do, for something: the colour it's shown in. */
-export const TASK_COLORS = { build: '#e8f1ff', repair: '#74f09a', assist: '#ffd98a' };
+export const TASK_COLORS = { build: '#e8f1ff', repair: '#74f09a', assist: '#ffd98a', reclaim: '#c6ee5a', salvage: '#cdb6ff' };
 const TASK_WORDS = { build: 'Help build', repair: 'Repair', assist: 'Help make units' };
 const RANGE = 'rgba(255,255,255,0.3)';
 const WALL_SKIN = [['rgba(10,12,16,0.9)', 16.6, 0], ['#515a65', 14, 0], ['rgba(255,255,255,0.2)', 2.4, -4.6], ['rgba(0,0,0,0.22)', 2.6, 4.8]];
@@ -25,10 +25,9 @@ const RULES = Object.fromEntries(NEIGHBOUR_RULES.map((r) => [r.key, r]));
 /** A rule's bonus is about Power or Alloy: that's the colour it's shown in. */
 const ruleColor = (key) => (/power/i.test(RULES[key]?.label ?? key) ? POWER_COLOR : ALLOY_COLOR);
 
-let palettes = [], wreckPalettes = [];
+let palettes = [];
 export function setTeams(colors) {
   palettes = colors.map(buildingPalette);
-  wreckPalettes = colors.map(buildingWreckPalette);
 }
 
 const seen = (v, x, y, hw, hh) => x + hw > v.x0 && x - hw < v.x1 && y + hh > v.y0 && y - hh < v.y1;
@@ -67,13 +66,6 @@ export function drawExitStrips(ctx, world, v) {
     const x = (b.tx + exit.dx) * TILE, y = (b.ty + exit.dy) * TILE, w = exit.w * TILE, h = exit.h * TILE;
     if (seen(v, x + w / 2, y + h / 2, w / 2, h / 2)) exitStrip(ctx, x, y, w, h, '#ffffff', 0.17);
   }
-}
-
-/** Rubble of one building, from world.wrecks. */
-export function drawRubble(ctx, k, z) {
-  const w = k.w * TILE, h = k.h * TILE;
-  const s = sprite(k.type, wreckPalettes[k.team], w, h, z, `${k.built < 0.4 ? 'scrap' : 'wreck'}${k.id % 3}`);
-  ctx.drawImage(s.canvas, k.x - s.w / 2, k.y - s.h / 2, s.w, s.h);
 }
 
 // --- the buildings themselves ---
@@ -274,13 +266,16 @@ function corners(ctx, b, colour, px, width) {
 /**
  * From each builder at work, a beam. Building: a fan that sweeps along the seam it's
  * adding to. Repairing: one soft green thread, with crosses rising off the damage.
- * Helping a factory: beads running down a thin line into it.
+ * Helping a factory: beads running down a thin line into it. Reclaiming: the wreck
+ * in crumbs, sucked up a funnel to the builder. Salvaging: sparks where it's cut.
  */
 export function drawBeams(ctx, world, v, alpha, now, dpr) {
   const px = dpr / v.z;
+  const pace = [];
   let any = false;
   for (const u of world.entities) {
-    const b = u.building ? world.byId.get(u.building) : null;
+    const k = u.wreck ? world.wreck(u.wreck) : null; // wreck ids are a count of their own
+    const b = k ?? (u.building ? world.byId.get(u.building) : null);
     if (!b || !seen(v, (u.x + b.x) / 2, (u.y + b.y) / 2, 260, 260)) continue;
     if (!any) {
       any = true;
@@ -293,7 +288,8 @@ export function drawBeams(ctx, world, v, alpha, now, dpr) {
       x: u.prevX + (u.x - u.prevX) * alpha + Math.cos(a) * reach,
       y: u.prevY + (u.y - u.prevY) * alpha + Math.sin(a) * reach,
     };
-    if (u.task === 'repair') repairBeam(ctx, from, b, alpha, t, px);
+    if (k) (u.task === 'salvage' ? stripSparks : reclaimBeam)(ctx, from, k, t, px, held(u, pace[u.team] ??= reclaimPace(world, u.team)));
+    else if (u.task === 'repair') repairBeam(ctx, from, b, alpha, t, px);
     else if (u.task === 'assist') assistBeam(ctx, from, b, t, px);
     else if (b.kind === 'building') buildBeam(ctx, from, b, palettes[u.team], t, px);
   }
@@ -384,6 +380,76 @@ function assistBeam(ctx, from, b, t, px) {
   ctx.fill();
 }
 
+/**
+ * How fast a side's reclaiming goes, 0 to 1 of full speed: with a full store, only as
+ * fast as room comes. Builders clearing a site don't wait for that (see `held`).
+ */
+export function reclaimPace(world, team) {
+  const e = world.econ[team];
+  if (e.alloy < e.alloyMax - 0.5) return 1;
+  let want = 0;
+  for (const u of world.entities) if (u.team === team && u.task === 'reclaim') want += RECLAIM_RATE * UNIT_DEFS[u.type].workRate;
+  return want ? Math.min(1, e.reclaimIn / want) : 1;
+}
+
+/** Is a builder standing by a wreck for want of room in the store? */
+export const held = (u, pace) => pace < 0.5 && u.task === 'reclaim' && u.orders[0]?.kind === 'reclaim';
+
+/** Crumbs of the wreck, breaking off all over it and speeding up as they near the builder. */
+function reclaimBeam(ctx, from, k, t, px, waiting) {
+  const [hw, hh] = k.kind === 'building' ? halves(k) : [UNIT_DEFS[k.type].radius, UNIT_DEFS[k.type].radius];
+  const dx = k.x - from.x, dy = k.y - from.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len, wide = Math.min(hw, hh) * 0.8;
+  ctx.globalAlpha = waiting ? 0.07 : 0.16 + 0.04 * Math.sin(t / 130);
+  ctx.fillStyle = TASK_COLORS.reclaim;
+  ctx.beginPath();
+  ctx.moveTo(from.x, from.y);
+  ctx.lineTo(k.x + nx * wide, k.y + ny * wide);
+  ctx.lineTo(k.x - nx * wide, k.y - ny * wide);
+  ctx.closePath();
+  ctx.fill();
+  if (waiting) return; // the store is full: standing by
+  const n = 5 + Math.round((hw * hh) / 260), pace = 420 + len * 5;
+  ctx.globalAlpha = 0.9;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const at = t / pace + i / n, f = at % 1, go = f * f, seed = Math.floor(at) * 7 + i * 3;
+    const x0 = k.x + Math.sin(seed * 2.3) * hw * 0.75, y0 = k.y + Math.sin(seed * 3.7 + 1) * hh * 0.75;
+    const x = x0 + (from.x - x0) * go, y = y0 + (from.y - y0) * go, s = Math.max(1.9 - 0.9 * f, 1.3 * px), a = seed + t / 160;
+    const c = Math.cos(a) * s, q = Math.sin(a) * s;
+    ctx.moveTo(x + c, y + q);
+    ctx.lineTo(x - q, y + c);
+    ctx.lineTo(x - c, y - q);
+    ctx.lineTo(x + q, y - c);
+    ctx.closePath();
+  }
+  ctx.fill();
+  ctx.globalAlpha = 0.8;
+  ctx.fillStyle = '#fbffe6';
+  ctx.beginPath();
+  ctx.arc(from.x, from.y, Math.max(1.8, 1.4 * px) * (1 + 0.25 * Math.sin(t / 60)), 0, TAU);
+  ctx.fill();
+}
+
+/** A fighting unit cutting what it wants out of a wreck: short bright sparks, now here, now there. */
+function stripSparks(ctx, from, k, t, px) {
+  const r = k.kind === 'building' ? Math.min(...halves(k)) * 0.7 : UNIT_DEFS[k.type].radius * 0.7;
+  const n = Math.floor(t / 420), x = k.x + Math.sin(n * 2.1) * r, y = k.y + Math.sin(n * 3.4 + 1) * r;
+  ctx.globalAlpha = 0.9;
+  ctx.strokeStyle = TASK_COLORS.salvage;
+  ctx.lineWidth = Math.max(1.3, 1.2 * px);
+  ctx.beginPath();
+  for (let i = 0; i < 5; i++) {
+    const at = t / 230 + i * 0.23, f = at % 1, dir = i * 1.9 + Math.floor(at) * 2.4, c = Math.cos(dir), q = Math.sin(dir), d = 2 + 11 * f;
+    ctx.moveTo(x + c * d, y + q * d);
+    ctx.lineTo(x + c * (d + 4 * (1 - f)), y + q * (d + 4 * (1 - f)));
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(1.6, 1.4 * px) * (0.8 + 0.4 * Math.sin(t / 37)), 0, TAU);
+  ctx.fill();
+}
+
 /** Health when hurt or selected; how far along, for a site or whatever a factory is making; a rotary gun's heat. */
 export function buildingBars(world, v, d, selected, bar, heatBar) {
   for (const b of world.buildings) {
@@ -443,16 +509,17 @@ export function drawHoverTag(ctx, world, v, hover, dpr) {
 
 // --- overlays: placing, links, rally points ---
 
-/** Text on a dark tag, in screen pixels, shuffled up or down until it's clear of the others in `taken`. */
-function tag(ctx, v, dpr, x, y, text, colour, taken) {
+/** Text (or a list of lines) on a dark tag, in screen pixels, shuffled up or down until it's clear of the others in `taken`. */
+export function tag(ctx, v, dpr, x, y, text, colour, taken) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.font = `600 ${Math.round(12 * dpr)}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const w = ctx.measureText(text).width + 12 * dpr, h = 18 * dpr;
+  const lines = Array.isArray(text) ? text : [text], row = 16 * dpr;
+  const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 12 * dpr, h = 2 * dpr + row * lines.length;
   const W = ctx.canvas.width, H = ctx.canvas.height;
   const cx = Math.min(W - w / 2 - 4, Math.max(w / 2 + 4, v.ox + x * v.z));
-  let cy = Math.min(H - h, Math.max(h, v.oy + y * v.z));
+  let cy = Math.min(H - h / 2 - 9 * dpr, Math.max(h / 2 + 9 * dpr, v.oy + y * v.z));
   const clash = (at) => taken.some((t) => Math.abs(t.x - cx) < (t.w + w) / 2 && Math.abs(t.y - at) < (t.h + h) / 2);
   for (const k of [0, -1, 1, -2, 2, -3, 3, -4, 4]) {
     if (clash(cy + k * (h + 2 * dpr))) continue;
@@ -470,7 +537,7 @@ function tag(ctx, v, dpr, x, y, text, colour, taken) {
   ctx.stroke();
   ctx.globalAlpha = 1;
   ctx.fillStyle = colour;
-  ctx.fillText(text, cx, cy + 0.5 * dpr);
+  lines.forEach((l, i) => ctx.fillText(l, cx, cy + (i - (lines.length - 1) / 2) * row + 0.5 * dpr));
   ctx.setTransform(v.z, 0, 0, v.z, v.ox, v.oy);
 }
 

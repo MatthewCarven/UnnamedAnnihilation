@@ -393,6 +393,45 @@ export const UNIT_SHAPES = {
 };
 
 /**
+ * Where a gun's marks go, in radii in the gun's own frame: how far along the foremost
+ * one is (x) and how far apart they are (gap), the middle of the barrel (y) and half how
+ * thick it is (w), and how far it kicks back (kick). A Stovepipe's go on its right rack.
+ */
+const BANDS = {
+  prime: { x: 1.02, gap: 0.24, y: 0, w: 0.3, kick: 0.16 },
+  trooper: { x: 1.12, gap: 0.3, y: 0.43, w: 0.15, kick: 0.18 },
+  chatter: { x: 1.02, gap: 0.27, y: 0.36, w: 0.26, kick: 0 },
+  stovepipe: { x: 0.4, gap: 0.34, y: 0.72, w: 0.27, kick: 0.12 },
+  gadfly: { x: 0.7, gap: 0.26, y: 0, w: 0.1, kick: 0.12 },
+  anvil: { x: 0.98, gap: 0.24, y: 0, w: 0.12, kick: 0.2 },
+  riveter: { x: 1.14, gap: 0.24, y: 0, w: 0.28, kick: 0 },
+  howler: { x: 0.78, gap: 0.26, y: 0, w: 0.16, kick: 0.3 },
+  drumfire: { x: 0.72, gap: 0.24, y: 0, w: 0.3, kick: 0 },
+};
+
+/**
+ * Marks: clamps cut from wrecks and bolted round the gun, one for each. Drawn in the
+ * gun's frame, over `top`. They never get too small to count: px is a screen pixel in
+ * world units.
+ */
+export function drawMarks(g, type, r, n, kick, px) {
+  const b = BANDS[type];
+  if (!b) return;
+  const thick = Math.max(0.14 * r, 1.7 * px), gap = Math.max(b.gap * r, thick + 1.4 * px), half = Math.max((b.w + 0.1) * r, 2.6 * px), rim = Math.max(0.55, 0.8 * px);
+  const x = (b.x - b.kick * kick) * r - thick / 2, y = b.y * r;
+  g.fillStyle = OUTLINE;
+  for (let k = 0; k < n; k++) g.fillRect(x - k * gap - rim, y - half - rim, thick + 2 * rim, 2 * (half + rim));
+  g.fillStyle = '#f3eeff';
+  for (let k = 0; k < n; k++) g.fillRect(x - k * gap, y - half, thick, 2 * half);
+  if (r < 7 * px) return; // too small for more than that
+  g.fillStyle = '#8f7fc4'; // the far side in shade, and a bolt
+  for (let k = 0; k < n; k++) {
+    g.fillRect(x - k * gap, y + half * 0.45, thick, half * 0.55);
+    g.fillRect(x - k * gap + thick * 0.25, y - half - 0.09 * r, thick * 0.5, 0.09 * r);
+  }
+}
+
+/**
  * Strategic icons for zoomed-out views: fixed size on screen, no facing.
  * Shapes echo the silhouettes: hexagon Prime, round bots, a plus for the
  * rocket bot, square tanks, arrowhead buggy, wide bars for artillery. A dark

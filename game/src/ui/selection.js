@@ -8,6 +8,7 @@ import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
 export const PLAYER_TEAM = 0;
 const PICK_PX = 6;      // slack around a unit when clicking it, in CSS pixels
 const ICON_PX = 6;      // rough size of a unit's icon when zoomed far out
+const DOT_PX = 3;       // and of a wreck's dot
 
 export class Selection {
   constructor() {
@@ -73,6 +74,34 @@ export class Selection {
       if (Math.abs(p.x - sx) <= hw && Math.abs(p.y - sy) <= hh) return b;
     }
     return null;
+  }
+
+  /**
+   * The wreck a screen point means, or null. Units' wrecks lie on top of rubble, and where
+   * they overlap it's the one whose middle is nearest. `wanted` ones win over the rest, if given.
+   * slack: how far off its edge still counts, in CSS pixels.
+   */
+  pickWreck(world, cam, sx, sy, slack = 2, wanted = null) {
+    let best = null, score = Infinity;
+    for (const k of world.wrecks) {
+      const p = cam.worldToScreen(k.x, k.y), dx = p.x - sx, dy = p.y - sy;
+      let s;
+      if (k.kind === 'building') {
+        const hw = (k.w * TILE * cam.zoom) / 2 + slack, hh = (k.h * TILE * cam.zoom) / 2 + slack;
+        if (Math.abs(dx) > hw || Math.abs(dy) > hh) continue;
+        s = 1e6 + dx * dx + dy * dy;
+      } else {
+        const r = Math.max(UNIT_DEFS[k.type].radius * cam.zoom, DOT_PX) + slack;
+        s = dx * dx + dy * dy;
+        if (s > r * r) continue;
+      }
+      if (wanted && !wanted(k)) s += 1e9;
+      if (s <= score) {
+        score = s;
+        best = k;
+      }
+    }
+    return best;
   }
 
   /** Whatever is under a screen point. Units win over buildings. */

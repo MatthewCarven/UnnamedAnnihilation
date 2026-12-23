@@ -66,7 +66,7 @@ function makeSprites() {
   sprites.scorch = [7, 8, 9].map((s) => blotch(s, '14,12,11', 9, 15, 15));
 }
 
-const MENDED = [1, 3, 5].map((k) => parseInt(TASK_COLORS.repair.slice(k, k + 2), 16)).join(',');
+const [MENDED, RECLAIMED, SALVAGED] = ['repair', 'reclaim', 'salvage'].map((task) => [1, 3, 5].map((k) => parseInt(TASK_COLORS[task].slice(k, k + 2), 16)).join(','));
 const rand = (a, b) => hash2i(a, b, 4242) / 4294967296; // looks only
 
 export class Effects {
@@ -107,6 +107,8 @@ export class Effects {
       else if (e.type === 'collapse') this.collapse(e, now + TICK_MS);
       else if (e.type === 'scrapped') this.takenDown(e, now + TICK_MS);
       else if (e.type === 'repaired') this.mended(world, e, now + TICK_MS);
+      else if (e.type === 'reclaimed') this.usedUp(e, now + TICK_MS, RECLAIMED, 10);
+      else if (e.type === 'salvaged') this.stripped(world, e, now + TICK_MS);
       else if (e.type === 'site') this.groundbreak(e, now);
       else if (e.type === 'built') this.finish(e, now + TICK_MS);
       else if (e.type === 'produced') this.add('ring', e.x, e.y, now, 420, 20, { colour: '232,241,255', width: 2.2 });
@@ -260,6 +262,23 @@ export class Effects {
     if (!o) return;
     const r = o.kind === 'building' ? Math.max(o.w, o.h) * TILE * 0.7 : UNIT_DEFS[o.type].radius * 2;
     this.add('ring', e.x, e.y, at, 520, r, { colour: MENDED, width: 3 });
+  }
+
+  /** The last of a wreck: a small ring closing up what's left, and a little dust. */
+  usedUp(e, at, colour, size) {
+    const seed = this.n;
+    this.add('ring', e.x, e.y, at, 380, size * 1.7, { colour, width: 2.2 });
+    for (let k = 0; k < 3; k++) this.add('dust', e.x + (rand(seed, k) - 0.5) * size, e.y + (rand(seed, k + 9) - 0.5) * size, at, 620, size, { vx: (rand(seed, k + 20) - 0.5) * 22, vy: -8, fade: 0.45 });
+  }
+
+  /** A gun made better with a wreck's: the wreck falls to bits, and the unit rings with it. */
+  stripped(world, e, at) {
+    const u = world.byId.get(e.by), seed = this.n;
+    this.usedUp(e, at, SALVAGED, 13);
+    if (!u) return;
+    const r = UNIT_DEFS[u.type].radius;
+    this.add('ring', u.x, u.y, at + 80, 620, r * 2.6, { colour: SALVAGED, width: 4 });
+    for (let k = 0; k < 7; k++) this.add('spark', u.x, u.y, at + 60, 320 + 200 * rand(seed, k), 0, { ang: rand(seed, k + 20) * TAU, speed: 70 + 80 * rand(seed, k + 40), colour: 0 });
   }
 
   /** A building comes down. The ones full of Power go up instead, as wide as the blast they do. */

@@ -8,13 +8,13 @@
 //   minimap: left click or drag moves the view, right click orders
 //   while an order is armed (attack-move, Surge Shot, a building to place): left
 //   click places it, on the map or the minimap; right click calls it off
-//   while what's armed is drawn in lines (Barricades): press, drag, release; right
-//   click or Esc on the way calls that line off
+//   while what's armed is drawn (a line of Barricades, a circle round wrecks): press,
+//   drag, release; right click or Esc on the way calls that one off
 //   panels: what they cover, they keep (see `shield`)
 
 const EDGE = 8;          // pixels from the window edge that scroll the view
 const PAN_SPEED = 900;   // screen pixels per second
-const DRAG_PX = 5;       // a left press that travels further than this draws a box
+export const DRAG_PX = 5; // a left press that travels further than this is a drag: a box, or a circle
 const DOUBLE_MS = 350;   // second click within this time and distance is a double-click
 const DOUBLE_PX = 8;
 
@@ -39,8 +39,8 @@ export class Input {
    *             onOrder({ x, y } in world units, queue, screen point or null),
    *             armed(): is an order waiting for a click?, onPlace(same as onOrder),
    *             onDisarm(), onGesture(): any click or key, minimap,
-   *             drawn(): is what's armed drawn in lines?, onLineStart({ x, y }),
-   *             onLineEnd({ x, y }, queue), onLineCancel() }
+   *             drawn(): is what's armed drawn, by dragging?, onDrawStart({ x, y }),
+   *             onDrawEnd({ x, y }, queue, screen point), onDrawCancel() }
    */
   constructor(canvas, camera, handlers) {
     this.canvas = canvas;
@@ -50,7 +50,7 @@ export class Input {
     this.mouse = { x: -1, y: -1, inside: false };
     this.drag = null;     // middle-button pan
     this.press = null;    // left button held: where it went down
-    this.lining = false;  // left button held, drawing a line
+    this.drawing = false; // left button held, drawing what's armed
     this.box = null;      // { x0, y0, x1, y1 } while drawing a selection box, CSS pixels
     this.lastClick = { t: -1e9, x: 0, y: 0 };
 
@@ -68,7 +68,7 @@ export class Input {
       this.drag = null;
       this.press = null;
       this.box = null;
-      this.dropLine();
+      this.dropDrawing();
     });
 
     canvas.addEventListener('pointermove', (e) => {
@@ -93,9 +93,9 @@ export class Input {
       const at = { x: e.offsetX, y: e.offsetY };
       this.mouse = { ...at, inside: true }; // a tap can arrive with no move before it
       if (e.button === 0 && handlers.drawn()) {
-        this.lining = true;
+        this.drawing = true;
         capture(canvas, e);
-        handlers.onLineStart(camera.screenToWorld(at.x, at.y));
+        handlers.onDrawStart(camera.screenToWorld(at.x, at.y));
       } else if (handlers.armed() && e.button === 0) {
         handlers.onPlace(camera.screenToWorld(at.x, at.y), e.shiftKey, at);
       } else if (handlers.armed() && e.button === 2) {
@@ -120,13 +120,13 @@ export class Input {
     canvas.addEventListener('mouseup', (e) => { if (e.button === 0) this.release(e); });
     canvas.addEventListener('mousedown', (e) => {
       if (e.button === 1) e.preventDefault(); // no autoscroll
-      if (e.button === 2) this.dropLine();
+      if (e.button === 2) this.dropDrawing();
     });
     canvas.addEventListener('pointercancel', () => {
       this.press = null;
       this.box = null;
       this.drag = null;
-      this.dropLine();
+      this.dropDrawing();
     });
     canvas.addEventListener('pointerleave', () => { this.mouse.inside = false; });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -165,14 +165,14 @@ export class Input {
     }
   }
 
-  /** The left button has come up: a line, a box or a click is done. */
+  /** The left button has come up: a drawing, a box or a click is done. */
   release(e) {
     const h = this.h;
-    if (this.lining) {
-      this.lining = false;
+    if (this.drawing) {
+      this.drawing = false;
       this.mouse.x = e.offsetX;
       this.mouse.y = e.offsetY;
-      h.onLineEnd(this.camera.screenToWorld(e.offsetX, e.offsetY), e.shiftKey);
+      h.onDrawEnd(this.camera.screenToWorld(e.offsetX, e.offsetY), e.shiftKey, { x: e.offsetX, y: e.offsetY });
     }
     if (!this.press) return;
     if (this.box) {
@@ -188,11 +188,11 @@ export class Input {
     this.box = null;
   }
 
-  /** Call off the line being drawn. Letting go of the button then does nothing. */
-  dropLine() {
-    if (!this.lining) return false;
-    this.lining = false;
-    this.h.onLineCancel();
+  /** Call off what's being drawn. Letting go of the button then does nothing. */
+  dropDrawing() {
+    if (!this.drawing) return false;
+    this.drawing = false;
+    this.h.onDrawCancel();
     return true;
   }
 
@@ -207,7 +207,7 @@ export class Input {
     if (k.has('KeyD') || k.has('ArrowRight')) dx += 1;
     if (k.has('KeyW') || k.has('ArrowUp')) dy -= 1;
     if (k.has('KeyS') || k.has('ArrowDown')) dy += 1;
-    if (this.mouse.inside && !this.drag && !this.box && !this.lining && document.hasFocus()) {
+    if (this.mouse.inside && !this.drag && !this.box && !this.drawing && document.hasFocus()) {
       if (this.mouse.x < EDGE) dx -= 1;
       if (this.mouse.x > cam.viewW - EDGE) dx += 1;
       if (this.mouse.y < EDGE) dy -= 1;

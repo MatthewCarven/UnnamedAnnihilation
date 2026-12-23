@@ -4,15 +4,16 @@ import { TILE, TAU } from '../sim/constants.js';
 import { hash2i } from '../sim/rng.js';
 import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
 import { angleDiff, RAD_PER_ANGLE } from '../sim/fmath.js';
-import { UNIT_SHAPES, drawIcon, teamPalette, wreckPalette } from './units.js';
+import { UNIT_SHAPES, drawIcon, drawMarks, teamPalette } from './units.js';
 import { POWER_COLOR } from './buildings.js';
 import { Effects } from './effects.js';
 import * as bases from './bases.js';
+import * as wrecks from './wrecks.js';
 
 export const TEAM_COLORS = ['#3d8bff', '#ff7a2f'];
 bases.setTeams(TEAM_COLORS);
+wrecks.setTeams(TEAM_COLORS);
 const PALETTES = TEAM_COLORS.map(teamPalette);
-const WRECK_PALETTES = TEAM_COLORS.map(wreckPalette);
 const SELECT_COLOR = '#7dff9a';
 const FOE_COLOR = '#ff5b4d';
 // Order lines and markers, by kind of order.
@@ -24,7 +25,6 @@ const ORDER_COLORS = {
 const HOLD_COLOR = '#ffe27a';
 const GUNS_SHORT = '#ff8be0';  // guns short of Power: not the red of a building stall (as in style.css)
 const RING_LIMIT = 8;      // draw weapon ranges for selections up to this size
-const AT_REST = { kick: 0, phase: 0, hot: 0 };
 const MARKER_MS = 650;     // how long an order marker shows
 
 const MIP_PICK = 1.0;      // use a smaller terrain copy only while it still has a texel per screen pixel
@@ -129,6 +129,7 @@ export class Renderer {
   setTerrain(terrain, map) {
     this.terrain = terrain;
     this.effects.reset();
+    wrecks.reset();
     this.decor = {
       deposits: map.deposits.map((d) => ({ x: d.x, y: d.y, ...depositSprite(d) })),
       rifts: map.rifts.map((r, i) => ({ x: r.x, y: r.y, phase: i * 1.7, cracks: riftCracks(r) })),
@@ -141,7 +142,9 @@ export class Renderer {
    * box: { x0, y0, x1, y1 } in CSS pixels, or null, hover: { id, kind } of what's under the
    * pointer and what a right-click would do there ('attack', 'build', 'repair' or 'assist'), or null,
    * armed: the order waiting for a click, or null, ghost: the building being placed, or null, line:
-   * the Barricades being drawn, or null, plans: build orders to show, team: whose }.
+   * the Barricades being drawn, or null, plans: build orders to show, team: whose,
+   * wreck: the one under the pointer and what to say about it, or null, circle: the one being
+   * drawn round some, or null (see wrecks.js for both) }.
    */
   draw(world, cam, alpha, timeMs, ui = null) {
     const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height;
@@ -163,7 +166,7 @@ export class Renderer {
     const icons = z < ICON_ZOOM * this.dpr;
     fx.drawGround(ctx, view, now);
     if (!icons) bases.drawExitStrips(ctx, world, view);
-    this.drawWrecks(world, view);
+    wrecks.drawWrecks(ctx, world, view, this.dpr, icons, ui?.circle);
     bases.drawBuildings(ctx, world, view, alpha, now, { icons, dpr: this.dpr, fx, selected: ui?.selected, hover: ui?.hover, team: ui?.team });
     if (ui?.plans?.length) bases.drawPlans(ctx, ui.plans, view, ui.team, this.dpr);
     this.drawUnits(world, view, alpha, now, ui);
@@ -173,10 +176,14 @@ export class Renderer {
     fx.drawShots(ctx, view, world, alpha, PALETTES, this.dpr);
     fx.drawAir(ctx, view, now, this.dpr);
     if (cam.zoom >= ICON_ZOOM * 0.6) this.drawBars(world, view, alpha, now, ui?.selected, ui?.team);
+    wrecks.drawAreas(ctx, world, view, ui?.selected, this.dpr);
     if (ui?.hover) bases.drawHoverTag(ctx, world, view, ui.hover, this.dpr);
+    if (ui?.circle) wrecks.drawCircle(ctx, view, ui.circle, this.dpr);
+    else if (ui?.wreck) wrecks.drawPointed(ctx, view, ui.wreck, this.dpr);
     if (ui?.line) bases.drawLine(ctx, view, ui.line, ui.team, this.dpr);
     else if (ui?.ghost) bases.drawGhost(ctx, world, view, ui.ghost, ui.team, timeMs, this.dpr);
     else bases.drawSelectedLinks(ctx, world, view, ui?.selected, timeMs, this.dpr);
+    if (ui?.line ?? ui?.ghost) wrecks.drawClearing(ctx, view, ui.line ?? ui.ghost, this.dpr);
     if (ui?.markers) this.drawMarkers(ui.markers, world, view, timeMs);
     if (this.hoverTile >= 0) {
       const tx = this.hoverTile % map.W, ty = (this.hoverTile / map.W) | 0;
@@ -316,39 +323,6 @@ export class Renderer {
     }
   }
 
-  /** Wrecks: the unit's own shape, burnt out, where it fell. Buildings leave rubble, under the rest. */
-  drawWrecks(world, v) {
-    const ctx = this.ctx, z = v.z;
-    if (z < ICON_ZOOM * this.dpr) {
-      const s = 1.5 * this.dpr / z;
-      ctx.fillStyle = 'rgba(28,27,27,0.85)';
-      ctx.beginPath();
-      for (const k of world.wrecks) {
-        if (k.x < v.x0 || k.x > v.x1 || k.y < v.y0 || k.y > v.y1) continue;
-        const r = k.kind === 'building' ? Math.max(s, k.h * TILE * 0.36) : s;
-        ctx.rect(k.x - r, k.y - r, r * 2, r * 2);
-      }
-      ctx.fill();
-      return;
-    }
-    for (const k of world.wrecks) {
-      if (k.kind === 'building' && k.x > v.x0 - 90 && k.x < v.x1 + 90 && k.y > v.y0 - 90 && k.y < v.y1 + 90) bases.drawRubble(ctx, k, z);
-    }
-    for (const k of world.wrecks) {
-      if (k.kind === 'building' || k.x < v.x0 - 40 || k.x > v.x1 + 40 || k.y < v.y0 - 40 || k.y > v.y1 + 40) continue;
-      const shape = UNIT_SHAPES[k.type], r = UNIT_DEFS[k.type].radius * 0.94, p = WRECK_PALETTES[k.team];
-      const skew = ((k.id * 7919) % 100) / 100 - 0.5; // the turret has slipped off its ring
-      const part = (angle, off, draw) => {
-        const c = Math.cos(angle) * z, s = Math.sin(angle) * z;
-        ctx.setTransform(c, s, -s, c, v.ox + (k.x + off) * z, v.oy + (k.y + off * 0.6) * z);
-        draw();
-      };
-      part(k.angle * RAD_PER_ANGLE, 0, () => shape.hull(ctx, r, p));
-      part(k.turret * RAD_PER_ANGLE + skew * 1.3, skew * r * 0.5, () => shape.top(ctx, r, p, AT_REST));
-    }
-    ctx.setTransform(z, 0, 0, z, v.ox, v.oy);
-  }
-
   /** Units, with selection rings and waypoint lines under them. Positions and facings interpolate between ticks. */
   drawUnits(world, v, alpha, now, ui) {
     const ctx = this.ctx, z = v.z, px = 1 / z; // px: one device pixel in world units
@@ -455,6 +429,7 @@ export class Renderer {
       gun.phase = fx.barrelPhase(u.id, alpha);
       gun.hot = u.heat;
       shape.top(ctx, def.radius, p, gun);
+      if (u.marks) drawMarks(ctx, u.type, def.radius, u.marks, gun.kick, this.dpr * px);
     }
     ctx.setTransform(z, 0, 0, z, v.ox, v.oy);
   }
@@ -483,8 +458,9 @@ export class Renderer {
 
   /**
    * Bars over units: health when hurt or selected; under it heat on rotaries
-   * (with a tick for how far they've spun up), and the Prime's Surge Shot. Marks
-   * for the player's own: guns going short of Power, and units told to hold.
+   * (with a tick for how far they've spun up), and the Prime's Surge Shot. Round a
+   * unit stripping a wreck, how far it has got. Signs for the player's own: guns
+   * going short of Power, and units told to hold.
    */
   drawBars(world, v, alpha, now, selected, team) {
     const ctx = this.ctx, px = 1 / v.z, d = this.dpr * px;
@@ -498,7 +474,7 @@ export class Renderer {
       bar(x.vent > 0 ? (Math.floor(now / 160) % 2 ? '#ff4a36' : '#ffd9d0') : x.heat > 0.75 ? '#ff7a3a' : '#d99a4a', x0, top, w, x.heat, 2 * d);
       if (x.spin > 0.01) (bars['#9fe8ff'] ??= []).push(x0 + w * x.spin - d, top - d, 2 * d, 4 * d);
     };
-    const flat = [], held = []; // where to put the marks
+    const flat = [], held = [], strips = []; // where to put the signs
     bases.buildingBars(world, v, d, selected, bar, heatBar);
     for (const b of world.buildings) {
       const gun = BUILDING_DEFS[b.type].weapon;
@@ -507,9 +483,11 @@ export class Renderer {
     for (const u of world.entities) {
       const def = UNIT_DEFS[u.type], on = selected?.has(u.id), mine = u.team === team;
       const rot = def.weapon?.rotary, warm = rot && (u.heat > 0.01 || u.spin > 0.01), charging = def.special && u.charge > 0;
-      if (!on && u.hp >= def.hp && !warm && !charging && !(mine && u.hold)) continue;
+      const stripping = u.task === 'salvage';
+      if (!on && u.hp >= def.hp && !warm && !charging && !stripping && !(mine && u.hold)) continue;
       const x = u.prevX + (u.x - u.prevX) * alpha, y = u.prevY + (u.y - u.prevY) * alpha;
       if (x < v.x0 - 40 || x > v.x1 + 40 || y < v.y0 - 40 || y > v.y1 + 40) continue;
+      if (stripping) strips.push(x, y, def.radius * 1.35 + 4 * d, u.strip);
       if (mine && u.hold) held.push(x, y, def.radius * 1.15 + 1.5 * d);
       if (mine && bases.starved(world, u, def.weapon, def.special)) flat.push(x, y - def.radius * 1.25 - 21 * d);
       const w = Math.max(def.radius * 2.1, 14 * d), x0 = x - w / 2;
@@ -533,8 +511,27 @@ export class Renderer {
     };
     fill(back, 'rgba(8,10,14,0.75)');
     for (const colour in bars) fill(bars[colour], colour);
+    this.drawStrips(strips, d);
     this.drawHeld(held, d);
     if (Math.floor(now / 300) % 3) this.drawFlat(flat, d); // on two beats, off one
+  }
+
+  /** Stripping a wreck: a ring that fills, clockwise from the top. */
+  drawStrips(list, d) {
+    const ctx = this.ctx;
+    for (const [width, colour] of [[5 * d, 'rgba(8,10,14,0.75)'], [2.6 * d, bases.TASK_COLORS.salvage]]) {
+      if (!list.length) return;
+      ctx.lineWidth = width;
+      ctx.strokeStyle = colour;
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      for (let i = 0; i < list.length; i += 4) {
+        const x = list[i], y = list[i + 1], r = list[i + 2], whole = colour[0] === 'r';
+        ctx.moveTo(x, y - r);
+        ctx.arc(x, y, r, -TAU / 4, -TAU / 4 + TAU * (whole ? 1 : Math.min(1, list[i + 3])));
+      }
+      ctx.stroke();
+    }
   }
 
   /** Told to stop and hold: a staple at each lower corner, pinning them down. */
@@ -607,7 +604,7 @@ export class Renderer {
       ctx.strokeStyle = m.queue && m.kind === 'move' ? '#ffe27a' : ORDER_COLORS[m.kind] ?? SELECT_COLOR;
       ctx.lineWidth = 2 * this.dpr * px;
       ctx.beginPath();
-      ctx.arc(x, y, (6 + 16 * (1 - k)) * this.dpr * px, 0, TAU);
+      ctx.arc(x, y, m.r ? m.r * (1 - 0.06 * k) : (6 + 16 * (1 - k)) * this.dpr * px, 0, TAU);
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(x, y, 2 * this.dpr * px, 0, TAU);

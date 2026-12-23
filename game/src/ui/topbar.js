@@ -2,7 +2,8 @@
 // and the wind once there's a turbine to turn. Two states have to jump out: a
 // stall (everything is slowed, and by how much) and a full store (income going to
 // waste). Guns are paid first, so they have a strip of their own under Power: what
-// they're drawing, and, in a colour nothing else uses, when they go short.
+// they're drawing, and, in a colour nothing else uses, when they go short. What comes
+// out of wrecks has one under Alloy.
 
 import { resourceIcon } from './icons.js';
 
@@ -10,7 +11,7 @@ const EVERY_MS = 125;          // refresh rate; numbers any faster can't be read
 const STALL_SHARE = 0.995;     // below this share of what's wanted, it's a stall
 const STALL_WARN_MS = 700;     // how long it must last to be worth a warning
 const WARN_GAP_MS = 25000;     // and how long before another of the same
-const LINGER_MS = 1400;        // guns fire in fits and starts: keep their strip up between them
+const LINGER_MS = 1400;        // guns fire in fits and starts, and wrecks run out: keep a strip up between them
 
 const WANTED = { alloy: "Wanted by what you're making, a second", power: "Wanted by your guns and what you're making, a second" };
 
@@ -49,6 +50,10 @@ export class TopBar {
     this.guns.hidden = true;
     this.guns.append(resourceIcon('gun', 13), document.createElement('span'));
     box.append(this.guns);
+    this.wrecks = document.createElement('div');
+    this.wrecks.className = 'fromWrecks';
+    this.wrecks.hidden = true;
+    this.rows.alloy.box.append(this.wrecks);
     this.reset();
   }
 
@@ -60,6 +65,7 @@ export class TopBar {
     this.shortAt = -1e9;
     this.gunShare = 1;
     this.gunOut = 0;         // smoothed, or it couldn't be read
+    this.wrecksAt = -1e9;    // when any Alloy last came out of wrecks, or waited to
   }
 
   /** Is a resource holding up what's being made? Guns are a separate matter. */
@@ -100,11 +106,24 @@ export class TopBar {
     this.guns.classList.toggle('short', short);
   }
 
-  /** wind: { now, min, max } once there's a turbine to turn, or null. */
-  update(econ, wind, now) {
+  /** How much of Alloy's income is out of wrecks. pace: how fast reclaiming goes, below 1 when the store has no room for it all. */
+  showWrecks(econ, pace, now) {
+    const some = econ.reclaimIn > 0 || pace < 1;
+    if (some) {
+      this.wrecksAt = now;
+      setText(this.wrecks, pace < 0.995 ? `Store full: wrecks at ${Math.floor(pace * 100)}% speed` : `+${rate(econ.reclaimIn)} of it from wrecks`);
+      this.wrecks.classList.toggle('wait', pace < 0.995);
+    }
+    const on = now - this.wrecksAt < LINGER_MS / 2;
+    if (this.wrecks.hidden === on) this.wrecks.hidden = !on;
+  }
+
+  /** wind: { now, min, max } once there's a turbine to turn, or null. pace: see `showWrecks`. */
+  update(econ, wind, now, pace = 1) {
     if (!econ || now < this.next) return;
     this.next = now + EVERY_MS;
     this.showGuns(econ, now);
+    this.showWrecks(econ, pace, now);
     if (this.wind.hidden === !!wind) this.wind.hidden = !wind;
     if (wind) {
       setText(this.wind.lastChild, rate(wind.now));

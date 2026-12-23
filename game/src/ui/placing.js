@@ -7,6 +7,12 @@ import { TILE } from '../sim/constants.js';
 import { BUILDING_DEFS } from '../sim/defs.js';
 import { whole } from './topbar.js';
 
+/** The wrecks a builder will clear before it starts, and what's in them: for the tag under the ghost. */
+function clearing(wrecks) {
+  if (!wrecks.length) return '';
+  return `${wrecks.length === 1 ? 'A wreck' : `${wrecks.length} wrecks`} to clear first: ${whole(wrecks.reduce((n, k) => n + k.alloy, 0))} Alloy`;
+}
+
 /** The build orders a side has given and not yet begun: [{ building, tx, ty, ... }]. */
 export function plannedBuilds(world, team) {
   const plans = [], seen = new Set(); // several builders may have the same long line of Barricades to do
@@ -48,9 +54,9 @@ function claims(type, tx, ty) {
 export class Placing {
   constructor() {
     this.type = null;    // building type waiting for a click, or null
-    this.ghost = null;   // { type, tx, ty, ok, why, tiles, strip, links } under the pointer, or null
+    this.ghost = null;   // { type, tx, ty, ok, why, tiles, strip, links, wrecks, clearing } under the pointer, or null
     this.from = null;    // where a line being drawn began: { tx, ty }, or null
-    this.line = null;    // the line itself: { type, tiles: [{ tx, ty, ok }], good, why, text }, or null
+    this.line = null;    // the line itself: { type, tiles: [{ tx, ty, ok }], good, why, text, wrecks, clearing }, or null
   }
 
   start(type) {
@@ -82,15 +88,18 @@ export class Placing {
   aimLine(world, team, x, y, queueing) {
     const { type, from } = this, to = world.footprintAt(type, x, y), planned = queueing ? plannedBuilds(world, team) : [];
     let good = 0, why = '';
+    const wrecks = new Set(); // rubble may lie under several tiles
     const tiles = tilesBetween(from.tx, from.ty, to.tx, to.ty).map((t) => {
       const may = this.check(world, team, type, t.tx, t.ty, planned);
-      if (may.ok) good++;
-      else why ||= may.why;
+      if (may.ok) {
+        good++;
+        for (const k of world.wrecksUnder(type, t.tx, t.ty)) wrecks.add(k);
+      } else why ||= may.why;
       return { ...t, ok: may.ok };
     });
     const bad = tiles.length - good, { name, cost } = BUILDING_DEFS[type];
     const text = good ? `${good} ${name}${good > 1 ? 's' : ''}: ${whole(good * cost.alloy)} Alloy${bad ? ` (${bad} can't go there)` : ''}` : why;
-    this.line = { type, tiles, good, why, text };
+    this.line = { type, tiles, good, why, text, wrecks: [...wrecks], clearing: clearing([...wrecks]) };
     this.ghost = null;
     return this.line;
   }
@@ -118,7 +127,8 @@ export class Placing {
     if (!type) return null;
     const { tx, ty } = world.footprintAt(type, x, y);
     const { ok, why, tiles, strip } = this.check(world, team, type, tx, ty, queueing ? plannedBuilds(world, team) : []);
-    this.ghost = { type, tx, ty, ok, why, tiles, strip: strip ?? [], links: world.neighbourPreview(team, type, tx, ty) };
+    const wrecks = ok ? world.wrecksUnder(type, tx, ty) : [];
+    this.ghost = { type, tx, ty, ok, why, tiles, strip: strip ?? [], links: world.neighbourPreview(team, type, tx, ty), wrecks, clearing: clearing(wrecks) };
     return this.ghost;
   }
 

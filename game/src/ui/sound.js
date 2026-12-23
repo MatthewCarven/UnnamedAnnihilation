@@ -7,17 +7,18 @@
 // loudest few of each kind each tick rather than playing hundreds.
 
 import { BUILDING_DEFS, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
+import { held, reclaimPace } from '../render/bases.js';
 import { PLAYER_TEAM } from './selection.js';
 
 const MAX_VOICES = 28;        // one-shot sounds at a time
 const PER_TICK = {
   crack: 3, thump: 2, mortar: 2, rocket: 2, boom: 3, surge: 1, hiss: 1, blast: 1, clank: 2, done: 1, ready: 1, crumble: 2, burst: 3,
-  zap: 3, fizz: 2, strip: 2, mend: 1, weld: 2,
+  zap: 3, fizz: 2, strip: 2, mend: 1, weld: 2, gnash: 2, ratchet: 2, emptied: 1, marked: 1,
 };
 const GAP_MS = {
   crack: 28, thump: 45, mortar: 60, rocket: 60, boom: 55, surge: 0, hiss: 200, blast: 0,
   clank: 120, done: 150, ready: 150, crumble: 90, burst: 70, tick: 20, settle: 40, deny: 120, warn: 1000,
-  zap: 40, fizz: 45, strip: 90, mend: 300, weld: 260, falter: 1000,
+  zap: 40, fizz: 45, strip: 90, mend: 300, weld: 260, falter: 1000, gnash: 240, ratchet: 220, emptied: 180, marked: 220,
 };
 const WHINES = 5;             // rotary loops at a time
 const QUIET = 0.02;           // don't bother below this
@@ -116,6 +117,10 @@ export class Sound {
         want('strip', e.x, e.y, Math.min(1, (e.w * e.h) / 8));
       } else if (e.type === 'repaired') {
         if (e.team === PLAYER_TEAM) want('mend', e.x, e.y, 0.6);
+      } else if (e.type === 'reclaimed') {
+        want('emptied', e.x, e.y, 0.5);
+      } else if (e.type === 'salvaged') {
+        if (e.team === PLAYER_TEAM) want('marked', e.x, e.y, 0.7);
       } else if (e.type === 'collapse') {
         const big = Math.min(1, (e.w * e.h) / 8) * Math.max(0.3, e.built);
         want(BUILDING_DEFS[e.building].blast && e.built >= 1 ? 'burst' : 'crumble', e.x, e.y, big);
@@ -125,9 +130,14 @@ export class Sound {
         (wanted[e.type === 'built' ? 'done' : 'ready'] ??= []).push({ pan: p.pan, loud: Math.max(0.35, p.gain), size: 1 });
       }
     }
-    // Repairs have no event of their own while they go on: a quiet crackle now and then.
+    // Repairs and work on wrecks have no events of their own while they go on: a quiet noise now and then.
     if (world.tick % 7 === 0) {
-      for (const u of world.entities) if (u.task === 'repair' && u.building) want('weld', u.x, u.y, 0.3 + 0.4 * Math.random());
+      const pace = [];
+      for (const u of world.entities) {
+        if (u.task === 'repair' && u.building) want('weld', u.x, u.y, 0.3 + 0.4 * Math.random());
+        else if (u.task === 'salvage') want('ratchet', u.x, u.y, 0.3 + 0.4 * Math.random());
+        else if (u.task === 'reclaim' && !held(u, pace[u.team] ??= reclaimPace(world, u.team))) want('gnash', u.x, u.y, 0.3 + 0.4 * Math.random());
+      }
     }
     const now = performance.now();
     for (const kind in wanted) {
@@ -336,6 +346,41 @@ export class Sound {
     if (!out) return;
     this.tone(t, out, 'sine', 440, 440, 0.12);
     this.tone(t + 0.1, out, 'sine', 659, 659, 0.22, true);
+  }
+
+  /** Reclaiming: a mouthful of scrap going down a chute. */
+  gnash(t, s) {
+    const out = this.voice(t, s, 0.2, 0.012, 0.2);
+    if (!out) return;
+    const f = 620 + 260 * Math.random();
+    this.hush(t, out, 'bandpass', f, f * 2.1, 2.6, 0.2, 1.4);
+    this.tone(t, out, 'triangle', 96 + 24 * Math.random(), 150, 0.14, true);
+  }
+
+  /** Salvaging: a wrench on a stiff bolt, two clicks and a creak. */
+  ratchet(t, s) {
+    const out = this.voice(t, s, 0.17, 0.002, 0.18);
+    if (!out) return;
+    for (const at of [0, 0.055]) this.tone(t + at, out, 'square', 1240 + 200 * Math.random(), 700, 0.018);
+    this.hush(t + 0.08, out, 'bandpass', 1500, 2100, 7, 0.09, 1.1, true);
+  }
+
+  /** The last of a wreck gone: a small hollow gulp. */
+  emptied(t, s) {
+    const out = this.voice(t, s, 0.24, 0.006, 0.22);
+    if (!out) return;
+    this.tone(t, out, 'sine', 300, 110, 0.12);
+    this.tone(t + 0.09, out, 'triangle', 440, 415, 0.11, true);
+  }
+
+  /** A better gun: a bolt run home, then two notes ringing up a fourth. */
+  marked(t, s) {
+    const out = this.voice(t, s, 0.24, 0.003, 0.5);
+    if (!out) return;
+    this.hush(t, out, 'bandpass', 2600, 900, 2, 0.06, 0.8);
+    this.tone(t + 0.05, out, 'triangle', 440, 440, 0.12);
+    this.tone(t + 0.15, out, 'triangle', 587, 587, 0.32);
+    this.tone(t + 0.15, out, 'sine', 1174, 1174, 0.2, true);
   }
 
   /** Taken apart: three bolts undone, each lower, then a sheet of metal let down. */

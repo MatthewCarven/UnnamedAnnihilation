@@ -871,7 +871,8 @@ function bakeShadow(g, shape, c, scale) {
 /**
  * Turn a burnt-out body into rubble: a scorched patch, the body broken along a
  * jittered grid with pieces missing and the rest knocked askew, and loose plates.
- * `k` picks one of a few versions; `whole` is how much was standing, 0 to 1.
+ * `k` picks one of a few versions; `whole` is how much is there, 0 to 1: less was
+ * standing, or some has been taken away since. The pieces left don't move.
  */
 function rubble(g, p, body, w, h, k, whole) {
   const rnd = (n, m) => hash2i(n, k * 131 + m, 9173) / 4294967296;
@@ -915,7 +916,7 @@ function rubble(g, p, body, w, h, k, whole) {
       g.restore();
     }
   }
-  const loose = 3 + Math.round(area * 1.3), greys = [p.steel, p.steelDark, p.base, p.padEdge, p.light];
+  const loose = Math.round((3 + area * 1.3) * (0.4 + 0.6 * whole)), greys = [p.steel, p.steelDark, p.base, p.padEdge, p.light];
   for (let i = 0; i < loose; i++) {
     const x = (rnd(i, 21) - 0.5) * w * 0.95, y = (rnd(i, 22) - 0.5) * h * 0.95, a = rnd(i, 23) * TAU, s = 2 + 3.6 * rnd(i, 24);
     const pts = [];
@@ -940,9 +941,9 @@ function atRest(g, shape, p) {
 /**
  * A baked building: { canvas, w, h }, w and h in world units, to be drawn
  * centred. `look` is 'body', 'whole' for one with its moving parts on and still (for
- * sites, plans and the ghost), 'wreck0' to 'wreck2' for rubble, or 'scrap0' to
- * 'scrap2' for what's left of one that was barely started. z is device pixels per
- * world unit where it'll be drawn. The palette's `base` colour tells teams apart.
+ * sites, plans and the ghost), or for rubble 'rubble0:100' to 'rubble2:100', the
+ * number being how much of it there is, in percent. z is device pixels per world
+ * unit where it'll be drawn. The palette's `base` colour tells teams apart.
  */
 export function sprite(type, p, w, h, z, look = 'body') {
   const step = Math.max(-2, Math.min(4, Math.ceil(2 * Math.log2(z) - 0.02)));
@@ -962,7 +963,7 @@ export function sprite(type, p, w, h, z, look = 'body') {
     shape.body(b, p);
     if (shape.top) atRest(b, shape, p);
     g.setTransform(scale, 0, 0, scale, c.width / 2, c.height / 2);
-    rubble(g, p, whole, w, h, Number(look.slice(5)), look.startsWith('scrap') ? 0.3 : 1);
+    rubble(g, p, whole, w, h, Number(look[6]), Number(look.slice(8)) / 100);
   }
   s = { canvas: c, w: c.width / scale, h: c.height / scale };
   cache.set(key, s);

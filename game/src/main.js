@@ -10,14 +10,15 @@ import { heightAt, tileIndexAt } from './sim/map.js';
 import { tableFingerprint } from './sim/fmath.js';
 import { Camera } from './render/camera.js';
 import { Renderer, TEAM_COLORS } from './render/renderer.js';
-import { soundness } from './render/bases.js';
+import { reclaimPace, soundness } from './render/bases.js';
 import { Minimap } from './render/minimap.js';
 import { bakeTerrain } from './render/terrain.js';
-import { Input, shield } from './ui/input.js';
+import { DRAG_PX, Input, shield } from './ui/input.js';
 import { Panel, surgeText } from './ui/panel.js';
 import { Placing, plannedBuilds } from './ui/placing.js';
 import { Selection, PLAYER_TEAM } from './ui/selection.js';
 import { Sound } from './ui/sound.js';
+import { Sweep, armedUnit, salvageOf, sweepers, tellWreck } from './ui/sweep.js';
 import { TopBar } from './ui/topbar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,6 +32,7 @@ const minimap = new Minimap($('minimap'));
 const selection = new Selection();
 const sound = new Sound();
 const placing = new Placing();
+const sweep = new Sweep();
 const SHORT = {
   alloy: "Short of Alloy: everything you're making slows down",
   power: "Short of Power: everything you're making slows down",
@@ -40,15 +42,15 @@ const topbar = new TopBar($('econ'), (what) => {
   sound.cue(what === 'guns' ? 'falter' : 'warn');
   say(SHORT[what], 3500);
 });
-const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap });
+const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap, onSweep: armSweep });
 for (const id of ['econ', 'panel']) shield($(id));
-const markers = [];        // where recent orders landed: { x, y, t, queue, kind, id }
+const markers = [];        // where recent orders landed: { x, y, r, t, queue, kind, id }
 const stats = { fps: 60, simMs: 0, drawMs: 0, genMs: 0, bakeMs: 0 };
 
 let world = null;
 let ready = false;
 let hold = false;          // test harness: freeze the loop and drive it by hand
-let armed = null;          // 'attackMove', 'surge' or 'build' (see `placing`): waiting for a click to place it
+let armed = null;          // 'attackMove', 'surge', 'build' (see `placing`), 'reclaim' or 'salvage' (see `sweep`): waiting for a click to place it
 let notice = { text: '', until: 0 };
 let scrapping = null;      // { ids, at }: buildings the player has asked once to scrap, and when
 let showDebug = true;
@@ -119,7 +121,7 @@ function onKey(e) {
   else if (e.code === 'KeyN') newGame(randomSeed());
   else if (e.code === 'KeyG') renderer.showGrid = !renderer.showGrid;
   else if (e.code === 'Escape') {
-    if (input.dropLine()) return; // the line, not the tool
+    if (input.dropDrawing()) return; // the line or the circle, not the tool
     if (armed) disarm();
     else selection.clear();
   } else if (/^(Digit|Numpad)\d$/.test(e.code)) pressNumber(Number(e.code.at(-1)) || 10, e.shiftKey);
@@ -128,6 +130,8 @@ function onKey(e) {
   else if (e.code === 'KeyF') armAttackMove();
   else if (e.code === 'KeyX') issueStop();
   else if (e.code === 'KeyC') armSurge();
+  else if (e.code === 'KeyR') armSweep('reclaim');
+  else if (e.code === 'KeyV') armSweep('salvage');
   else if (e.code === 'KeyM') say(sound.toggleMute() ? 'Sound off' : 'Sound on');
   else if (e.code === 'KeyK') enemyAttack();
   else if (e.code === 'F3' || e.code === 'Backquote') {
@@ -145,13 +149,17 @@ function say(text, ms = 1600) {
 
 const idsOf = (list) => list.map((x) => x.id);
 
-/** Submit a command for these units (the selected ones, if not given) and show where it landed, marked as `look`. */
-function issue(type, queue, { look = type, ...extra }, ids = idsOf(selection.units(world))) {
+/**
+ * Submit a command for these units (the selected ones, if not given) and show where it landed, marked
+ * as `look`. wreck: the one it's about. Its id is no unit's, so it says itself where it is.
+ */
+function issue(type, queue, { look = type, wreck = null, ...extra }, ids = idsOf(selection.units(world))) {
   if (!ready || !ids.length) return false;
+  if (wreck) extra.target = wreck.id;
   const ok = world.submit({ type, team: PLAYER_TEAM, ids, queue: !!queue, ...extra });
   if (ok && type !== 'stop') {
-    const on = world.byId.get(extra.target);
-    markers.push({ x: on ? on.x : extra.x, y: on ? on.y : extra.y, t: performance.now(), queue: !!queue, kind: look, id: on ? on.id : 0 });
+    const on = wreck ?? world.byId.get(extra.target);
+    markers.push({ x: on ? on.x : extra.x, y: on ? on.y : extra.y, r: extra.r, t: performance.now(), queue: !!queue, kind: look, id: on && !wreck ? on.id : 0 });
   }
   return ok;
 }
@@ -179,13 +187,23 @@ function helpAt(at) {
   return o && wants(o) ? { id: o.id, kind: world.needsHelp(PLAYER_TEAM, o.id) } : null;
 }
 
-/** What a right-click at a screen point would do to what's there: { id, kind }, or null for a plain move. */
-function underPointer(at) {
-  const foe = foeAt(at);
-  return foe ? { id: foe.id, kind: 'attack' } : armed ? null : helpAt(at);
+/** The wreck under a screen point that the selected builders would reclaim, as { id, kind, wreck }, or null. */
+function reclaimAt(at) {
+  const k = at && selection.builders(world).length ? selection.pickWreck(world, camera, at.x, at.y) : null;
+  return k && { id: k.id, kind: 'reclaim', wreck: k };
 }
 
-/** Right click: attack the enemy there, help with what's there, or move. With factories selected, set the rally point. */
+/**
+ * What a right-click at a screen point would do to what's there: { id, kind }, or null for a
+ * plain move. An enemy comes first, then a friend who needs help, then a wreck (`wreck` is
+ * it, and `id` its id among wrecks).
+ */
+function underPointer(at) {
+  const foe = foeAt(at);
+  return foe ? { id: foe.id, kind: 'attack' } : armed ? null : helpAt(at) ?? reclaimAt(at);
+}
+
+/** Right click: attack the enemy there, help with what's there, reclaim a wreck, or move. With factories selected, set the rally point. */
 function onOrder(p, queue, at) {
   if (!ready) return;
   if (!selection.units(world).length) {
@@ -196,7 +214,8 @@ function onOrder(p, queue, at) {
   if (on?.kind === 'attack') issue('attack', queue, { target: on.id });
   else if (on) {
     const builders = idsOf(selection.builders(world));
-    issue('help', queue, { target: on.id, look: on.kind }, builders.filter((id) => id !== on.id));
+    if (on.wreck) issue('reclaim', queue, { wreck: on.wreck }, builders);
+    else issue('help', queue, { target: on.id, look: on.kind }, builders.filter((id) => id !== on.id));
     const others = idsOf(selection.units(world)).filter((id) => !builders.includes(id));
     issue('move', queue, { x: p.x, y: p.y }, others);
   } else issueMove(p.x, p.y, queue);
@@ -205,6 +224,7 @@ function onOrder(p, queue, at) {
 function disarm() {
   armed = null;
   placing.stop();
+  sweep.stop();
 }
 
 function armAttackMove() {
@@ -218,7 +238,7 @@ function armAttackMove() {
 function pressNumber(n, shift) {
   updatePanel(); // the selection may have changed since the last frame
   const type = panel.typeFor(n);
-  if (!panel.mode || panel.mode === 'info') say('Select a builder to put up buildings, or a factory to make units');
+  if (!panel.rows.length || !panel.mode) say('Select a builder to put up buildings, or a factory to make units');
   else if (!type) return;
   else if (panel.mode === 'build') armBuild(type);
   else make(type, shift ? 5 : 1);
@@ -226,7 +246,7 @@ function pressNumber(n, shift) {
 
 function updatePanel(now = performance.now()) {
   if (scrapping && (now - scrapping.at > SCRAP_MS || scrapping.ids !== scrapIds())) scrapping = null; // too late, or something else is selected
-  panel.update(world, selection, PLAYER_TEAM, { placing: placing.type, asked: scrapping ? 1 - (now - scrapping.at) / SCRAP_MS : 0, refund: refundFor(selection.buildings(world)) }, now);
+  panel.update(world, selection, PLAYER_TEAM, { placing: placing.type, tool: sweep.kind, asked: scrapping ? 1 - (now - scrapping.at) / SCRAP_MS : 0, refund: refundFor(selection.buildings(world)) }, now);
 }
 
 const SCRAP_MS = 3000;     // how long the question stands
@@ -284,6 +304,51 @@ function placeBuilding(p, queue) {
     return;
   }
   issue('build', queue, { building: g.type, tx: g.tx, ty: g.ty, ...placing.centre }, idsOf(placers()));
+  sound.cue('settle');
+  panel.refresh();
+  if (!queue) disarm();
+}
+
+/** Reclaim (R) or Salvage (V): wait for a click on a wreck, or a circle dragged round some; the same again puts it away. */
+function armSweep(kind) {
+  if (!ready) return;
+  const was = armed, units = selection.units(world);
+  disarm();
+  if (was === kind) return;
+  if (!sweepers(kind, units).length) {
+    say(kind === 'reclaim' ? 'Reclaim: select a builder first'
+      : units.some(armedUnit) ? 'Salvage: these guns have every mark they can take' : 'Salvage: select units with a gun first', 2500);
+    sound.cue('deny');
+    return;
+  }
+  armed = kind;
+  sweep.start(kind);
+  sound.cue('tick');
+  panel.refresh();
+}
+
+/** The circle, from where the button went down to here; or null if that's still a click. */
+const aimSweep = (p) => sweep.aim(world, selection.units(world), p, DRAG_PX / camera.zoom);
+
+/** The wreck the tool means at a screen point, and what it is to the selected units; or null. One of use wins over one that isn't. */
+function sweepAt(at) {
+  const units = selection.units(world), guns = units.filter(armedUnit);
+  const wanted = sweep.kind === 'salvage' ? (k) => salvageOf(world, guns, k).n > 0 : null;
+  const k = selection.pickWreck(world, camera, at.x, at.y, 6, wanted);
+  return k && sweep.point(world, units, k);
+}
+
+/** The button is up: order the circle, or for a click the one wreck there. */
+function endSweep(p, queue, at) {
+  if (!ready || !sweep.from) return;
+  const circle = aimSweep(p), one = circle || !at ? null : sweepAt(at), on = circle ?? one;
+  sweep.drop();
+  if (!on?.users.length) {
+    say(on ? circle ? circle.text : one.lines[0] : 'No wreck there: click one, or drag a circle round some', 2500);
+    sound.cue('deny');
+    return;
+  }
+  issue(sweep.kind, queue, circle ? circle.area : { wreck: one.k }, on.users);
   sound.cue('settle');
   panel.refresh();
   if (!queue) disarm();
@@ -364,6 +429,10 @@ function onPlace(p, queue, at) {
     else say('Place buildings on the map itself');
     return;
   }
+  if (sweep.kind) { // from the minimap, where a wreck is too small to mean one
+    say('Pick wrecks on the map itself');
+    return;
+  }
   const foe = foeAt(at);
   if (armed === 'surge') issue('surge', queue, { x: p.x, y: p.y, target: foe ? foe.id : 0 }, surgers().map((u) => u.id));
   else if (foe) issue('attack', queue, { target: foe.id });
@@ -388,10 +457,13 @@ const input = new Input(canvas, camera, {
   onDisarm: disarm,
   onGesture: () => sound.unlock(),
   minimap,
-  drawn: () => ready && armed === 'build' && placing.drawn,
-  onLineStart: (p) => placing.startLine(world, p.x, p.y),
-  onLineEnd: endLine,
-  onLineCancel: () => placing.dropLine(),
+  drawn: () => ready && (sweep.kind !== null || (armed === 'build' && placing.drawn)),
+  onDrawStart: (p) => (sweep.kind ? sweep.begin(p) : placing.startLine(world, p.x, p.y)),
+  onDrawEnd: (p, queue, at) => (sweep.kind ? endSweep(p, queue, at) : endLine(p, queue)),
+  onDrawCancel: () => {
+    placing.dropLine();
+    sweep.drop();
+  },
 });
 
 function onResize() {
@@ -404,8 +476,11 @@ function onResize() {
 const PROMPTS = {
   attackMove: 'ATTACK-MOVE: click where to (Shift: queue, right-click or Esc: cancel)',
   surge: 'SURGE SHOT: click a target (Shift: queue, right-click or Esc: cancel)',
+  reclaim: 'RECLAIM: click a wreck, or drag a circle round some (Shift: queue, right-click or Esc: cancel)',
+  salvage: 'SALVAGE: click a wreck, or drag a circle round some (Shift: queue, right-click or Esc: cancel)',
 };
 function prompt() {
+  if (sweep.circle) return `${sweep.circle.text}. ${sweep.circle.users.length ? 'Let go to order it (right' : '(Right'}-click or Esc: call it off)`;
   if (armed !== 'build') return PROMPTS[armed];
   const name = BUILDING_DEFS[placing.type].name.toUpperCase();
   if (placing.line) return `${placing.line.text}. Let go to order ${placing.line.good > 1 ? 'them' : 'it'} (right-click or Esc: call it off)`;
@@ -420,9 +495,21 @@ function windNow() {
   return has ? { now: world.wind, ...world.map.wind } : null;
 }
 
+/** What to say about a wreck under the pointer: with a tool what it would do there, else what the wreck is. Null when there's something else there. */
+function wreckUnder(at, under) {
+  if (sweep.kind) return sweepAt(at);
+  if (armed || (under && !under.wreck)) return null;
+  const units = selection.units(world);
+  if (!under && selection.pick(world, camera, at.x, at.y)) return null; // a click would pick that
+  const k = under?.wreck ?? selection.pickWreck(world, camera, at.x, at.y);
+  return k && tellWreck(world, units, k);
+}
+
 function drawAll(alpha, now) {
   while (markers.length && now - markers[0].t > 1000) markers.shift();
   if (armed === 'build' && !placers().length) disarm(); // the builder died
+  if (sweep.kind && !sweepers(sweep.kind, selection.units(world)).length) disarm(); // or there's nobody left with any use for a wreck
+  if (sweep.from) aimSweep(camera.screenToWorld(input.mouse.x, input.mouse.y));
   if (armed === 'build') {
     const p = camera.screenToWorld(input.mouse.x, input.mouse.y);
     if (placing.from) placing.aimLine(world, PLAYER_TEAM, p.x, p.y, input.shift);
@@ -431,12 +518,14 @@ function drawAll(alpha, now) {
   }
   const pointing = input.mouse.inside && !input.box && armed !== 'build' && (armed || selection.units(world).length);
   const under = pointing ? underPointer(input.mouse) : null;
+  const wreck = pointing && !sweep.circle ? wreckUnder(input.mouse, under) : null;
   const plans = armed === 'build' || selection.builders(world).length ? plannedBuilds(world, PLAYER_TEAM) : [];
   renderer.draw(world, camera, alpha, now, {
-    selected: selection.ids, markers, box: input.box, hover: under, armed, ghost: placing.ghost, line: placing.line, plans, team: PLAYER_TEAM,
+    selected: selection.ids, markers, box: input.box, hover: under?.wreck ? null : under, armed, ghost: placing.ghost, line: placing.line, plans, team: PLAYER_TEAM,
+    wreck, circle: sweep.circle,
   });
   minimap.draw(world, camera, selection.ids);
-  topbar.update(world.econ[PLAYER_TEAM], windNow(), now);
+  topbar.update(world.econ[PLAYER_TEAM], windNow(), now, reclaimPace(world, PLAYER_TEAM));
   updatePanel(now);
   // A place it can't go says so there and then; that matters more than how to cancel.
   const text = now < notice.until ? notice.text : armed ? prompt() : '';
@@ -531,6 +620,7 @@ window.UA = {
   sound,
   newGame,
   placing,
+  sweep,
   topbar,
   panel,
   get armed() { return armed; },
@@ -557,7 +647,7 @@ window.UA = {
   make,
   /** What a right-click at a world point would do. */
   rightClick(x, y, queue = false) { onOrder({ x, y }, queue, camera.worldToScreen(x, y)); },
-  /** What a right-click at a world point would do to what's there: { id, kind }, or null for a move. */
+  /** What a right-click at a world point would do to what's there: { id, kind, wreck }, or null for a move. */
   under(x, y) { return underPointer(camera.worldToScreen(x, y)); },
   /** Draw a line of what's armed (Barricades) between two world points, as a drag would, and return it. */
   drawLine(x0, y0, x1, y1, queue = false) {
@@ -566,6 +656,27 @@ window.UA = {
     const line = placing.aimLine(world, PLAYER_TEAM, x1, y1, queue);
     endLine({ x: x1, y: y1 }, queue);
     return line;
+  },
+  /** Pick up the tool for wrecks, 'reclaim' or 'salvage', as R, V and the panel's buttons do; the same again puts it away. */
+  armSweep,
+  /** Click a world point with that tool. Returns what's armed after: the tool stays if nothing came of it. */
+  clickWreck(x, y, queue = false) {
+    sweep.begin({ x, y });
+    endSweep({ x, y }, queue, camera.worldToScreen(x, y));
+    return armed;
+  },
+  /** Drag a circle with it from the middle (x0, y0) to (x1, y1), and return what it caught: { area, good, users, text }. */
+  dragCircle(x0, y0, x1, y1, queue = false) {
+    if (!sweep.kind) return null;
+    sweep.begin({ x: x0, y: y0 });
+    const circle = aimSweep({ x: x1, y: y1 });
+    endSweep({ x: x1, y: y1 }, queue, camera.worldToScreen(x1, y1));
+    return circle;
+  },
+  /** What pointing at the wreck at a world point would say: { k, kind, lines }, or null. */
+  tellAt(x, y) {
+    const at = camera.worldToScreen(x, y);
+    return wreckUnder(at, underPointer(at));
   },
   /** One press of the Scrap button, or the Delete key: the first asks, the second (0.22 to 3 s later) does it. */
   scrap: askScrap,
