@@ -5,6 +5,19 @@ What gets built, and how the pieces fit together: the rules (`game/src/sim/`), t
 `index.html`, `style.css`). Everything in `docs/m3-step1.md` to `m3-step3.md` still holds unless
 this page changes it. The game design is in `DESIGN.md`.
 
+**Built 2026-12-23**, with some of it changed on the way, mostly from Matthew's notes. Where this page and the list
+differ, the list holds:
+
+- **Time to build first:** no attack or raid before 12 minutes on Easy, 8 on Normal, 6 on Hard.
+- **Attacks grow:** each is 40% bigger than the last. The first five on Easy and four on Normal are no more than that and
+  come by the clock; after that it presses (Normal sooner, against an army 1.2 times its own). Hard always presses.
+- **Soft targets first:** Extractors, generators and builders before the rest.
+- **Defenders go if they can be there in time**, and set off while the enemy is still coming.
+- **The Prime backs off** before anybody has it in range, and only stands to fight when cornered.
+- **No salvage:** attack groups never stop for wrecks, and builders reclaim only when Alloy is low.
+- Doing nothing loses to every level, but against Easy that takes 27 to 40 minutes. A plain idle player with a starting army on a
+  bigger map may just outlast the 40.
+
 **Done when:** you open the page, pick a map and an opponent, start with a Prime each, build up,
 get attacked, attack, and one of you wins; and then you can play again.
 

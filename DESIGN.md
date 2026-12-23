@@ -1,6 +1,6 @@
 # Unnamed Annihilation — design plan
 
-*Draft 1, 2026-12-15. Working title. M0 to M3 are built (see "Decided"); the rest is the plan to argue with.*
+*Draft 1, 2026-12-15. Working title. M0 to M3 and the first half of M4 are built (see "Decided"); the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -192,8 +192,8 @@ Bulwark shields, and your own guns firing back.
 - **Fog of war and radar.** Radar shows blips, not identities; jammers hide blips.
 - **Data-driven.** Every unit, building and weapon lives in one defs file. A gatling
   version is a copied row with a `rotary: {...}` block.
-- **AI opponent:** build order, expands to deposits, techs up, attacks in waves.
-  Difficulty via handicap and reaction delay.
+- **AI opponent:** build order, expands to deposits, techs up (from M5), attacks in waves that grow.
+  Levels differ in how fast it looks and how hard it presses, never in what it's given.
 - **Sound:** synthesized with WebAudio (no audio files): cannon thumps, the rotary
   whine climbing as it spins up.
 
@@ -354,6 +354,33 @@ their code yet.
   nearest wreck that's any use and that no friend is on. Builders with none left help each
   other. Friends sent to a wreck that one of them is stripping wait a little way off. If two
   units finish with a wreck in the same tick, lots decide.
+
+- **2026-12-23 — Lose your Prime, lose the game** (Claude, M4 step 1; the default mode in the plan). What the
+  beaten side has left goes up, outwards from where its Prime fell. Both in one tick is a draw.
+  A game starts with a Prime each; "Army and base" is there for a shorter one.
+- **2026-12-23 — The opponent plays by the player's rules** (Claude, M4 step 1). No level gets extra
+  Alloy, Power, health or sight. It looks every 3 s on Easy, 2 on Normal and 0.6 on Hard. Each game it draws one of
+  five temperaments: steady, swarm, tanks, raider or digger.
+- **2026-12-23 — Time to build, growing attacks, soft targets, a careful Prime, no salvage** (Matthew,
+  M4 step 1), for the opponent. It leaves you alone for the first 12, 8 or 6 minutes, and each attack is 40% bigger than the last.
+- **2026-12-23 — Small attacks first on Easy and Normal** (Claude, M4 step 1). With all its army allowed to
+  come as soon as it was complete, Easy's first attack was often 50 units. Against a careful beginner it's now about 4, 6, 9, 13
+  and 18 before it presses, and Normal's four go from 8 to 20.
+
+### The opponent's levels as of M4 step 1
+
+Computer against computer, on maps it wasn't tuned on. 98 of the 100 games had a winner within 40 minutes.
+
+| | Games | Result | Median length |
+|---|---|---|---|
+| Hard v Normal, small | 30 | 29 to 1 | 13:18 |
+| Normal v Easy, small | 30 | 30 to 0 | 18:04 |
+| Normal v Easy, medium | 10 | 10 to 0 | 19:26 |
+| Normal v Normal, small | 30 | 14 to 14, 2 without a winner | 23:31 |
+
+What it measured for its own use, and what that says about balance: a Prime in a fight is worth about 1,500 Alloy
+of units, a turret 1.6 times its price. For its price the Anvil is the best T1 unit and the Riveter a weak one; Stovepipes beat
+Spinner Posts but lose to the Anvils they're meant to counter; Gadflies are only good for raids.
 
 ### Weapons as of M3 step 2
 

@@ -3,7 +3,7 @@
 ## Open
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions, name)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
-- [ ] Matthew: play in a normal browser window. M2 and M3 have only been stepped by script, so real frame rate and feel are unknown
+- [ ] Matthew: play in a normal browser window, on Easy or Normal first. Everything since M2 has only been stepped by script, so real frame rate, feel, and whether each level is fun are unknown
 - [ ] Before it goes on the site: finish checking the unit names against other RTS games. Only part of one list has been read so far. From memory, Ravager and Tempest are both StarCraft II units
 
 ## Milestones (see DESIGN.md)
@@ -26,7 +26,9 @@
   - [x] Step 1 (2026-12-23), **bases and the neighbour bonus**: Alloy and Power income, storage and the proportional stall; placing buildings on tiles (paths go round them); the Prime builds Extractor, Solar Array, Alloy Silo, Battery and Bot Yard; the Bot Yard makes Troopers and Chatters; the neighbour bonus, with exploding generators and lines while placing
   - [x] Step 2 (2026-12-23), **the rest of T1 building**: idle units answer fire from beyond their range; Builder Bot and Rover, helping and repairing, Motor Yard, Wind Turbine, Geothermal Tap, Pulse Tower, Spinner Post, Barricade; scrapping your own buildings; guns spend Power, and get it first
   - [x] Step 3 (2026-12-23), **wrecks**: builders reclaim them for Alloy, fighting units strip them for a better gun, one at a time or all in a circle; builders clear wrecks off a site
-- [ ] M4 T1 playable + AI — first upload to the site
+- [ ] M4 T1 playable + AI, in two steps
+  - [x] Step 1 (2026-12-23), **an opponent, and a game that ends**: winning and losing, a Prime-only start, the opponent on three levels, start page, game menu, pause and speed, warnings, result
+  - [ ] Step 2, **ready for the site**: tuning from real play, the unit names checked against other RTS games, the game's own name, the first upload (Matthew, with WinSCP)
 - [ ] M5 T2 — artillery, Longreach/Hailstorm, fog/radar/jamming, Isotope with capture and hold at the Rift vents
 - [ ] M6 T3 — Crucible, experimentals, superweapons, shields
 - [ ] M7 Polish and release
@@ -47,7 +49,7 @@
 - [ ] Attack-move groups string out by speed and arrive piecemeal (see "move together" above). It decides battles now
 - [ ] Artillery sees the whole map until fog and radar (M5)
 - [ ] One weapon per unit, plus a special. Twin-armed T3 units will want a list
-- [ ] The K key (send the enemy squad) goes when the AI arrives (M4)
+- [x] The K key (send the enemy squad) only works against "Nobody" now (M4 step 1)
 
 ## Follow-ups from M3 step 1
 - [ ] One hit Battery burns a whole packed base (16 of 16 buildings in the check). That's the trade for the bonus, but see how it feels
@@ -58,7 +60,7 @@
 
 ## Follow-ups from M3 step 2
 - [ ] An attack that stops 780 away and shells still wipes out 25 idle defenders who have no artillery or Prime (all 12 maps, 2 to 8 attackers left of 18). That may be fair, but see how it feels
-- [ ] Idle builders could mend what's damaged near them, and there's no key to find an idle builder
+- [ ] Idle builders could mend what's damaged near them. (E finds the next idle one since M4 step 1)
 - [ ] A turret can't be told what to shoot
 - [ ] A builder only mends while standing still, so a patient that keeps moving is mended in bits
 - [ ] In a deep stall the last sliver of a building or repair takes long to finish
@@ -70,6 +72,18 @@
 - [ ] The first sight of 1,000 wrecks at once costs one frame of about 55 ms
 - [ ] The worst tick with 1,000 wrecks and a battle is about 8 ms (0.4 on average). What it's spent on hasn't been looked into
 - [ ] At 1024×640 the build panel ends 8 pixels above the minimap. One more row of buildings won't fit
+
+## Follow-ups from M4 step 1
+- [ ] Balance, as the opponent measured it: the Riveter is weak for its price, and Stovepipes lose to the Anvils they should beat (`AGAINST` in `src/ai/levels.js`)
+- [ ] The steps between levels are big: Hard beat Normal 29 to 1 and Normal beat Easy 30 to 0. Fine if people find their level; see how it feels
+- [ ] Now and then one think takes 5 to 20 ms instead of under 4, seen while many games ran at once. Not looked into
+- [ ] An idle player with a starting army on a medium or large map can last 40 minutes against Easy (2 of 20 games)
+- [ ] The opponent sees the whole map until there's fog (M5), and its groups travel together rather than spread out
+- [ ] Control groups (Ctrl+1 and so on), and a volume control
+- [ ] The scene behind the start page starts over every 200 s, with a visible cut
+- [ ] A fight behind a panel counts as in view, so there's no warning for it
+- [ ] `main.js` is near 1,000 lines
+- [ ] Not tried: other browsers, screen readers, panning with the screen edge or a middle-drag since `input.js` changed
 
 ## Later
 - [ ] Terrain is soft when zoomed right in (heights are per 32-unit tile). Finer detail if it bothers anyone

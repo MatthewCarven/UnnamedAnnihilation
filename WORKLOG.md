@@ -240,3 +240,29 @@
   a Motor Yard went up where two wrecks had been. No console errors. That turned up one fix:
   the label for a site with wrecks on it now says when the store has no room.
 - Still not seen at real speed, and nobody has heard the sounds.
+
+## 2026-12-23 — M4 step 1: an opponent, and a game that ends
+
+- M4 is split in two: this, and getting it ready for the site. Rules by Claude first
+  (`docs/m4-step1.md` is the spec), then two agents at once, opponent and screen, reviewed,
+  tuned and played by Claude. Matthew sent playing notes straight to the opponent's agent.
+- New: lose your Prime and you lose; giving up; tallies. A computer opponent on three levels
+  that plays by the player's rules. A start page, a game menu, pause (orders still work), three speeds,
+  warnings with a key to go there, hints for a first game, and a result page.
+- Browser's Back used to leave the site and lose the game. It now asks, and goes to the start page.
+- Two builders, each standing where the other was to build, waited for ever. Fixed; the opponent found it.
+- Matthew's notes for the opponent: time to build before the first attack, attacks that grow by 40%, soft targets
+  first, defenders only where they can be in time, a Prime that backs off early, no stopping for wrecks. They
+  also cured even games that never ended.
+- Then measured from a person's side, against an opponent that builds and defends but never attacks. Easy's
+  first attack was its whole army, 50 units at 12 minutes, in two of three games: win rates between computers hadn't
+  shown it. Now Easy and Normal send small attacks first and press later. Figures in `DESIGN.md`.
+- Checks: two more parts, `end` and `ai`. All pass. The rules' 22 deliberate breakages were all caught in the end, four of them only after
+  a sharper check.
+  Of 29 in the opponent, 28 were caught at first, but five of those only through some side effect; sharper scenes now catch
+  all 29 for what they are.
+- One of those scenes found a real fault: choosing where to run to, the Prime counted itself as a friend standing there, so where it was
+  looked safest and it often stayed. Fixed, and it no longer changes its mind half way.
+- Browser, with real mouse and keys: whole games won, lost and given up; both starts; a warning and the way to it; an
+  attack on Easy's base with equal numbers, which failed as it should. No console errors.
+- Still not played by a person, seen at real speed or heard.
