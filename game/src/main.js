@@ -19,8 +19,10 @@ import { Alerts, SHOW_MS } from './ui/alerts.js';
 import { comingUp, queueOf } from './ui/coming.js';
 import { controlsPage } from './ui/controls.js';
 import { Demo } from './ui/demo.js';
-import { gameMenu, outcome, resultPage } from './ui/gamePages.js';
-import { Hud, army, idleBuilders, primeOf } from './ui/hud.js';
+import { Ending } from './ui/ending.js';
+import { Finder, lookAt } from './ui/finding.js';
+import { gameMenu, resultPage } from './ui/gamePages.js';
+import { Hud, primeOf } from './ui/hud.js';
 import { DRAG_PX, Input, shield } from './ui/input.js';
 import { StartPage, fitTitle, titleBlock } from './ui/menu.js';
 import { TITLE, addressOf, choices, randomSeed, readAddress } from './ui/options.js';
@@ -56,7 +58,8 @@ const topbar = new TopBar($('econ'), (what) => {
 });
 const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap, onSweep: armSweep });
 const hud = new Hud({ bar: $('bar'), finders: $('finders'), notices: $('notices') }, TEAM_COLORS[PLAYER_TEAM], {
-  menu: openMenu, pause: togglePause, speed: nextSpeed, prime: findPrime, idle: findIdle, army: findArmy, goThere,
+  menu: openMenu, pause: togglePause, speed: nextSpeed,
+  prime: () => find('prime'), idle: () => find('idle'), army: () => find('army'), goThere: () => find('trouble'),
 });
 const tips = new Tips($('tip'));
 for (const id of ['econ', 'panel', 'bar', 'finders', 'notices', 'tip']) shield($(id));
@@ -68,6 +71,20 @@ const startPage = new StartPage({ onStart: startGame, onControls: openControls, 
 const alerts = new Alerts((w) => {
   sound.cue(w.prime ? 'mayday' : 'alarm');
   pings.push({ x: w.x, y: w.y, prime: w.prime, at: w.at });
+});
+const finder = new Finder({ camera, selection, alerts, say, disarm });
+const ending = new Ending({
+  camera, banner: $('verdict'),
+  onEnd: () => {
+    speed = 1;
+    disarm();
+    selection.clear(); // for the winner too: nothing in front of what there is to see
+    notice.until = 0;
+  },
+  onResult: (how) => {
+    sound.cue({ win: 'victory', loss: 'defeat', draw: 'standoff' }[how]);
+    openResult(true);
+  },
 });
 const pings = [];          // where the minimap shows trouble: { x, y, prime, at }
 const markers = [];        // where recent orders landed: { x, y, r, t, queue, kind, id }
@@ -87,7 +104,6 @@ let paused = false;        // by the player. A page over the game can stop it as
 let speed = 1;
 let wasStill = false;
 let clock = 0;             // ms of play so far, as the player lived it: it stops when the game does
-let ended = null;          // once it's over: { shown: has the result been, glide }
 let acc = 0;
 let last = performance.now();
 let lastDebug = 0;
@@ -100,8 +116,6 @@ const nextPaint = () => new Promise((resolve) => {
 
 const SPEEDS = [1, 2, 3];
 const STEP_BUDGET_MS = 30; // a frame stops stepping after this long: a slow machine runs slow, it doesn't choke
-const ENDING = 95;         // ticks between the end and the result: long enough to see it happen
-const GLIDE_MS = 700;
 
 /** Is time standing still? */
 const still = () => paused || pages.stops;
@@ -110,14 +124,8 @@ const inCharge = () => ready && !world.over?.beaten.includes(PLAYER_TEAM);
 /** Would leaving now throw a game away? */
 const atStake = () => ready && game.foe !== 'none' && !world.over;
 
-/** Go and look at a place on the map, near enough to see what's there. */
-function lookAt({ x, y }) {
-  if (camera.zoom < 0.5) camera.zoom = 0.55;
-  camera.centreOn(x, y);
-}
-
 /** Back to your own base, at a playable zoom. */
-const home = () => lookAt(world.map.starts[PLAYER_TEAM]);
+const home = () => lookAt(camera, world.map.starts[PLAYER_TEAM]);
 
 /** Begin a game: { seed, size, foe, start }. */
 async function startGame(want) {
@@ -162,7 +170,6 @@ function begin() {
   paused = false;
   speed = 1;
   clock = 0;
-  ended = null;
   scrapping = null;
   notice.until = 0;
   markers.length = pings.length = 0;
@@ -171,7 +178,7 @@ function begin() {
   alerts.reset();
   tips.reset();
   hud.reset();
-  $('verdict').hidden = true;
+  ending.reset();
   onResize();
   camera.setWorld(world.map.worldW, world.map.worldH);
   camera.zoom = 0.55;
@@ -218,7 +225,7 @@ function openControls() {
 /** The game menu; after the end, the result. */
 function openMenu() {
   if (!ready) return;
-  if (ended?.shown) {
+  if (ending.shown) {
     openResult(false);
     return;
   }
@@ -264,58 +271,9 @@ function nextSpeed() {
   if (ready) speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
 }
 
-// --- finding things ---
-
-/** Select these units, and nothing in hand that belonged to the others. */
-function pickOut(units) {
-  disarm();
-  selection.ids = new Set(idsOf(units));
-}
-
-function findPrime() {
-  const u = inCharge() && primeOf(world);
-  if (!u) return;
-  pickOut([u]);
-  lookAt(u);
-}
-
-/** The next idle builder after the one selected, round and round. */
-function findIdle() {
-  if (!inCharge()) return;
-  const list = idleBuilders(world), on = selection.sortedIds()[0] ?? 0;
-  const u = list.find((b) => b.id > on) ?? list[0];
-  if (!u) {
-    say('Every builder is busy');
-    return;
-  }
-  pickOut([u]);
-  lookAt(u);
-}
-
-/** Every fighting unit. If they're selected already, go to whoever is nearest the middle of them. */
-function findArmy() {
-  if (!inCharge()) return;
-  const units = army(world);
-  if (!units.length) {
-    say('No fighting units yet: a yard makes them');
-    return;
-  }
-  if (units.length === selection.ids.size && units.every((u) => selection.ids.has(u.id))) {
-    const mx = units.reduce((n, u) => n + u.x, 0) / units.length, my = units.reduce((n, u) => n + u.y, 0) / units.length;
-    lookAt(units.reduce((a, b) => (Math.hypot(b.x - mx, b.y - my) < Math.hypot(a.x - mx, a.y - my) ? b : a)));
-  }
-  pickOut(units);
-}
-
-/** Where the last warning was. */
-function goThere() {
-  const at = ready && alerts.place(world);
-  if (!at) {
-    if (ready) say('Nothing of yours has been attacked');
-    return;
-  }
-  lookAt(at);
-  alerts.last.seen = true;
+/** Find 'prime', 'idle', 'army' or 'trouble' (ui/finding.js). There's still trouble to look at once it's lost. */
+function find(what) {
+  if (what === 'trouble' ? ready : inCharge()) finder[what](world);
 }
 
 function onKey(e) {
@@ -333,10 +291,10 @@ function onKey(e) {
   else if (e.code === 'KeyN') askNewMap();
   else if (e.code === 'KeyP') togglePause();
   else if (e.code === 'KeyT') nextSpeed();
-  else if (e.code === 'KeyQ') findPrime();
-  else if (e.code === 'KeyE') findIdle();
-  else if (e.code === 'KeyZ') findArmy();
-  else if (e.code === 'Space') goThere();
+  else if (e.code === 'KeyQ') find('prime');
+  else if (e.code === 'KeyE') find('idle');
+  else if (e.code === 'KeyZ') find('army');
+  else if (e.code === 'Space') find('trouble');
   else if (e.code === 'KeyG') renderer.showGrid = !renderer.showGrid;
   else if (e.code === 'Escape') {
     if (input.dropDrawing()) return; // the line or the circle, not the tool
@@ -781,7 +739,7 @@ function stepWorld(quiet = false) {
   alerts.look(world, camera, clock);
   tips.step(world, selection, clock);
   if (!quiet) sound.play(world, camera);
-  if (world.over) afterEnd();
+  ending.step(world);
 }
 
 /** The opponent's turn. If it trips up, say so for whoever is looking, and go on: a frozen game is worse than a slow-witted foe. */
@@ -796,48 +754,6 @@ function think() {
 }
 const tripped = new Set();
 
-const VERDICTS = {
-  win: { prime: 'Their Prime has fallen', resigned: 'They have given up' },
-  loss: { prime: 'Your Prime has fallen', resigned: 'You have given up' },
-  draw: { prime: 'Both Primes have fallen', resigned: 'Both sides have given up' },
-};
-
-/** It's over. First a moment to see it: at normal speed, looking at the Prime that fell. Then the result. */
-function afterEnd() {
-  const { over } = world;
-  if (!ended) {
-    ended = { shown: false, glide: null };
-    speed = 1;
-    disarm();
-    selection.clear(); // for the winner too: nothing in front of what there is to see
-    notice.until = 0;
-    $('verdict').textContent = VERDICTS[outcome(over)][over.why];
-    $('verdict').hidden = false;
-    const fell = world.events.filter((e) => e.type === 'death' && e.unit === 'prime' && over.beaten.includes(e.team)).sort((a, b) => a.team - b.team)[0];
-    if (fell && !nearMiddle(fell)) ended.glide = { x0: camera.x, y0: camera.y, x: fell.x, y: fell.y, t: 0 };
-  }
-  if (ended.shown || world.tick < over.tick + ENDING) return;
-  ended.shown = true;
-  $('verdict').hidden = true;
-  sound.cue({ win: 'victory', loss: 'defeat', draw: 'standoff' }[outcome(over)]);
-  openResult(true);
-}
-
-/** Is a place well inside the view? */
-function nearMiddle({ x, y }) {
-  const p = camera.worldToScreen(x, y);
-  return Math.abs(p.x / camera.viewW - 0.5) < 0.35 && Math.abs(p.y / camera.viewH - 0.5) < 0.32;
-}
-
-/** Carry the view over to where the Prime fell. */
-function glide(dt) {
-  const g = ended?.glide;
-  if (!g) return;
-  g.t = calm() ? 1 : Math.min(1, g.t + dt / GLIDE_MS);
-  const k = g.t * g.t * (3 - 2 * g.t);
-  camera.centreOn(g.x0 + (g.x - g.x0) * k, g.y0 + (g.y - g.y0) * k);
-  if (g.t >= 1) ended.glide = null;
-}
 addEventListener('resize', onResize);
 onResize();
 
@@ -890,7 +806,7 @@ function runFrame(now) {
       steps++;
     }
     if (acc >= TICK_MS) acc %= TICK_MS; // it can't keep up: let the time go
-    glide(dt);
+    ending.frame(dt);
   }
   const s1 = performance.now();
   renderer.hoverTile = -1;
