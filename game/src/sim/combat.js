@@ -16,7 +16,8 @@ import { UNIT_DEFS, BUILDING_DEFS } from './defs.js';
 import { heightAt, groundZ } from './map.js';
 import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
 import { SEA_LEVEL, TILE } from './constants.js';
-import { footprintDist2 } from './movement.js';
+import { follow } from './repath.js';
+import { defOf, footprintDist2 } from './common.js';
 
 const CELL = 128;                 // spatial hash cell for target and hit searches, world units
 const MAX_RADIUS = 16;            // no unit is wider than this
@@ -28,15 +29,11 @@ const SCAN_TICKS = 6;             // look for a (better) target this often, plus
 const SCAN_BEST = 6;              // try this many of the best candidates against the terrain
 const KEEP_TARGET = 0.75;         // a target already chosen counts as this much closer
 const CHASE_IN = 0.93;            // a chase ends once this far inside the weapon's range
-const CHASE_REPATH = 16;          // ticks between new paths to a target that moved
 const LOS_STEP = 10;              // world units between line-of-sight samples
 const SHOT_STEP = 9;              // and between terrain samples along a shot's path
 const OVERFLY = 1.2;              // a direct shot that hits nothing goes this far past its range
 const RIM = 0.2;                  // share of splash damage left at the rim
 const STEADY_SPEED = 0.05;        // slower than this (per tick) counts as standing still
-
-/** The definition of anything that can be shot at. */
-const defOf = (t) => (t.kind === 'building' ? BUILDING_DEFS[t.type] : UNIT_DEFS[t.type]);
 
 export class Combat {
   constructor(world) {
@@ -90,10 +87,13 @@ export class Combat {
       u.halt = true;
       u.target = 0;
       u.face = atan2(order.y - u.y, order.x - u.x);
-      this.traverse(u, wp, u.face, false);
-      this.coolGun(u, wp);
-      return;
+      if (wp) {
+        this.traverse(u, wp, u.face, false);
+        this.coolGun(u, wp);
+      }
     }
+    if (!wp) u.turret = u.angle; // a builder without a gun: nothing to point
+    if (!wp || u.halt) return;
     while (order && order.kind === 'attack' && !w.byId.has(order.target)) {
       w.mover.nextOrder(u); // it's dead: on to the next order
       order = u.orders[0];
@@ -117,12 +117,13 @@ export class Combat {
       } else if (this.tooClose(u, wp, foe)) {
         u.halt = true; // under its minimum range: walking up to it won't help
       } else {
-        this.chase(u, def, order, foe.id);
+        follow(w, u, order);
       }
     }
     if (!t) t = this.autoTarget(u, wp, order);
     if (t && order && order.kind === 'attackMove') u.halt = true;
-    u.wasHalted = u.halt;
+    // Builders going to a job keep their own count of when they have stopped (construction.js).
+    if (!order || (order.kind !== 'build' && order.kind !== 'help')) u.wasHalted = u.halt;
 
     const standing = u.halt || !order;
     let aimed = false;
@@ -331,17 +332,6 @@ export class Combat {
     return n;
   }
 
-  /** Keep a path to a moving target fresh. Everyone after one target repaths together and shares the field. */
-  chase(u, def, order, targetId) {
-    const w = this.world;
-    if (u.direct || (w.tick + targetId) % CHASE_REPATH !== 0) return;
-    const grid = w.grids[def.cls];
-    const comp = grid.compAt(u.x, u.y);
-    if (comp < 0) return;
-    const goal = grid.nearestInComp(order.x, order.y, comp);
-    if (goal >= 0 && goal !== order.field.goal) order.field = w.fields.get(def.cls, goal);
-  }
-
   // --- aiming ---
 
   /** Where to point to hit a unit, leading it if it moves. Fills this.aim. */
@@ -475,7 +465,7 @@ export class Combat {
       ? this.canHit(u, sp, foe, slack)
       : this.canReach(u, sp, order.x, order.y, ground, z, 0, slack);
     if (!inReach) {
-      if (foe) this.chase(u, def, order, foe.id);
+      if (foe) follow(w, u, order);
       u.wasHalted = false;
       return false;
     }

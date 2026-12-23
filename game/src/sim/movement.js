@@ -13,6 +13,7 @@ import { UNIT_DEFS, BUILDING_DEFS } from './defs.js';
 import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
 import { UNREACHABLE, STEP_COST } from './flowfield.js';
 import { hash2i } from './rng.js';
+import { idle, edgeDist2 } from './common.js';
 
 const CELL = 64;                 // spatial hash cell, world units (bigger than any two radii)
 const RETARGET_TICKS = 4;        // re-pick the steering point this often
@@ -239,8 +240,8 @@ export class Mover {
               dy /= d;
             }
             const push = Math.min((min - d) * PUSH_RATE, PUSH_MAX);
-            const mu = du.mass * (u.orders.length ? 1 : IDLE_WEIGHT);
-            const mo = dO.mass * (o.orders.length ? 1 : IDLE_WEIGHT);
+            const mu = du.mass * (idle(u) ? IDLE_WEIGHT : 1);
+            const mo = dO.mass * (idle(o) ? IDLE_WEIGHT : 1);
             const su = push * mo / (mu + mo), so = push * mu / (mu + mo);
             px[i] -= dx * su;
             py[i] -= dy * su;
@@ -338,29 +339,21 @@ export class Mover {
 
   /** Is there any way for a unit to get within reach of what its order is about? */
   canGetTo(u, def, order) {
-    const w = this.world, grid = w.grids[def.cls];
-    let place = w.byId.get(order.target), reach = def.weapon.range;
+    const w = this.world, grid = w.grids[def.cls], work = order.kind === 'build' || order.kind === 'help';
+    let place = w.byId.get(order.target);
     if (order.kind === 'build') place = { x: order.x, y: order.y, w: BUILDING_DEFS[order.building].w, h: BUILDING_DEFS[order.building].h };
-    if (order.kind === 'build' || order.kind === 'help') reach = def.buildRange;
-    else if (!place || place.kind !== 'building') return grid.compAt(order.x, order.y) === grid.compAt(u.x, u.y);
+    if (!work && (!place || place.kind !== 'building')) return grid.compAt(order.x, order.y) === grid.compAt(u.x, u.y);
     if (!place) return false;
     // A building stands on tiles nobody can walk on, so go by the end of the path: is that close enough?
-    const goal = order.field.goal;
+    const reach = work ? def.buildRange : def.weapon.range, goal = order.field.goal;
     const gx = ((goal % grid.W) + 0.5) * TILE, gy = (Math.floor(goal / grid.W) + 0.5) * TILE;
-    return footprintDist2(place, gx, gy) <= reach * reach;
+    return edgeDist2(place, gx, gy) <= reach * reach;
   }
 
   nextOrder(u) {
     u.orders.shift();
     beginLeg(u, this.world.tick);
   }
-}
-
-/** Squared distance from a point to the nearest point of a building's footprint. */
-export function footprintDist2(b, x, y) {
-  const dx = Math.max(0, Math.abs(x - b.x) - (b.w * TILE) / 2);
-  const dy = Math.max(0, Math.abs(y - b.y) - (b.h * TILE) / 2);
-  return dx * dx + dy * dy;
 }
 
 /** Reset steering state for a unit's new current order. */

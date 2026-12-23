@@ -7,7 +7,7 @@
 
 import { TICK_RATE } from './constants.js';
 import { BUILDING_DEFS, UNIT_DEFS, START_STOCK, START_ROOM } from './defs.js';
-import { finished } from './buildings.js';
+import { finished } from './common.js';
 
 export class Economy {
   constructor(world) {
@@ -21,6 +21,7 @@ export class Economy {
         alloyIn: 0, powerIn: 0,                                   // made, a second
         alloyOut: 0, powerOut: 0,                                 // wanted, a second
         alloyShare: 1, powerShare: 1,                             // how much of that there was, 0..1
+        gunOut: 0, gunShare: 1,                                   // what guns want (powerOut has it too), and how much of it they get
       });
     }
   }
@@ -39,6 +40,13 @@ export class Economy {
     }
   }
 
+  /** Power a second a building is making as things stand: its own, its neighbours' help and the wind. */
+  powerOf(b) {
+    const { makes, wind } = BUILDING_DEFS[b.type];
+    if (!finished(b)) return 0;
+    return (makes.power + wind * this.world.wind) * (1 + (b.bonus.generatorPower ?? 0));
+  }
+
   countIncome() {
     for (const e of this.teams) {
       e.alloyIn = 0;
@@ -48,7 +56,7 @@ export class Economy {
       if (!finished(b)) continue;
       const e = this.teams[b.team], { makes, role } = BUILDING_DEFS[b.type];
       e.alloyIn += makes.alloy * (role === 'extractor' ? b.richness : 1) * (1 + (b.bonus.extractorAlloy ?? 0));
-      e.powerIn += makes.power * (1 + (b.bonus.generatorPower ?? 0));
+      e.powerIn += this.powerOf(b);
     }
     for (const u of this.world.entities) {
       const { makes } = UNIT_DEFS[u.type];

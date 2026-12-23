@@ -9,12 +9,16 @@
 // only close to the change, and slides along whatever is in the way.
 //
 // Orders further down a queue are looked at when they come up.
+//
+// Orders about something that moves (attack, and help for a unit) have their
+// path worked out again every so often: see follow.
 
 import { TILE } from './constants.js';
 import { UNIT_DEFS } from './defs.js';
 import { wallMargin } from './movement.js';
 
 const REDO_PER_TICK = 1; // flow fields, at about 2 ms each on a medium map, 4 on a large one
+const FOLLOW_TICKS = 16; // between new paths to a target that moved
 
 export function keepPaths(world) {
   let budget = REDO_PER_TICK;
@@ -47,6 +51,16 @@ export function keepPaths(world) {
     u.progMode = -1;
     u.progTick = world.tick;
   }
+}
+
+/** Keep a path to a moving target fresh. Everyone after one target repaths in the same tick and shares the field. */
+export function follow(world, u, order) {
+  if (u.direct || (world.tick + order.target) % FOLLOW_TICKS !== 0) return;
+  const { cls } = UNIT_DEFS[u.type], grid = world.grids[cls];
+  const comp = grid.compAt(u.x, u.y);
+  if (comp < 0) return;
+  const goal = grid.nearestInComp(order.x, order.y, comp);
+  if (goal >= 0 && goal !== order.field.goal) order.field = world.fields.get(cls, goal);
 }
 
 const tileX = (world, i) => ((i % world.map.W) + 0.5) * TILE;

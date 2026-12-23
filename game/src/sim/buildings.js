@@ -8,8 +8,10 @@ import { TILE, SEA_LEVEL } from './constants.js';
 import { BUILDING_DEFS, BUILD_SLOPE, NEIGHBOUR_RULES, UNIT_DEFS, CLASS_NAMES } from './defs.js';
 import { groundZ } from './map.js';
 import { wallMargin } from './movement.js';
+import { finished } from './common.js';
+import { atan2 } from './fmath.js';
 
-const SNAP_TILES = 3;            // an Extractor jumps to a deposit this close to the cursor
+const SNAP_TILES = 3;            // an Extractor jumps to a deposit, and a Geothermal Tap to a vent, this close to the cursor
 const DEPOSIT = 1, RIFT = 2, VENT = 3;
 
 // A side's starting base: a small cluster behind its start, [type, tiles right,
@@ -19,9 +21,6 @@ const BASE_EXTRACTORS = 2;
 const BASE_BEHIND = 5.5;         // tiles from the start, away from the map centre
 const BASE_SEARCH = 16;          // how far round there to look for room
 const SPOT_SEARCH = 12;          // tiles to look for somewhere to stand
-
-/** Is a building finished? */
-export const finished = (b) => b.built >= 1;
 
 export class Plots {
   constructor(world) {
@@ -65,11 +64,11 @@ export class Plots {
       ty: Math.min(this.H - def.h, Math.max(0, ty)),
     });
     const plain = fit(Math.round(x / TILE - def.w / 2), Math.round(y / TILE - def.h / 2));
-    if (def.role !== 'extractor') return plain;
+    if (!def.on) return plain;
 
-    // Of every way to cover a deposit in reach: one that's allowed, then the nearest.
+    // Of every way to cover a deposit (or vent) in reach: one that's allowed, then the nearest.
     let best = plain, bestOk = false, bestD = Infinity;
-    for (const p of this.world.map.deposits) {
+    for (const p of this.sources(def)) {
       const px = p.x - x, py = p.y - y;
       if (px * px + py * py > (SNAP_TILES * TILE) * (SNAP_TILES * TILE)) continue;
       for (let ty = p.ty - def.h + 1; ty <= p.ty; ty++) {
@@ -98,12 +97,11 @@ export class Plots {
     if (!def || !Number.isInteger(tx) || !Number.isInteger(ty)) return { ok: false, why: 'No such building', tiles: [], strip: [] };
     const tiles = [], strip = [];
     let why = '';
-    const digs = def.role === 'extractor';
-    if (digs && !this.depositUnder(def, tx, ty)) why = 'Needs an Alloy deposit';
+    if (def.on && !this.sourceUnder(def, tx, ty)) why = def.on === 'deposit' ? 'Needs an Alloy deposit' : 'Needs a geothermal vent';
     const bare = why !== '';
     for (let y = ty; y < ty + def.h; y++) {
       for (let x = tx; x < tx + def.w; x++) {
-        const wrong = this.tileTrouble(x, y, digs);
+        const wrong = this.tileTrouble(x, y, def.on);
         tiles.push(!wrong && !bare);
         why ||= wrong;
       }
@@ -121,8 +119,8 @@ export class Plots {
     return { ok: why === '', why, tiles, strip };
   }
 
-  /** What stops a building using this tile, or ''. */
-  tileTrouble(x, y, digs) {
+  /** What stops a building using this tile, or ''. `on`: what it is meant to cover, if anything. */
+  tileTrouble(x, y, on) {
     if (!this.inMap(x, y)) return 'Off the map';
     const { map } = this.world, i = y * this.W + x;
     if (this.owner[i]) return 'Something is built there';
@@ -130,17 +128,22 @@ export class Plots {
     if (map.heights[i] < SEA_LEVEL) return 'Under water';
     if (map.slope[i] > BUILD_SLOPE) return 'Too steep';
     switch (this.feature[i]) {
-      case DEPOSIT: return digs ? '' : 'Only an Extractor goes on a deposit';
+      case DEPOSIT: return on === 'deposit' ? '' : 'Only an Extractor goes on a deposit';
       case RIFT: return 'On a Rift vent';
-      case VENT: return 'On a geothermal vent';
+      case VENT: return on === 'vent' ? '' : 'Only a Geothermal Tap goes on a geothermal vent';
       default: return '';
     }
   }
 
-  /** The richest deposit a footprint covers, or null. */
-  depositUnder(def, tx, ty) {
+  /** The places a building of this kind has to cover one of. */
+  sources(def) {
+    return def.on === 'deposit' ? this.world.map.deposits : this.world.map.vents;
+  }
+
+  /** The one a footprint covers (the richest, for deposits), or null. */
+  sourceUnder(def, tx, ty) {
     let best = null;
-    for (const p of this.world.map.deposits) {
+    for (const p of this.sources(def)) {
       if (p.tx < tx || p.ty < ty || p.tx >= tx + def.w || p.ty >= ty + def.h) continue;
       if (!best || p.richness > best.richness) best = p;
     }
@@ -210,17 +213,26 @@ export class Plots {
     if (!def) throw new Error(`unknown building type ${type}`);
     if (!this.inMap(tx, ty) || !this.inMap(tx + def.w - 1, ty + def.h - 1)) throw new Error(`${type} at ${tx},${ty} is off the map`);
     const x = (tx + def.w / 2) * TILE, y = (ty + def.h / 2) * TILE;
-    const deposit = def.role === 'extractor' ? this.depositUnder(def, tx, ty) : null;
+    const deposit = def.on === 'deposit' ? this.sourceUnder(def, tx, ty) : null;
     const b = {
       id: w.nextId++, kind: 'building', type, team, tx, ty, w: def.w, h: def.h,
       x, y, z: this.baseHeight(def, tx, ty),
       hp: def.hp, built, dmgIn: 0, dead: false,
-      effort: 0,            // work rate of the builders on it this tick
+      effort: 0,            // work rate of the builders on it this tick, whatever they are doing to it
       richness: deposit ? deposit.richness : 0, // Extractors: how good the deposit is
       links: [], bonus: {},
       queue: [], progress: 0, working: false,
       rally: { x, y },
     };
+    if (def.weapon) {
+      // A turret: the same as on a unit (see spawnUnit). It starts out facing the middle of
+      // the map, and a plain gun has its first shot still to load.
+      b.angle = atan2(w.map.worldH / 2 - y, w.map.worldW / 2 - x);
+      b.turret = b.prevTurret = b.angle;
+      b.target = b.scanAt = 0;
+      b.cool = def.weapon.rotary ? 0 : def.weapon.reloadT;
+      b.spin = b.heat = b.vent = 0;
+    }
     if (def.exit) {
       // Just past the strip, unless that is off the map.
       const e = def.exit;

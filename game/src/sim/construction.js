@@ -1,20 +1,27 @@
 // Builders and factories at work, one tick at a time, after combat: who is
-// standing at which site, what each job would use, and (once the economy has
+// standing at which job, what each job would use, and (once the economy has
 // said how much of that it can have) how far each one gets.
 //
 // A builder walks to a `build` order's place like an attacker to its target,
 // and stops in range. The site goes up as soon as nobody is standing there, and
-// from then on the order is a `help` order: carry on with that building.
+// from then on the order is a `help` order.
+//
+// A `help` order does whatever its target needs just then: carry on with a site,
+// repair what is damaged, speed up a factory. So everybody at one target is doing
+// the same thing in any one tick, and one number, `effort`, holds what their work
+// adds up to. What it needs can change from tick to tick.
 
 import { TILE, TICK_RATE } from './constants.js';
-import { BUILDING_DEFS, UNIT_DEFS } from './defs.js';
+import { BUILDING_DEFS, UNIT_DEFS, REPAIR_SHARE, SCRAP_SHARE } from './defs.js';
 import { QUARTER_TURN } from './fmath.js';
 import { groundZ } from './map.js';
-import { finished } from './buildings.js';
-import { wallMargin, footprintDist2 } from './movement.js';
+import { wallMargin } from './movement.js';
+import { follow } from './repath.js';
+import { defOf, finished, edgeDist2, idle, standsAt } from './common.js';
 
 const SITE_HEALTH = 0.1;     // share of its health a site has when it's started; the rest comes with the work
 const DONE = 1 - 1e-9;       // near enough: hundreds of small steps don't add up to exactly 1
+const FOLLOW_IN = 0.7;       // a builder after a unit that walks about gets this far inside its range before it stops
 const EXIT_GAP = 2;          // world units between a new bot and whoever is standing on the strip
 const RALLY_GAP = 26;        // between the places new bots stop at
 const RALLY_RINGS = 6;
@@ -29,57 +36,108 @@ export class Construction {
 
   step() {
     const w = this.world, jobs = [];
+    this.takeDown();
     for (const b of w.buildings) {
       b.effort = 0;
       b.working = false;
     }
+    for (const u of w.entities) u.effort = 0;
     for (const u of w.entities) if (UNIT_DEFS[u.type].builds) this.tend(u);
+    const add = (job) => { if (job) jobs.push(job); };
     for (const b of w.buildings) {
-      const job = finished(b) ? this.factoryJob(b) : this.siteJob(b);
-      if (job) jobs.push(job);
+      if (!finished(b)) {
+        add(this.siteJob(b));
+        continue;
+      }
+      add(this.repairJob(b));
+      add(this.factoryJob(b));
     }
+    for (const u of w.entities) add(this.repairJob(u));
     w.economy.step(jobs);
-    let done = false;
+
+    const done = [];
+    let built = false;
     for (const j of jobs) {
-      if (j.site) done = this.raiseSite(j) || done;
-      else j.b.progress = Math.min(1, j.b.progress + j.part * j.rate);
+      if (j.kind === 'make') j.on.progress = Math.min(1, j.on.progress + j.part * j.rate);
+      else if (j.kind === 'repair' ? this.mend(j) : this.raiseSite(j)) done.push(j.on.id);
+      if (j.kind === 'build' && finished(j.on)) built = true;
     }
-    if (done) w.plots.relink();
+    if (built) w.plots.relink();
+    if (done.length) for (const u of w.entities) if (done.includes(u.building)) this.carryOn(u);
     for (const b of w.buildings) if (b.queue.length && b.progress >= DONE) this.release(b);
   }
 
   // --- builders ---
 
-  /** One builder: is it at its site, and working? Sets u.building, and u.halt while it's in place. */
+  /** What a builder of this side would do about a unit or a building: 'build', 'repair', 'assist', or '' for nothing. */
+  needsHelp(team, id) {
+    const o = this.world.byId.get(id);
+    if (!o || o.team !== team) return '';
+    if (o.kind === 'building' && !finished(o)) return 'build';
+    if (o.hp < defOf(o).hp) return 'repair';
+    return o.kind === 'building' && BUILDING_DEFS[o.type].builds ? 'assist' : '';
+  }
+
+  /** What there is still to do about a builder's own help order; '' if it's over. */
+  taskOf(u, order) {
+    const task = this.needsHelp(u.team, order.target);
+    if (order.building) return task === 'build' ? task : ''; // it was an order to put this up, and no more than that
+    // Assisting never ends by itself, so it makes way for later orders when there's nothing to make.
+    if (task === 'assist' && u.orders.length > 1 && !this.world.byId.get(order.target).queue.length) return '';
+    return task;
+  }
+
+  /** One builder: is it in place, and working? Sets u.building and u.task, and u.halt while it's in place. */
   tend(u) {
     const w = this.world, def = UNIT_DEFS[u.type];
     u.building = 0;
+    u.task = '';
     if (!w.combat) u.halt = false; // combat clears it otherwise
     for (;;) {
       const order = u.orders[0];
       if (!order || (order.kind !== 'build' && order.kind !== 'help')) return;
+      u.halt = false;
       const site = this.siteOf(u, order);
       if (!site) {
         w.mover.nextOrder(u); // finished, gone, or no longer allowed
         continue;
       }
-      if (footprintDist2(site, u.x, u.y) > def.buildRange * def.buildRange) return;
+      // A unit may walk off while it's being repaired. Going right up to it before
+      // stopping, and staying till it's out of range, beats stopping and starting.
+      const reach = def.buildRange * (site.kind === 'unit' && !u.wasHalted ? FOLLOW_IN : 1);
+      u.wasHalted = edgeDist2(site, u.x, u.y) <= reach * reach;
+      if (!u.wasHalted) {
+        if (site.kind === 'unit') follow(w, u, order);
+        return;
+      }
       u.halt = true;
       if (u.speed > 0) return; // still pulling up
       if (order.kind === 'build' && !this.start(u, order)) return;
-      const b = w.byId.get(order.target);
-      u.building = b.id;
-      b.effort += def.workRate;
+      const on = w.byId.get(order.target);
+      u.building = on.id;
+      u.task = this.taskOf(u, order);
+      on.effort += def.workRate;
       return;
     }
   }
 
-  /** What a build or help order is about: a building, or the place for one. Null if there's nothing left to do. */
+  /** Something is finished, or whole again: its builders see what's next, there or in their orders. */
+  carryOn(u) {
+    u.task = this.taskOf(u, u.orders[0]);
+    if (u.task) return;
+    u.building = 0;
+    this.world.mover.nextOrder(u);
+  }
+
+  /** What a build or help order is about: a unit, a building, or the place for one. Null if there's nothing left to do. */
   siteOf(u, order) {
     const w = this.world;
     if (order.kind === 'help') {
-      const b = w.byId.get(order.target);
-      return b && b.team === u.team && !finished(b) ? b : null;
+      if (!this.taskOf(u, order)) return null;
+      const o = w.byId.get(order.target);
+      order.x = o.x;
+      order.y = o.y;
+      return o;
     }
     // Somebody else on our side may have started this very building.
     const b = w.plots.sameSite(u.team, order.building, order.tx, order.ty);
@@ -103,7 +161,7 @@ export class Construction {
         const to = w.plots.spotBeside(u, tx, ty, def.w, def.h, u.x, u.y);
         const field = to && w.fieldTowards(u, u.x, u.y, to.x, to.y);
         if (field) {
-          u.halt = false;
+          u.halt = u.wasHalted = false;
           w.cutIn(u, { kind: 'move', x: to.x, y: to.y, field, target: 0, exact: true });
         }
       }
@@ -118,17 +176,18 @@ export class Construction {
     return true;
   }
 
-  /** Idle units of this side standing on a rectangle of tiles step off it. */
+  /** Idle units of this side standing on a rectangle of tiles step off it. One told to hold goes on holding, there. */
   clearOff(team, units, tx, ty, tw, th) {
     const w = this.world, shared = {};
     for (const u of units) {
-      if (u.team !== team || u.orders.length) continue;
+      if (u.team !== team || !idle(u)) continue;
       const to = w.plots.spotBeside(u, tx, ty, tw, th, u.x, u.y);
       if (!to) continue;
       // They can all see where they're going, so one field a region does for everybody.
       const { cls } = UNIT_DEFS[u.type], key = `${cls} ${w.grids[cls].compAt(u.x, u.y)}`;
       const field = (shared[key] ??= w.fieldTowards(u, u.x, u.y, to.x, to.y));
-      if (field) w.giveOrder(u, { kind: 'move', x: to.x, y: to.y, field, target: 0 }, false);
+      // One that is off answering fire goes on with that afterwards.
+      if (field) w.cutIn(u, { kind: 'move', x: to.x, y: to.y, field, target: 0, exact: true });
     }
   }
 
@@ -138,7 +197,16 @@ export class Construction {
     if (!b.effort) return null;
     const def = BUILDING_DEFS[b.type];
     const part = Math.min(1 - b.built, b.effort / (def.work * TICK_RATE));
-    return { site: true, b, part, team: b.team, alloy: def.cost.alloy * part, power: def.cost.power * part, rate: 0 };
+    return { kind: 'build', on: b, part, team: b.team, alloy: def.cost.alloy * part, power: def.cost.power * part, rate: 0 };
+  }
+
+  /** Putting health back: `part` is the share of the whole. */
+  repairJob(o) {
+    if (!o.effort) return null;
+    const { hp, cost, work } = defOf(o);
+    if (o.hp >= hp) return null; // its builders are here for something else
+    const part = Math.min(1 - o.hp / hp, o.effort / (work * REPAIR_SHARE * TICK_RATE));
+    return { kind: 'repair', on: o, part, team: o.team, alloy: cost.alloy * REPAIR_SHARE * part, power: cost.power * REPAIR_SHARE * part, rate: 0 };
   }
 
   factoryJob(b) {
@@ -148,16 +216,17 @@ export class Construction {
     if (!b.queue.length || b.progress >= DONE) return null; // nothing to do, or waiting for room outside
     b.working = true;
     const { cost, work } = UNIT_DEFS[b.queue[0]];
-    const part = Math.min(1 - b.progress, def.workRate / (work * TICK_RATE));
+    const helpers = b.hp >= def.hp ? b.effort : 0; // damaged, they are repairing it instead
+    const part = Math.min(1 - b.progress, (def.workRate + helpers) / (work * TICK_RATE));
     return {
-      site: false, b, part, team: b.team, rate: 0,
+      kind: 'make', on: b, part, team: b.team, rate: 0,
       alloy: cost.alloy * part * (1 - (b.bonus.factoryAlloy ?? 0)),
       power: cost.power * part * (1 - (b.bonus.factoryPower ?? 0)),
     };
   }
 
   /** Put a tick's work into a site. True if that finished it. */
-  raiseSite({ b, part, rate }) {
+  raiseSite({ on: b, part, rate }) {
     const w = this.world, def = BUILDING_DEFS[b.type];
     const before = siteHealth(def, b.built);
     b.built += part * rate;
@@ -166,12 +235,36 @@ export class Construction {
     if (!finished(b)) return false;
     if (b.hp > def.hp - 1e-6) b.hp = def.hp; // never been hit: exactly full
     w.events.push({ type: 'built', id: b.id, team: b.team, building: b.type, x: b.x, y: b.y, z: b.z });
-    for (const u of w.entities) {
-      if (u.building !== b.id) continue;
-      u.building = 0;
-      w.mover.nextOrder(u);
-    }
     return true;
+  }
+
+  /** Put a tick's repairs into a unit or a building. True if it's whole again. */
+  mend({ on: o, part, rate }) {
+    const w = this.world, { hp } = defOf(o);
+    o.hp += hp * part * rate;
+    if (o.hp < hp * DONE) return false;
+    o.hp = hp;
+    w.events.push({ type: 'repaired', id: o.id, team: o.team, x: o.x, y: o.y, z: o.kind === 'building' ? o.z : groundZ(w.map, o.x, o.y) });
+    return true;
+  }
+
+  /**
+   * Buildings told to come down (world.scrapping) do so quietly, and give back
+   * some of their Alloy. This comes after the tick's damage, so one that was
+   * shot to pieces first gives nothing, and before anybody works on it again.
+   */
+  takeDown() {
+    const w = this.world, gone = [];
+    for (const b of w.scrapping) {
+      if (b.dead) continue; // or it was in the list twice
+      b.dead = true;
+      gone.push(b);
+      const def = BUILDING_DEFS[b.type];
+      w.econ[b.team].alloy += SCRAP_SHARE * def.cost.alloy * b.built * Math.min(1, b.hp / siteHealth(def, b.built));
+      w.events.push({ type: 'scrapped', id: b.id, team: b.team, building: b.type, x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, built: b.built });
+    }
+    w.scrapping.length = 0;
+    if (gone.length) w.plots.clear(gone);
   }
 
   // --- factories ---
@@ -226,7 +319,7 @@ export class Construction {
     }
     const ends = [];
     for (const o of w.entities) {
-      if (o !== u) ends.push(o.orders.length ? o.orders[o.orders.length - 1] : o);
+      if (o !== u) ends.push(standsAt(o));
     }
     let x = gx, y = gy;
     const free = (px, py) => {
