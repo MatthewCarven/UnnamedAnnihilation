@@ -1,7 +1,33 @@
 // The computer opponent. It plays like a player: it reads the world, and changes it
 // only by submitting its own side's commands. See docs/m4-step1.md.
 //
+//   levels.js     the numbers that make a level, and a temperament
+//   land.js       the lie of the land: distances, the road, what can be built on
+//   view.js       what it sees at each look: who is where, and how strong
+//   places.js     where buildings go
+//   economy.js    what to put up next, and who does it
+//   factories.js  what to make
+//   army.js       the reserve, defence, when and where to attack
+//   group.js      an attack or a raid under way
+//   prime.js      looking after the Prime
+//
+// It thinks in rounds. A round starts with a look at everything, and is then worked off one
+// chore a tick, so no tick has much to do. Orders that need a path go out one a tick too:
+// working out a path is the dearest thing a tick can be asked for.
+//
 // Same rules as src/sim/: no DOM, no clocks, no Math.random, no engine-rounded Math.
+
+import { TICK_RATE } from '../sim/constants.js';
+import { UNIT_DEFS } from '../sim/defs.js';
+import { Rng, hash2i } from '../sim/rng.js';
+import { SKILL, TEMPERS } from './levels.js';
+import { Land, apart } from './land.js';
+import { View } from './view.js';
+import { Places } from './places.js';
+import { Economy } from './economy.js';
+import { Factories } from './factories.js';
+import { Army } from './army.js';
+import { PrimeMind } from './prime.js';
 
 /** Easiest first. `about` is for the menu. */
 export const LEVELS = Object.freeze([
@@ -10,13 +36,109 @@ export const LEVELS = Object.freeze([
   { key: 'hard', name: 'Hard', about: 'Quick, greedy and hard to shake off' },
 ].map(Object.freeze));
 
+const SURVEY = 3 * TICK_RATE;       // between looks at what changes slowly
+const SCARED = 360;                 // a builder runs from fighters this near
+
 export class Opponent {
   constructor(world, team, level = 'normal') {
     this.world = world;
     this.team = team;
     this.level = level;
+    this.skill = SKILL[level] ?? SKILL.normal;
+    const rank = LEVELS.findIndex((l) => l.key === level);
+    this.rng = new Rng(hash2i(team + 1, rank + 2, world.seed ^ 0x3a7e51c9));
+    this.temper = this.rng.pick(TEMPERS);
+
+    this.chores = [];
+    this.outbox = [];          // orders waiting for a tick of their own
+    this.fleeing = new Set();  // builders who have better things to do than build
+    this.nextLook = 0;
+    this.nextSurvey = 0;
+    this.land = new Land(world, team);
+    this.view = new View(world, team, this.land);
+    this.places = new Places(world, team, this.land);
+    this.economy = new Economy(this);
+    this.army = new Army(this);
+    this.factories = new Factories(this);
+    this.prime = new PrimeMind(this);
   }
 
   /** Once before every tick of the world. */
-  think() {}
+  think() {
+    const { world } = this;
+    if (world.over) return;
+    if (this.outbox.length) {
+      this.submit(this.outbox.shift());
+      return;
+    }
+    if (!this.chores.length) {
+      if (world.tick < this.nextLook) return;
+      this.nextLook = world.tick + this.skill.look;
+      this.chores = this.round();
+    }
+    this.chores.shift()();
+  }
+
+  /** A round's chores: look, look after what can't wait, then the army, then the base. */
+  round() {
+    const { view, army, economy, skill } = this, chores = [];
+    chores.push(() => {
+      this.fleeing.clear();
+      view.look();
+    });
+    chores.push(() => {
+      this.prime.run();
+      this.scatter();
+    });
+    chores.push(() => army.defend());
+    for (const g of army.groups) chores.push(() => army.lead(g));
+    chores.push(() => {
+      army.muster();
+      army.launch();
+    });
+    if (this.world.tick >= this.nextSurvey) {
+      this.nextSurvey = this.world.tick + SURVEY;
+      chores.push(() => view.survey());
+    }
+    chores.push(() => economy.plan());
+    for (let k = 0; k < skill.hands; k++) chores.push(() => economy.hand(1));
+    chores.push(() => this.factories.run());
+    return chores;
+  }
+
+  /** Builders with enemies close by and no friends run for home. */
+  scatter() {
+    const { view, places } = this;
+    for (const u of view.me.builders) {
+      if (u.type === 'prime' || u.dead) continue;
+      const foes = view.theirs(u.x, u.y, SCARED);
+      if (!foes || foes < view.ours(u.x, u.y, SCARED)) continue;
+      this.fleeing.add(u.id);
+      const to = places.from(-4, 0), o = u.orders[0];
+      if ((o?.kind === 'move' && apart(o, to) < 200) || apart(u, to) < 150) continue;
+      this.order({ type: 'move', ids: [u.id], x: to.x, y: to.y });
+    }
+  }
+
+  // --- giving orders ---
+
+  submit(cmd) {
+    this.world.submit({ ...cmd, team: this.team });
+  }
+
+  /** An order somebody needs a path for: it waits for a tick of its own. */
+  order(cmd) {
+    this.outbox.push(cmd);
+  }
+
+  /**
+   * A crowd to one place. Vehicles and bots separately: they need a path each, and that way
+   * they don't both fall in the same tick.
+   */
+  march(units, type, { x, y }) {
+    for (const cls of ['vehicle', 'bot']) {
+      const ids = units.filter((u) => UNIT_DEFS[u.type].cls === cls).map((u) => u.id);
+      if (ids.length) this.order({ type, ids, x, y });
+    }
+  }
 }

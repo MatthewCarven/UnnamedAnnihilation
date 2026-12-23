@@ -1,0 +1,189 @@
+// What the opponent sees when it looks: its own side sorted into who does what, the
+// enemy's, and who is strong where. Taken afresh at every look, so nothing in it is ever
+// about somebody who died before that.
+//
+// Strength is counted in Alloy: what a unit cost, less if it's damaged, more for marks.
+
+import { TILE } from '../sim/constants.js';
+import { BUILDING_DEFS, UNIT_DEFS, SALVAGE } from '../sim/defs.js';
+import { defOf, finished, footprintDist2 } from '../sim/common.js';
+
+const GUN_WORTH = 1.6;     // a turret holds off this many times its price (measured: see AGAINST in levels.js)
+const PRIME_WORTH = 900;   // what a Prime counts for in a fight, with its Surge Shot
+const BAND = 320;          // enemies this close to each other are one band
+const CAMP = 480;          // and buildings this close one camp
+const HOT_TICKS = 900;     // how long a place where something was lost is given a miss...
+const HOT_RANGE = 450;     // ...and how far round it
+
+/** What somebody is worth in a fight. */
+export function worth(o) {
+  const def = defOf(o);
+  if (o.kind === 'building') return def.weapon && finished(o) ? def.cost.alloy * GUN_WORTH * (0.3 + (0.7 * o.hp) / def.hp) : 0;
+  if (!def.weapon) return 0;
+  return (def.builds ? PRIME_WORTH : def.cost.alloy) * (0.3 + (0.7 * o.hp) / def.hp) * (1 + SALVAGE.damage * o.marks);
+}
+
+export const near2 = (o, x, y) => (o.x - x) * (o.x - x) + (o.y - y) * (o.y - y);
+
+/** The nearest of a list to a place, or null. */
+export function nearest(list, x, y) {
+  let best = null, bestD = Infinity;
+  for (const o of list) {
+    const d = near2(o, x, y);
+    if (d < bestD) {
+      bestD = d;
+      best = o;
+    }
+  }
+  return best;
+}
+
+export const total = (list, of) => list.reduce((sum, o) => sum + of(o), 0);
+
+export class View {
+  constructor(world, team, land) {
+    this.world = world;
+    this.team = team;
+    this.land = land;
+    this.hot = [];     // places where we lost a building or a builder: { x, y, until }
+    this.known = [];   // { id, x, y } of what we had at the last look that would leave a hot place
+    this.camps = [];
+    this.heaps = [];
+    this.look();
+    this.survey();
+  }
+
+  /** Who there is. */
+  look() {
+    const { world: w, team } = this;
+    this.now = w.tick;
+    const side = () => ({ prime: null, builders: [], fighters: [], buildings: [], sites: [], yards: [], guns: [] });
+    const me = this.me = side(), foe = this.foe = side();
+    this.mix = {};     // what the enemy's fighters and turrets are, by type, in Alloy
+    for (const u of w.entities) {
+      const s = u.team === team ? me : foe, def = UNIT_DEFS[u.type];
+      if (def.builds) {
+        s.builders.push(u);
+        if (u.type === 'prime') s.prime ??= u;
+      } else {
+        s.fighters.push(u);
+        if (s === foe) this.mix[u.type] = (this.mix[u.type] ?? 0) + def.cost.alloy;
+      }
+    }
+    for (const b of w.buildings) {
+      const s = b.team === team ? me : foe, def = BUILDING_DEFS[b.type];
+      s.buildings.push(b);
+      if (!finished(b)) {
+        s.sites.push(b);
+        continue;
+      }
+      if (def.builds) s.yards.push(b);
+      if (!def.weapon) continue;
+      s.guns.push(b);
+      if (s === foe) this.mix[b.type] = (this.mix[b.type] ?? 0) + def.cost.alloy;
+    }
+    this.count = {};   // our buildings by type, sites too
+    for (const b of me.buildings) this.count[b.type] = (this.count[b.type] ?? 0) + 1;
+    this.power = { mine: total(me.fighters, worth), theirs: total(foe.fighters, worth) };
+    this.remember();
+    this.findBands();
+  }
+
+  /** Somewhere we have just lost something is a bad place to send the next builder. */
+  remember() {
+    const { byId } = this.world;
+    for (const k of this.known) if (!byId.has(k.id) && this.theirs(k.x, k.y, 600) > 0) this.hot.push({ x: k.x, y: k.y, until: this.now + HOT_TICKS });
+    this.hot = this.hot.filter((h) => h.until > this.now);
+    this.known = [...this.me.buildings, ...this.me.builders].map(({ id, x, y }) => ({ id, x, y }));
+  }
+
+  /** The enemy's fighters, gathered into bands: { x, y, n, worth, gap }, `gap` how far from the nearest thing of ours. */
+  findBands() {
+    const bands = [];
+    const prime = this.foe.prime;
+    for (const u of prime ? [...this.foe.fighters, prime] : this.foe.fighters) {
+      let b = bands.find((o) => near2(o, u.x, u.y) < BAND * BAND);
+      if (!b) bands.push(b = { x: u.x, y: u.y, n: 0, worth: 0, gap: Infinity });
+      b.n++;
+      b.x += (u.x - b.x) / b.n;
+      b.y += (u.y - b.y) / b.n;
+      b.worth += worth(u);
+    }
+    for (const b of bands) {
+      for (const o of this.me.buildings) b.gap = Math.min(b.gap, footprintDist2(o, b.x, b.y));
+      for (const o of this.me.builders) b.gap = Math.min(b.gap, near2(o, b.x, b.y));
+      b.gap = Math.sqrt(b.gap);
+    }
+    this.bands = bands.sort((a, b) => b.worth - a.worth || a.gap - b.gap);
+  }
+
+  /** Slower things to find out, so not at every look: the enemy's camps, and the heaps of wrecks. */
+  survey() {
+    const camps = [];
+    for (const b of this.foe.buildings) {
+      const def = BUILDING_DEFS[b.type];
+      if (def.role === 'wall') continue;
+      let c = camps.find((o) => near2(o, b.x, b.y) < CAMP * CAMP);
+      if (!c) camps.push(c = { x: b.x, y: b.y, n: 0, value: 0, yards: 0, digs: [] });
+      c.n++;
+      c.x += (b.x - c.x) / c.n;
+      c.y += (b.y - c.y) / c.n;
+      c.value += def.cost.alloy * (def.role === 'extractor' ? 3 : 1) * b.built;
+      if (def.builds) c.yards++;
+      if (def.role === 'extractor') c.digs.push(b.id);
+    }
+    this.camps = camps;
+
+    // Wrecks by squares of the map, eight tiles a side.
+    const cell = 8 * TILE, wide = Math.ceil(this.world.map.worldW / cell), heaps = new Map();
+    for (const k of this.world.wrecks) {
+      const key = Math.floor(k.y / cell) * wide + Math.floor(k.x / cell);
+      let h = heaps.get(key);
+      if (!h) heaps.set(key, h = { x: k.x, y: k.y, n: 0, alloy: 0 });
+      h.n++;
+      h.x += (k.x - h.x) / h.n;
+      h.y += (k.y - h.y) / h.n;
+      h.alloy += k.alloy;
+    }
+    this.heaps = [...heaps.values()].filter((h) => h.alloy >= 20).sort((a, b) => b.alloy - a.alloy);
+  }
+
+  // --- who is strong where ---
+
+  /** The enemy's strength within `r` of a place, turrets and Prime included. */
+  theirs(x, y, r) {
+    return this.strength(this.foe, x, y, r);
+  }
+
+  ours(x, y, r) {
+    return this.strength(this.me, x, y, r);
+  }
+
+  strength(side, x, y, r) {
+    let sum = 0;
+    for (const u of side.fighters) if (near2(u, x, y) < r * r) sum += worth(u);
+    for (const b of side.guns) if (near2(b, x, y) < r * r) sum += worth(b);
+    if (side.prime && near2(side.prime, x, y) < r * r) sum += worth(side.prime);
+    return sum;
+  }
+
+  /** What an attack on a place would meet: its turrets, and the enemy's fighters, those far off counting for less. */
+  defence(x, y, wary = 1) {
+    let sum = 0;
+    for (const b of this.foe.guns) if (near2(b, x, y) < 550 * 550) sum += worth(b);
+    for (const u of this.foe.fighters) {
+      const d = Math.sqrt(near2(u, x, y));
+      sum += wary * worth(u) * Math.min(1, Math.max(0.15, 1 - (d - 700) / 2400));
+    }
+    const p = this.foe.prime;
+    if (p && near2(p, x, y) < 800 * 800) sum += worth(p);
+    return sum;
+  }
+
+  /** Is this no place for a builder now? `spare`: how much stronger we want to be than whoever is about. */
+  risky(x, y, spare = 1) {
+    if (this.hot.some((h) => near2(h, x, y) < HOT_RANGE * HOT_RANGE)) return true;
+    const foes = this.theirs(x, y, 600);
+    return foes > 0 && foes * spare > this.ours(x, y, 450) * 0.8;
+  }
+}
