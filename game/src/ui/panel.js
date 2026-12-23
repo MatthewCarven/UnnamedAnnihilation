@@ -165,6 +165,12 @@ export class Panel {
     return r && !r.button.classList.contains('off') ? r.type : null;
   }
 
+  /** Where it is, for whatever has to keep clear of it: { left, bottom } in CSS pixels, or null. */
+  get corner() {
+    const { root } = this;
+    return root.hidden ? null : { left: root.offsetLeft, bottom: root.offsetTop + root.offsetHeight };
+  }
+
   /** Something the player just did changed what's shown: don't wait for the next refresh. */
   refresh() {
     this.next = 0;

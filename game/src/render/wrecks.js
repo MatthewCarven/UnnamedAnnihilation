@@ -20,6 +20,7 @@ const NO_USE = '#ff9a8e';
 const STAGES = 6;              // steps a wreck goes down in as it's reclaimed
 const REACH = 1.6;             // how far from a unit's middle its artwork goes, in radii
 const DIM = 0.3;               // for wrecks that don't count, while choosing among them
+const REPAINT = 200;           // those that do are painted again at full strength, up to this many; past that the rings must do
 const COLD = { kick: 0, phase: 0, hot: 0 };
 const TYPE_NO = Object.fromEntries(UNIT_TYPES.map((t, i) => [t, i]));
 
@@ -233,13 +234,15 @@ export function drawWrecks(ctx, world, v, dpr, icons, choosing) {
     if (picked.length) spots(ctx, picked, TASK_COLORS[choosing.kind], 0);
     return;
   }
-  if (good) ctx.globalAlpha = DIM;
+  const list = good?.size ? world.wrecks.filter((k) => good.has(k.id) && inView(k, v)) : [], many = list.length > REPAINT;
+  if (good) ctx.globalAlpha = many ? 0.75 : DIM;
   drawLayer(ctx, world, v);
   ctx.globalAlpha = 1;
   ctx.setTransform(v.z, 0, 0, v.z, v.ox, v.oy);
-  if (!good?.size) return;
-  const list = world.wrecks.filter((k) => good.has(k.id) && inView(k, v)).sort((a, b) => (b.kind === 'building') - (a.kind === 'building'));
-  outline(ctx, list, TASK_COLORS[choosing.kind], px, true);
+  if (!list.length) return;
+  list.sort((a, b) => (b.kind === 'building') - (a.kind === 'building'));
+  outline(ctx, list, TASK_COLORS[choosing.kind], px, !many);
+  if (many) return;
   for (const k of list) paint(ctx, k, v.z, v.ox, v.oy);
   ctx.setTransform(v.z, 0, 0, v.z, v.ox, v.oy);
 }

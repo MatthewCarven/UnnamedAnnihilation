@@ -509,7 +509,7 @@ export function drawHoverTag(ctx, world, v, hover, dpr) {
 
 // --- overlays: placing, links, rally points ---
 
-/** Text (or a list of lines) on a dark tag, in screen pixels, shuffled up or down until it's clear of the others in `taken`. */
+/** Text (or a list of lines) on a dark tag, in screen pixels, shuffled up or down until it's clear of the others in `taken`, and to the left of the panel (`v.panel`). */
 export function tag(ctx, v, dpr, x, y, text, colour, taken) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.font = `600 ${Math.round(12 * dpr)}px system-ui, sans-serif`;
@@ -517,9 +517,10 @@ export function tag(ctx, v, dpr, x, y, text, colour, taken) {
   ctx.textBaseline = 'middle';
   const lines = Array.isArray(text) ? text : [text], row = 16 * dpr;
   const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 12 * dpr, h = 2 * dpr + row * lines.length;
-  const W = ctx.canvas.width, H = ctx.canvas.height;
-  const cx = Math.min(W - w / 2 - 4, Math.max(w / 2 + 4, v.ox + x * v.z));
+  const H = ctx.canvas.height;
   let cy = Math.min(H - h / 2 - 9 * dpr, Math.max(h / 2 + 9 * dpr, v.oy + y * v.z));
+  const W = v.panel && cy - h / 2 < v.panel.bottom * dpr ? v.panel.left * dpr : ctx.canvas.width;
+  const cx = Math.min(W - w / 2 - 4, Math.max(w / 2 + 4, v.ox + x * v.z));
   const clash = (at) => taken.some((t) => Math.abs(t.x - cx) < (t.w + w) / 2 && Math.abs(t.y - at) < (t.h + h) / 2);
   for (const k of [0, -1, 1, -2, 2, -3, 3, -4, 4]) {
     if (clash(cy + k * (h + 2 * dpr))) continue;

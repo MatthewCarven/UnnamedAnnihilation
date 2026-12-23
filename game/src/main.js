@@ -526,7 +526,7 @@ function drawAll(alpha, now) {
   const plans = armed === 'build' || selection.builders(world).length ? plannedBuilds(world, PLAYER_TEAM) : [];
   renderer.draw(world, camera, alpha, now, {
     selected: selection.ids, markers, box: input.box, hover: under?.wreck ? null : under, armed, ghost: placing.ghost, line: placing.line, plans, team: PLAYER_TEAM,
-    wreck, circle: sweep.circle,
+    wreck, circle: sweep.circle, panel: panel.corner,
   });
   minimap.draw(world, camera, selection.ids);
   topbar.update(world.econ[PLAYER_TEAM], windNow(), now, reclaimPace(world, PLAYER_TEAM));

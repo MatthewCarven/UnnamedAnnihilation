@@ -411,13 +411,14 @@ const BANDS = {
 
 /**
  * Marks: clamps cut from wrecks and bolted round the gun, one for each. Drawn in the
- * gun's frame, over `top`. They never get too small to count: px is a screen pixel in
- * world units.
+ * gun's frame, over `top`. px is a screen pixel in world units: they stay big enough to
+ * count for as long as that leaves something of the unit to see.
  */
 export function drawMarks(g, type, r, n, kick, px) {
   const b = BANDS[type];
   if (!b) return;
-  const thick = Math.max(0.14 * r, 1.7 * px), gap = Math.max(b.gap * r, thick + 1.4 * px), half = Math.max((b.w + 0.1) * r, 2.6 * px), rim = Math.max(0.55, 0.8 * px);
+  const least = Math.min(px, r / 7);
+  const thick = Math.max(0.14 * r, 1.7 * least), gap = Math.max(b.gap * r, thick + 1.4 * least), half = Math.max((b.w + 0.1) * r, 2.6 * least), rim = Math.max(0.05 * r, 0.8 * least);
   const x = (b.x - b.kick * kick) * r - thick / 2, y = b.y * r;
   g.fillStyle = OUTLINE;
   for (let k = 0; k < n; k++) g.fillRect(x - k * gap - rim, y - half - rim, thick + 2 * rim, 2 * (half + rim));

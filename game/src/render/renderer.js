@@ -144,7 +144,8 @@ export class Renderer {
    * armed: the order waiting for a click, or null, ghost: the building being placed, or null, line:
    * the Barricades being drawn, or null, plans: build orders to show, team: whose,
    * wreck: the one under the pointer and what to say about it, or null, circle: the one being
-   * drawn round some, or null (see wrecks.js for both) }.
+   * drawn round some, or null (see wrecks.js for both), panel: { left, bottom } of the panel
+   * in the corner, in CSS pixels, or null: labels keep out from under it }.
    */
   draw(world, cam, alpha, timeMs, ui = null) {
     const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height;
@@ -159,7 +160,7 @@ export class Renderer {
     this.drawTerrain(map, z, ox, oy, W, H);
 
     ctx.setTransform(z, 0, 0, z, ox, oy);
-    const view = { x0: -ox / z, y0: -oy / z, x1: (W - ox) / z, y1: (H - oy) / z, z, ox, oy };
+    const view = { x0: -ox / z, y0: -oy / z, x1: (W - ox) / z, y1: (H - oy) / z, z, ox, oy, panel: ui?.panel };
     if (this.showGrid && cam.zoom > 0.3) this.drawGrid(map, view);
     this.drawFeatures(world, view, timeMs);
     const fx = this.effects, now = Effects.clock(world, alpha);
