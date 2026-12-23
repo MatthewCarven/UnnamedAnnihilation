@@ -293,6 +293,11 @@
 .tally .mine .bar { right: 0; background: linear-gradient(90deg, #15407f, #2563bd); }
 .tally .theirs .bar { left: 0; background: linear-gradient(90deg, #a34a14, #73300a); }
 
+/* There's room to be read from further back. */
+@media (min-width: 1500px) and (min-height: 840px) {
+  .page .card { zoom: 1.22; }
+}
+
 /* --- loading --- */
 
 #loading {
