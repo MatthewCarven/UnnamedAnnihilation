@@ -7,10 +7,14 @@ import { TILE } from '../sim/constants.js';
 import { BUILDING_DEFS } from '../sim/defs.js';
 import { whole } from './topbar.js';
 
-/** The wrecks a builder will clear before it starts, and what's in them: for the tag under the ghost. */
-function clearing(wrecks) {
+/**
+ * The wrecks a builder will clear before it starts, and what's in them: for the tag under the ghost.
+ * What the store has no room for is lost, so it says so.
+ */
+function clearing(world, team, wrecks) {
   if (!wrecks.length) return '';
-  return `${wrecks.length === 1 ? 'A wreck' : `${wrecks.length} wrecks`} to clear first: ${whole(wrecks.reduce((n, k) => n + k.alloy, 0))} Alloy`;
+  const { alloy, alloyMax } = world.econ[team], room = alloyMax - alloy, holds = wrecks.reduce((n, k) => n + k.alloy, 0);
+  return `${wrecks.length === 1 ? 'A wreck' : `${wrecks.length} wrecks`} to clear first: ${whole(holds)} Alloy${room < holds ? `, but room for only ${whole(room)}` : ''}`;
 }
 
 /** The build orders a side has given and not yet begun: [{ building, tx, ty, ... }]. */
@@ -99,7 +103,7 @@ export class Placing {
     });
     const bad = tiles.length - good, { name, cost } = BUILDING_DEFS[type];
     const text = good ? `${good} ${name}${good > 1 ? 's' : ''}: ${whole(good * cost.alloy)} Alloy${bad ? ` (${bad} can't go there)` : ''}` : why;
-    this.line = { type, tiles, good, why, text, wrecks: [...wrecks], clearing: clearing([...wrecks]) };
+    this.line = { type, tiles, good, why, text, wrecks: [...wrecks], clearing: clearing(world, team, [...wrecks]) };
     this.ghost = null;
     return this.line;
   }
@@ -128,7 +132,7 @@ export class Placing {
     const { tx, ty } = world.footprintAt(type, x, y);
     const { ok, why, tiles, strip } = this.check(world, team, type, tx, ty, queueing ? plannedBuilds(world, team) : []);
     const wrecks = ok ? world.wrecksUnder(type, tx, ty) : [];
-    this.ghost = { type, tx, ty, ok, why, tiles, strip: strip ?? [], links: world.neighbourPreview(team, type, tx, ty), wrecks, clearing: clearing(wrecks) };
+    this.ghost = { type, tx, ty, ok, why, tiles, strip: strip ?? [], links: world.neighbourPreview(team, type, tx, ty), wrecks, clearing: clearing(world, team, wrecks) };
     return this.ghost;
   }
 
