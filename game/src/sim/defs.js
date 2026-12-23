@@ -145,7 +145,8 @@ export const WEAPONS = Object.fromEntries(Object.entries(WEAPON_ROWS).map(([k, d
 //
 //   hp                health
 //   height            how tall it stands, for shots passing over
-//   wreck             Alloy left in the wreck (reclaimed from M3 on)
+//   wreck             Alloy left in the wreck, for builders to reclaim. It also says
+//                     whose wrecks are good enough for whom to salvage (SALVAGE)
 //   weapon, special   keys above; `special` fires only when ordered. Builders
 //                     have no weapon (null)
 //   blast             what it does when it dies: { damage, splash }
@@ -341,6 +342,19 @@ export const REPAIR_SHARE = 0.5;
 
 /** Scrapping your own building gives back this share of its Alloy, times how whole it is. */
 export const SCRAP_SHARE = 0.5;
+
+/** Reclaiming takes this much Alloy a second out of a wreck, at work rate 1. */
+export const RECLAIM_RATE = 10;
+
+/**
+ * Salvage: a unit strips a wreck to better its gun. How long that takes (seconds);
+ * the least the wreck must hold, as a share of what the unit's own would; the most
+ * marks a unit can have; and what each adds to its damage.
+ */
+export const SALVAGE = Object.freeze({ time: 3, share: 0.5, marks: 3, damage: 0.1 });
+
+/** The biggest circle a reclaim or salvage order can cover: its radius, in world units. */
+export const AREA_MAX = 1500;
 
 /** The steepest ground a building can stand on (rise over run, as map.slope). */
 export const BUILD_SLOPE = 0.35;
