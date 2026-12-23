@@ -88,16 +88,22 @@ function answerChecks(check) {
   const silo = (v) => v.spawnBuilding('silo', 0, 31, 61); // from (992, 1952) to (1056, 2016)
   check(calls(silo, [1020, 2016 + 345], [1020, 1952 - 355]) === 'answer,idle', 'answer: idle friends of a building answer up to 350 from its edge, no more');
 
-  // One of each, hurt on its own. Those who don't go stay exactly where they are.
+  // One of each, hurt on its own by something out of its reach. Those who don't go stay exactly where they are.
   for (const type of UNIT_TYPES) {
     for (const held of [false, true]) {
-      const v = arena(WIDE), u = tough(v, type, 0, 1000, 2000), g = tough(v, 'howler', 1, 1750, 2000);
+      const v = arena(WIDE), u = tough(v, type, 0, 1000, 2000), g = tough(v, 'howler', 1, 1000 + 880, 2000);
       g.hold = true;
       if (held) v.submit({ type: 'stop', team: 0, ids: [u.id] });
       let left = false;
       until(v, 500, () => left, () => { left ||= u.orders.length > 0 || apart(u, { x: 1000, y: 2000 }) > 1; });
       const def = UNIT_DEFS[type], goes = !held && !!def.weapon && !def.weapon.steady && !def.builds;
       check(lost(u) > 0 && left === goes, `answer: a ${held ? 'held' : 'free'} ${def.name} hit for ${lost(u).toFixed(0)} ${left ? 'went' : 'stayed'}`);
+      // Nothing on the flat outranges a Howler, so this for the rest of them.
+      g.x = 1000 + 930;
+      u.orders.length = 0;
+      v.combat.step();
+      answerFire(v.combat, [{ who: u, by: g.id }]);
+      check((doing(u) === 'answer') === (goes && def.weapon.range + 750 > 930), `answer: a ${held ? 'held' : 'free'} ${def.name} hurt from 930 away is on: ${doing(u)}`);
     }
   }
   // Hold ends with the next order, and not before.
@@ -196,7 +202,12 @@ function answerChecks(check) {
     const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), g = Object.assign(v.spawnUnit('howler', 1, 1700, 2000), { hold: true });
     until(v, 400, () => u.x > 1100);
     const b = v.spawnBuilding('botYard', 0, 29, 61);
-    const back = until(v, 2400, () => g.dead && !u.orders.length);
+    let bad = 0;
+    const back = until(v, 2400, () => g.dead && !u.orders.length, () => {
+      const o = u.orders[0]; // it should be making for somewhere it can stand
+      if (o?.kind === 'return' && !v.grids.vehicle.okAt(o.x, o.y)) bad++;
+    });
+    check(bad === 0, `answer: for ${bad} ticks it was on its way into a building`);
     const d = edgeDist(b, u.x, u.y);
     check(back > 0 && d > 0 && d < 40, `answer: its post built on, it ended up ${d.toFixed(0)} from the building after ${back} ticks`);
   }
@@ -235,13 +246,15 @@ function answerChecks(check) {
     g.hold = true;
     for (let y = 40; y < 86; y++) if (y !== 44 && y !== 45) v.spawnBuilding('barricade', 0, 40, y);
     const crowd = Array.from({ length: 60 }, (_, k) => tough(v, k % 2 ? 'trooper' : 'anvil', 0, 960 + (k % 6) * 30, 1850 + Math.floor(k / 6) * 30));
-    let went = 0, before = v.fields.built;
-    run(v, 1600, () => {
+    let went = 0, round = 0, before = v.fields.built;
+    run(v, 2400, () => {
       most = Math.max(most, v.fields.built - before);
       before = v.fields.built;
       went = Math.max(went, crowd.filter((u) => doing(u) === 'answer').length);
+      round = Math.max(round, crowd.filter((u) => u.x > 1300).length);
+      if (v.tick === 1000) g.dmgIn = 1e12; // and home again, each to a place of its own
     });
-    check(went > 30 && crowd.some((u) => u.x > 1300), `answer: only ${went} of 60 behind a wall went, ${crowd.filter((u) => u.x > 1300).length} got round it`);
+    check(went > 30 && round > 10 && crowd.every((u) => !u.orders.length && u.x < 1280), `answer: ${went} of 60 behind a wall went, ${round} got round it, ${crowd.filter((u) => !u.orders.length && u.x < 1280).length} got home`);
     check(most <= 2, `answer: ${most} paths worked out in one tick`);
   }
   console.log(`answer shelled from 700 away: gone, done and home; 220 from a unit, 350 from a building; ${UNIT_TYPES.length} types free and held; leash, nearest, posts; ` +
@@ -600,7 +613,7 @@ function repairChecks(check) {
     const unit = w.spawnUnit('anvil', 0, 500, 500), theirs = w.spawnUnit('anvil', 1, 1500, 1500);
     const ask = (o) => w.needsHelp(0, o.id);
     check([whole, yard, site, foes, unit, theirs].map(ask).join() === ',assist,build,,,', `needsHelp: ${[whole, yard, site, foes, unit, theirs].map(ask)}`);
-    for (const o of [whole, yard, site, foes, unit, theirs]) o.hp -= 10;
+    for (const o of [whole, yard, site, foes, unit, theirs]) o.hp = 5; // a site gets finished first, however battered
     check([whole, yard, site, foes, unit, theirs].map(ask).join() === 'repair,repair,build,,repair,', `needsHelp, damaged: ${[whole, yard, site, foes, unit, theirs].map(ask)}`);
     check(w.needsHelp(0, 999999) === '', 'needsHelp: nobody');
   }
@@ -774,7 +787,7 @@ function scrapChecks(check) {
       b.hp *= health;
       e.alloy = 500;
       const before = { power: e.power, wrecks: w.wrecks.length };
-      w.submit({ type: 'scrap', team: 0, ids: [b.id, b.id] });
+      for (let k = 0; k < 2; k++) w.submit({ type: 'scrap', team: 0, ids: [b.id] }); // told twice, paid once
       run(w, 1);
       const want = SCRAP_SHARE * def.cost.alloy * built * health, ev = events(w, 'scrapped');
       check(close(e.alloy - 500, want), `scrap: ${def.name} ${built} built at ${health} health gave ${e.alloy - 500}, not ${want}`);
@@ -1139,12 +1152,12 @@ function gameChecks(check) {
 
   // Everything the future depends on is in the checksum: change any one thing and it shows.
   {
-    const w = arena(WIDE), b = w.spawnBuilding('spinnerPost', 0, 20, 20), u = tough(w, 'anvil', 0, 1000, 2000), g = Object.assign(tough(w, 'howler', 1, 1700, 2000), { hold: true });
+    const w = arena(WIDE), b = w.spawnBuilding('spinnerPost', 0, 20, 20), u = tough(w, 'anvil', 0, 1000, 2000);
+    tough(w, 'howler', 1, 1700, 2000).hold = true;
     const bot = tough(w, 'builderBot', 0, 900, 700), p = w.spawnUnit('prime', 0, 1000, 1400);
     until(w, 400, () => doing(u) === 'answer');
     w.submit({ type: 'build', team: 0, ids: [bot.id], building: 'wind', tx: 60, ty: 20 });
     run(w, 2);
-    void g;
     const [o, plan] = [u.orders[0], bot.orders[0]], missing = [];
     for (const [name, obj, keys] of [
       ['turret', b, ['turret', 'target', 'scanAt', 'cool', 'spin', 'heat', 'vent', 'hp', 'built']],
