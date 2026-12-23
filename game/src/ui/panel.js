@@ -1,16 +1,28 @@
-// The panel on the right: what the selected builder can build, what the selected
-// factory can make and has queued, or what a selected building is doing and who
-// is helping it. Rows are built once per kind of selection; after that only the
-// text and classes that changed are touched.
+// The panel on the right: what the selected builder is doing and can build, what
+// the selected factory can make and has queued, or what a selected building is
+// doing and who is helping it. Rows are built once per kind of selection; after
+// that only the text and classes that changed are touched.
+//
+// Up to five things to choose from get a row each, with a line on what they're for.
+// More than that go two abreast, and that line shows at the bottom for whichever the
+// pointer is on.
 
+import { TICK_RATE } from '../sim/constants.js';
 import { BUILDING_DEFS, NEIGHBOUR_RULES, UNIT_DEFS } from '../sim/defs.js';
-import { ruleText } from '../render/bases.js';
+import { loaded, ruleText } from '../render/bases.js';
 import { resourceIcon, typePicture } from './icons.js';
 import { TopBar, rate, setText, whole } from './topbar.js';
 import { plannedBuilds } from './placing.js';
 
 const EVERY_MS = 125;
-const LINES = 6;              // most facts shown about a building
+const LINES = 8;              // most facts shown about a building
+const ONE_COLUMN = 5;         // rows, before they go two abreast
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'B'];
+/** What to call each gun, by its key in defs.js. */
+const GUNS = {
+  rifle: 'Rifle', chainRifle: 'Rotary rifle', cannon: 'Cannon', chainCannon: 'Rotary cannon', howitzer: 'Long-range artillery',
+  chainMortar: 'Rotary mortar', rockets: 'Rockets', autogun: 'Light gun', primeRifle: 'Heavy rifle', pulse: 'Pulse gun', spinner: 'Rotary gun',
+};
 
 const nameOf = (type) => (BUILDING_DEFS[type] ?? UNIT_DEFS[type]).name;
 const plural = (n, name) => (n === 1 ? name : /[^aeiou]y$/.test(name) ? `${name.slice(0, -1)}ies` : `${name}s`);
@@ -23,38 +35,70 @@ function el(tag, className, parent, text) {
   return e;
 }
 
+const list = (names, or = 'and') => (names.length > 1 ? `${names.slice(0, -1).join(', ')} ${or} ${names[names.length - 1]}` : names[0]);
+
+/** Power a second a gun draws while it's at it: a rotary at full spin, any other while it loads. */
+const drawOf = (w, bonus = 0) => w.powerT * TICK_RATE * (1 - bonus);
+
 /** One line on what a thing is for. */
-function blurb(type) {
+function blurb(type, world) {
   const b = BUILDING_DEFS[type];
   if (!b) {
-    const u = UNIT_DEFS[type];
-    return `${u.weapon.rotary ? 'Rotary gun' : 'Rifle'}, ${u.work} s to make`;
+    const u = UNIT_DEFS[type], what = u.weapon ? `${GUNS[u.weapon.key] ?? 'Gun'}${u.weapon.power ? ', uses Power' : ''}` : 'Builds, repairs, helps';
+    return `${what}, ${u.work} s to make`;
   }
   switch (b.role) {
     case 'extractor': return `${rate(b.makes.alloy)} Alloy/s, on a deposit`;
-    case 'generator': return `${rate(b.makes.power)} Power/s · explodes`;
+    case 'generator': {
+      const { min, max } = world.map.wind;
+      const makes = b.wind ? `${rate(b.wind * min)} to ${rate(b.wind * max)}` : rate(b.makes.power);
+      return `${makes} Power/s${b.wind ? ' in the wind here' : b.on === 'vent' ? ', on a vent' : ''}${b.blast ? ' · explodes' : ''}`;
+    }
     case 'silo': return `Stores ${whole(b.stores.alloy)} Alloy`;
-    case 'battery': return `Stores ${whole(b.stores.power)} · explodes`;
-    default: return `Makes ${b.builds.map((t) => `${UNIT_DEFS[t].name}s`).join(', ')}`;
+    case 'battery': return `Stores ${whole(b.stores.power)} Power${b.blast ? ' · explodes' : ''}`;
+    case 'gun': return `${GUNS[b.weapon.key]}, range ${b.weapon.range}, draws up to ${rate(drawOf(b.weapon))} Power/s`;
+    case 'wall': return 'Blocks the way and stops enemy shots. Drag to draw a line';
+    default: return `Makes ${list(b.builds.map((t) => UNIT_DEFS[t].name))}`;
   }
 }
 
 /** The longer version, for the tooltip: time, health and which neighbours it likes. */
 function details(type) {
   const b = BUILDING_DEFS[type];
-  if (!b) return `${nameOf(type)}: health ${UNIT_DEFS[type].hp}, range ${UNIT_DEFS[type].weapon.range}`;
-  const by = (role) => Object.values(BUILDING_DEFS).filter((d) => d.role === role).map((d) => d.name).join(' or ');
+  if (!b) {
+    const u = UNIT_DEFS[type], w = u.weapon, lines = [`${u.name}: ${u.work} s to make, health ${whole(u.hp)}`];
+    if (w) lines.push(`Range ${w.range}${w.power ? `, draws ${rate(drawOf(w))} Power a second at full speed` : ''}`);
+    if (u.builds) lines.push(`No gun. Builds at ${rate(u.workRate * 100)}% of a Prime's pace`);
+    return lines.join('\n');
+  }
+  const by = (role) => list(Object.values(BUILDING_DEFS).filter((d) => d.role === role).map((d) => d.name), 'or');
   const lines = [`${b.name}: ${b.work} s to build, health ${whole(b.hp)}`];
   for (const r of NEIGHBOUR_RULES) {
-    if (r.giver === b.role && by(r.taker)) lines.push(`Beside a ${by(r.taker)}: gives it ${ruleText(r.key)}`);
-    if (r.taker === b.role && by(r.giver)) lines.push(`Beside a ${by(r.giver)}: gets ${ruleText(r.key)}`);
+    if (r.giver === b.role) lines.push(`Beside a ${by(r.taker)}: gives it ${ruleText(r.key)}`);
+    if (r.taker === b.role) lines.push(`Beside a ${by(r.giver)}: gets ${ruleText(r.key)}`);
   }
   return lines.join('\n');
 }
 
+const defOf = (x) => BUILDING_DEFS[x.type] ?? UNIT_DEFS[x.type];
+const percent = (k) => `${Math.floor(k * 100 + 1e-6)}%`;
+
+/** How a Prime's Surge Shot is coming along: it recharges on Power, as fast as the guns' share of it allows. */
+export function surgeText(u, econ) {
+  const { special } = UNIT_DEFS[u.type];
+  if (u.charge <= 0) return 'ready';
+  const done = percent(1 - u.charge / special.cooldownT), share = econ.gunShare ?? 1;
+  if (share < 0.01) return `${done} charged, and stopped: it needs Power`;
+  const left = Math.ceil(u.charge / TICK_RATE / share);
+  return `${done} charged, ${left > 599 ? 'a long time' : `${left} s`} to go, drawing ${rate(drawOf(special) * share)} Power/s`;
+}
+
 export class Panel {
-  /** onBuild(type): pick a building to place. onMake(type, count): add to a factory's queue, or take off. */
-  constructor(root, { color, onBuild, onMake }) {
+  /**
+   * onBuild(type): pick a building to place. onMake(type, count): add to a factory's
+   * queue, or take off. onScrap(): the Scrap button, pressed once.
+   */
+  constructor(root, { color, onBuild, onMake, onScrap }) {
     this.root = root;
     this.color = color;
     this.onBuild = onBuild;
@@ -63,6 +107,7 @@ export class Panel {
     this.rows = [];          // [{ type, button, ... }], in number-key order
     this.mode = null;        // 'build', 'make', 'info' or null
     this.next = 0;
+    this.over = null;        // the row the pointer is on: a type, or null
     this.pictures = new Map();
 
     const head = el('div', 'head', root);
@@ -73,8 +118,18 @@ export class Panel {
     this.fill = el('div', '', this.meter);
     this.facts = Array.from({ length: LINES }, () => el('div', 'fact', root));
     this.list = el('div', 'list', root);
+    this.about = el('div', 'about', root);
+    this.aboutName = el('b', '', this.about);
+    this.aboutText = el('span', '', this.about);
     this.queue = el('div', 'queue', root);
     this.hint = el('div', 'hint', root);
+    this.scrap = el('button', 'scrap', root);
+    this.scrap.type = 'button';
+    this.scrap.tabIndex = -1;
+    this.scrap.title = 'Takes it down for some of its Alloy (Delete). Asks twice';
+    this.scrapFuse = el('span', 'fuse', this.scrap);
+    this.scrapText = el('span', 'say', this.scrap);
+    this.scrap.addEventListener('pointerdown', (e) => { if (e.button === 0) onScrap(); });
   }
 
   /** What number key n (from 1) stands for just now, or null. */
@@ -88,8 +143,13 @@ export class Panel {
     this.next = 0;
   }
 
-  update(world, selection, team, placing, now) {
-    const key = `${[...selection.ids].join()}|${placing}`;
+  /**
+   * placing: the type waiting for a place, or null. asked: how much is left, 1 to 0,
+   * of the time to press Scrap again, or 0. refund: Alloy scrapping would give back.
+   */
+  update(world, selection, team, { placing, asked, refund }, now) {
+    if (asked && !this.root.hidden) this.scrapFuse.style.width = `${Math.round(asked * 1000) / 10}%`; // every frame, or it jerks
+    const key = `${[...selection.ids].join()}|${placing}|${asked > 0}|${this.over}`;
     if (now < this.next && key === this.key) return;
     this.next = now + EVERY_MS;
     this.key = key;
@@ -101,35 +161,59 @@ export class Panel {
     if (!mode) return;
 
     const group = mode === 'build' ? builders : buildings;
-    const types = mode === 'info' ? [] : [...new Set(group.flatMap((x) => (BUILDING_DEFS[x.type] ?? UNIT_DEFS[x.type]).builds))];
+    const types = mode === 'info' ? [] : [...new Set(group.flatMap((x) => defOf(x).builds))];
     const shape = `${mode}:${types}`;
-    if (shape !== this.shape) this.makeRows(types, shape, mode);
+    if (shape !== this.shape) this.makeRows(types, shape, mode, world);
 
     const first = group[0], same = group.every((x) => x.type === first.type);
     const lone = group.length === 1;
     setText(this.title, lone ? nameOf(first.type) : same ? `${group.length} ${plural(group.length, nameOf(first.type))}` : `${group.length} buildings`);
-    const hpMax = group.reduce((n, x) => n + (BUILDING_DEFS[x.type] ?? UNIT_DEFS[x.type]).hp, 0);
+    const hpMax = group.reduce((n, x) => n + defOf(x).hp, 0);
     const hp = group.reduce((n, x) => n + x.hp, 0);
     setText(this.health, `${whole(Math.ceil(hp))} / ${whole(hpMax)}`);
 
     const econ = world.econ[team];
-    if (mode === 'build') this.showBuilder(world, builders, team, placing, econ);
+    if (mode === 'build') this.showBuilders(world, builders, team, placing, econ);
     else this.showBuildings(world, buildings, makers, econ, mode);
+    this.showScrap(mode === 'build' ? 0 : buildings.length, asked, refund);
+    this.about.hidden = !this.wide;
+    if (this.wide) this.describe(this.over ?? placing, mode, world);
     for (const r of this.rows) {
       for (const k of ['alloy', 'power']) r[k].classList.toggle('short', TopBar.stalled(econ, k) && r[`${k}Text`].textContent !== '0');
     }
   }
 
-  makeRows(types, shape, mode) {
+  /** What the row under the pointer is, or the building being placed, where rows are too small to say. */
+  describe(type, mode, world) {
+    setText(this.aboutName, type ? nameOf(type) : '');
+    setText(this.aboutText, type ? blurb(type, world) : `Point at a ${mode === 'build' ? 'building' : 'unit'} to see what it does`);
+  }
+
+  /** Nothing to scrap: no button. Asked once: it says what a second press will do, and for how long. */
+  showScrap(n, asked, refund) {
+    this.scrap.hidden = !n;
+    if (!n) return;
+    const back = `${whole(Math.round(refund))} Alloy back`;
+    setText(this.scrapText, asked ? `Press again to scrap: ${back}` : `Scrap${n > 1 ? ` all ${n}` : ''}: ${back}`);
+    this.scrap.classList.toggle('asked', asked > 0);
+    if (!asked) this.scrapFuse.style.width = '0';
+  }
+
+  makeRows(types, shape, mode, world) {
     this.shape = shape;
+    this.over = null;
+    this.wide = types.length > ONE_COLUMN;
+    this.root.classList.toggle('wide', this.wide);
     this.list.replaceChildren();
+    const size = this.wide ? 34 : 42;
     this.rows = types.map((type, i) => {
       const button = el('button', 'row', this.list);
       button.type = 'button';
       button.tabIndex = -1; // or Enter would press it again after a click
       button.title = details(type);
-      if (!this.pictures.has(type)) this.pictures.set(type, typePicture(type, this.color, 42));
-      el('span', 'pic', button).append(this.pictures.get(type));
+      const picture = `${type} ${size}`;
+      if (!this.pictures.has(picture)) this.pictures.set(picture, typePicture(type, this.color, size));
+      el('span', 'pic', button).append(this.pictures.get(picture));
       const text = el('span', 'text', button);
       el('span', 'name', text, nameOf(type));
       const costs = el('span', 'cost', text), cost = {};
@@ -138,8 +222,9 @@ export class Panel {
         cost[k].append(resourceIcon(k, 11));
         cost[`${k}Text`] = el('span', '', cost[k]);
       }
-      const what = el('span', 'blurb', text, blurb(type));
-      el('kbd', '', button, String(i + 1));
+      const says = this.wide ? '' : blurb(type, world);
+      const what = el('span', 'blurb', text, says);
+      if (KEYS[i]) el('kbd', '', button, KEYS[i]);
       const count = el('span', 'count', button);
       button.addEventListener('pointerdown', (e) => {
         if (button.classList.contains('off')) return;
@@ -148,7 +233,9 @@ export class Panel {
         } else if (e.button === 0) this.onMake(type, e.shiftKey ? 5 : 1);
         else if (e.button === 2) this.onMake(type, e.shiftKey ? -5 : -1);
       });
-      return { type, button, count, what, ...cost };
+      button.addEventListener('pointerenter', () => { this.over = type; });
+      button.addEventListener('pointerleave', () => { if (this.over === type) this.over = null; });
+      return { type, button, count, what, says, ...cost };
     });
   }
 
@@ -156,33 +243,61 @@ export class Panel {
     setText(r.alloyText, whole(alloy));
     setText(r.powerText, whole(power));
     setText(r.count, count ? `×${count}` : '');
-    setText(r.what, off || blurb(r.type));
+    setText(r.what, off || r.says);
     r.button.classList.toggle('off', !!off);
     r.button.classList.toggle('on', on);
     r.button.classList.toggle('cheaper', cheaper);
   }
 
-  showBuilder(world, builders, team, placing, econ) {
-    const o = builders[0].orders[0];
-    const site = builders[0].building ? world.byId.get(builders[0].building) : null;
-    let state = 'Pick a building, then a place for it';
-    if (site) state = `Building: ${nameOf(site.type)}, ${Math.floor(site.built * 100)}%`;
-    else if (o?.kind === 'build') state = `Off to build: ${nameOf(o.building)}`;
-    else if (o?.kind === 'help') state = 'Off to help build';
-    setText(this.state, state);
-    this.setMeter(site ? site.built : -1);
-    this.setFacts([]);
+  showBuilders(world, builders, team, placing, econ) {
+    const lone = builders.length === 1 ? builders[0] : null;
+    if (lone) this.showWork(world, lone, team);
+    else {
+      const count = (task) => builders.filter((u) => u.task === task).length;
+      const parts = [['build', 'building'], ['repair', 'repairing'], ['assist', 'helping']].map(([task, word]) => [count(task), word]).filter(([n]) => n);
+      const rest = builders.length - parts.reduce((n, [k]) => n + k, 0);
+      setText(this.state, parts.length ? [...parts, ...(rest ? [[rest, 'not at work']] : [])].map(([n, word]) => `${n} ${word}`).join(' · ') : 'Pick a building, then a place for it');
+      this.setMeter(-1);
+    }
+    const prime = builders.find((u) => UNIT_DEFS[u.type].special);
+    this.setFacts(prime ? [`${prime.charge > 0 && TopBar.gunsShort(econ) ? '! ' : prime.charge > 0 ? '' : '+ '}Surge Shot (C) ${surgeText(prime, econ)}`] : []);
     const plans = plannedBuilds(world, team);
-    const freeDeposit = world.map.deposits.some((d) => !world.buildings.some((b) => d.tx >= b.tx && d.ty >= b.ty && d.tx < b.tx + b.w && d.ty < b.ty + b.h));
+    const free = {
+      deposit: world.map.deposits.some((d) => !world.plots.at(d.tx, d.ty)),
+      vent: world.map.vents.some((v) => !world.plots.at(v.tx, v.ty)),
+    };
     for (const r of this.rows) {
       const def = BUILDING_DEFS[r.type];
       this.setRow(r, {
         ...def.cost, on: placing === r.type, count: plans.filter((p) => p.building === r.type).length,
-        off: def.role === 'extractor' && !freeDeposit ? 'Every deposit is taken' : '',
+        off: def.on && !free[def.on] ? `No free ${def.on}` : '',
       });
     }
     this.queue.hidden = true;
     setText(this.hint, econ.alloy < 1 || econ.power < 1 ? 'Building carries on at the pace of your income' : '');
+  }
+
+  /** What one builder is at, and how far along that is. */
+  showWork(world, u, team) {
+    const on = u.building ? world.byId.get(u.building) : null, o = u.orders[0];
+    let state = 'Pick a building, then a place for it', done = -1;
+    if (on && u.task === 'repair') {
+      done = on.hp / defOf(on).hp;
+      state = `Repairing: ${nameOf(on.type)}, ${percent(done)}`;
+    } else if (on && u.task === 'assist') {
+      const making = on.queue[0];
+      done = making ? on.progress : -1;
+      state = `Helping: ${nameOf(on.type)}, ${making ? `${nameOf(making)} ${percent(done)}` : 'nothing to make'}`;
+    } else if (on) {
+      done = on.built;
+      state = `Building: ${nameOf(on.type)}, ${percent(done)}`;
+    } else if (o?.kind === 'build') state = `Off to build: ${nameOf(o.building)}`;
+    else if (o?.kind === 'help') {
+      const to = world.byId.get(o.target), task = to ? world.needsHelp(team, to.id) : '';
+      state = to ? `Off to ${{ build: 'build', repair: 'repair', assist: 'help' }[task] ?? 'help'}: ${nameOf(to.type)}` : 'Off to help';
+    }
+    setText(this.state, state);
+    this.setMeter(done);
   }
 
   showBuildings(world, buildings, makers, econ, mode) {
@@ -193,8 +308,10 @@ export class Panel {
       this.setMeter(lone.built);
     } else if (mode === 'make') {
       this.showMaking(lone, makers);
+    } else if (lone && BUILDING_DEFS[lone.type].weapon) {
+      this.showGun(world, lone);
     } else {
-      setText(this.state, unfinished ? `${unfinished} not finished` : lone ? 'Working' : '');
+      setText(this.state, unfinished ? `${unfinished} not finished` : lone ? (BUILDING_DEFS[lone.type].role === 'wall' ? 'Standing' : 'Working') : '');
       this.setMeter(-1);
     }
     this.setFacts(lone && !unfinished ? this.factsAbout(world, lone, econ) : []);
@@ -212,7 +329,7 @@ export class Panel {
     }
     this.showQueue(mode === 'make' && lone && !unfinished ? lone.queue : []);
     let hint = '';
-    if (lone && unfinished) hint = 'With your Prime selected, right-click it to carry on';
+    if (lone && unfinished) hint = 'With a builder selected, right-click it to carry on';
     else if (mode === 'make') hint = 'Click: one more. Shift: five. Right-click: one less. Right-click the map: rally point';
     setText(this.hint, hint);
   }
@@ -232,11 +349,37 @@ export class Panel {
     this.setMeter(what ? lone.progress : -1);
   }
 
+  /** What a turret is up to. The bar is how nearly it's loaded, or for a rotary how hot. */
+  showGun(world, b) {
+    const w = BUILDING_DEFS[b.type].weapon, foe = b.target ? world.byId.get(b.target) : null;
+    const full = loaded(b, w);
+    let state = foe ? `Shooting at: ${nameOf(foe.type)}` : full < 1 ? `Loading, ${percent(full)}` : 'Watching';
+    if (b.vent > 0) state = 'Too hot: letting it cool';
+    setText(this.state, state);
+    this.setMeter(w.rotary ? b.heat : full);
+  }
+
   /** What one finished building does, and what its neighbours are worth. */
   factsAbout(world, b, econ) {
     const def = BUILDING_DEFS[b.type], facts = [];
     if (def.makes.alloy) facts.push(`Digs ${rate(def.makes.alloy * (b.richness ?? 1) * (1 + (b.bonus.extractorAlloy ?? 0)))} Alloy a second`);
-    if (def.makes.power) facts.push(`Makes ${rate(def.makes.power * (1 + (b.bonus.generatorPower ?? 0)))} Power a second`);
+    if (def.role === 'generator') facts.push(`Makes ${rate(world.powerOf(b))} Power a second${def.wind ? ' in this wind' : ''}`);
+    if (def.wind) {
+      const { min, max } = world.map.wind, k = def.wind * (1 + (b.bonus.generatorPower ?? 0));
+      facts.push(`From ${rate(min * k)} to ${rate(max * k)} on this map. Wind now: ${rate(world.wind)}`);
+    }
+    if (def.weapon) {
+      const w = def.weapon, short = w.power && TopBar.gunsShort(econ), draw = rate(drawOf(w, b.bonus.gunPower));
+      facts.push(w.rotary ? `${rate(1 / w.reload)} shots a second at full spin, ${rate(w.damage)} damage each` : `${rate(w.damage)} damage, every ${rate(w.reload)} s`, `Range ${w.range}, more from high ground`);
+      if (w.power) facts.push(`Draws ${draw} Power a second ${w.rotary ? 'at full spin' : 'while it loads'}`);
+      if (short) facts.push(`! Short of Power: ${w.rotary ? 'firing' : 'loading'} at ${percent(w.rotary ? w.rotary.minRate + (1 - w.rotary.minRate) * econ.gunShare : econ.gunShare)} speed`);
+    }
+    if (def.role === 'wall') facts.push('Blocks the way and stops enemy shots');
+    if (def.builds) {
+      const helpers = world.entities.filter((u) => u.building === b.id && u.task === 'assist');
+      const pace = helpers.reduce((n, u) => n + UNIT_DEFS[u.type].workRate, def.workRate) / def.workRate;
+      if (helpers.length) facts.push(`+ ${helpers.length} ${plural(helpers.length, 'builder')} helping: ${rate(pace)} times as fast`);
+    }
     if (def.stores.alloy) facts.push(`Room for ${whole(def.stores.alloy)} Alloy (${share(econ.alloy, econ.alloyMax)} of your store is full)`);
     if (def.stores.power) facts.push(`Room for ${whole(def.stores.power)} Power (${share(econ.power, econ.powerMax)} of your store is full)`);
     for (const rule in b.bonus) {

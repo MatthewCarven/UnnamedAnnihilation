@@ -3,17 +3,18 @@
 // frame and interpolates between the last two ticks.
 
 import { World } from './sim/world.js';
-import { BUILDING_DEFS, UNIT_DEFS } from './sim/defs.js';
+import { BUILDING_DEFS, SCRAP_SHARE, UNIT_DEFS } from './sim/defs.js';
 import { MAP_SIZES, TICK_MS, TICK_RATE, HEIGHT_SCALE, SEA_LEVEL } from './sim/constants.js';
 import { hashString } from './sim/rng.js';
 import { heightAt, tileIndexAt } from './sim/map.js';
 import { tableFingerprint } from './sim/fmath.js';
 import { Camera } from './render/camera.js';
 import { Renderer, TEAM_COLORS } from './render/renderer.js';
+import { soundness } from './render/bases.js';
 import { Minimap } from './render/minimap.js';
 import { bakeTerrain } from './render/terrain.js';
 import { Input, shield } from './ui/input.js';
-import { Panel } from './ui/panel.js';
+import { Panel, surgeText } from './ui/panel.js';
 import { Placing, plannedBuilds } from './ui/placing.js';
 import { Selection, PLAYER_TEAM } from './ui/selection.js';
 import { Sound } from './ui/sound.js';
@@ -30,11 +31,16 @@ const minimap = new Minimap($('minimap'));
 const selection = new Selection();
 const sound = new Sound();
 const placing = new Placing();
-const topbar = new TopBar($('econ'), (key) => {
-  sound.cue('warn');
-  say(`Short of ${key === 'alloy' ? 'Alloy' : 'Power'}: everything you're making slows down`, 3500);
+const SHORT = {
+  alloy: "Short of Alloy: everything you're making slows down",
+  power: "Short of Power: everything you're making slows down",
+  guns: 'Your guns are short of Power: Pulse Towers, gatlings and the Surge Shot slow down',
+};
+const topbar = new TopBar($('econ'), (what) => {
+  sound.cue(what === 'guns' ? 'falter' : 'warn');
+  say(SHORT[what], 3500);
 });
-const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make });
+const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap });
 for (const id of ['econ', 'panel']) shield($(id));
 const markers = [];        // where recent orders landed: { x, y, t, queue, kind, id }
 const stats = { fps: 60, simMs: 0, drawMs: 0, genMs: 0, bakeMs: 0 };
@@ -44,6 +50,7 @@ let ready = false;
 let hold = false;          // test harness: freeze the loop and drive it by hand
 let armed = null;          // 'attackMove', 'surge' or 'build' (see `placing`): waiting for a click to place it
 let notice = { text: '', until: 0 };
+let scrapping = null;      // { ids, at }: buildings the player has asked once to scrap, and when
 let showDebug = true;
 let acc = 0;
 let last = performance.now();
@@ -93,6 +100,7 @@ async function newGame(seed) {
   selection.clear();
   sound.hold();
   topbar.reset();
+  scrapping = null;
   disarm();
   markers.length = 0;
   camera.setWorld(world.map.worldW, world.map.worldH);
@@ -111,9 +119,12 @@ function onKey(e) {
   else if (e.code === 'KeyN') newGame(randomSeed());
   else if (e.code === 'KeyG') renderer.showGrid = !renderer.showGrid;
   else if (e.code === 'Escape') {
+    if (input.dropLine()) return; // the line, not the tool
     if (armed) disarm();
     else selection.clear();
-  } else if (/^(Digit|Numpad)[1-9]$/.test(e.code)) pressNumber(Number(e.code.at(-1)), e.shiftKey);
+  } else if (/^(Digit|Numpad)\d$/.test(e.code)) pressNumber(Number(e.code.at(-1)) || 10, e.shiftKey);
+  else if (e.code === 'KeyB') pressNumber(11, e.shiftKey);
+  else if (e.code === 'Delete') askScrap();
   else if (e.code === 'KeyF') armAttackMove();
   else if (e.code === 'KeyX') issueStop();
   else if (e.code === 'KeyC') armSurge();
@@ -134,41 +145,58 @@ function say(text, ms = 1600) {
 
 const idsOf = (list) => list.map((x) => x.id);
 
-/** Submit a command for these units (the selected ones, if not given) and show where it landed. */
-function issue(type, queue, extra, ids = idsOf(selection.units(world))) {
+/** Submit a command for these units (the selected ones, if not given) and show where it landed, marked as `look`. */
+function issue(type, queue, { look = type, ...extra }, ids = idsOf(selection.units(world))) {
   if (!ready || !ids.length) return false;
   const ok = world.submit({ type, team: PLAYER_TEAM, ids, queue: !!queue, ...extra });
   if (ok && type !== 'stop') {
     const on = world.byId.get(extra.target);
-    markers.push({ x: on ? on.x : extra.x, y: on ? on.y : extra.y, t: performance.now(), queue: !!queue, kind: type, id: on ? on.id : 0 });
+    markers.push({ x: on ? on.x : extra.x, y: on ? on.y : extra.y, t: performance.now(), queue: !!queue, kind: look, id: on ? on.id : 0 });
   }
   return ok;
 }
 const issueMove = (x, y, queue) => issue('move', queue, { x, y });
-const issueStop = () => issue('stop', false, {});
-
-/** The enemy under a screen point, if any. */
-const foeAt = (at) => (at ? selection.pick(world, camera, at.x, at.y, true) : null);
-
-/** The player's own unfinished building under a screen point, if a builder is selected to work on it. */
-function siteAt(at) {
-  if (!at || !selection.builders(world).length || selection.pickUnit(world, camera, at.x, at.y)) return null;
-  const b = selection.pickBuilding(world, camera, at.x, at.y);
-  return b && b.built < 1 ? b : null;
+function issueStop() {
+  if (issue('stop', false, {})) say('Stopped, and holding here until their next order');
 }
 
-/** Right click: attack the enemy there, help with the building there, or move. With factories selected, set the rally point. */
+/** The enemy under a screen point, if any of the selected units has a gun to shoot it with. */
+function foeAt(at) {
+  if (!at || (armed !== 'surge' && !selection.units(world).some((u) => UNIT_DEFS[u.type].weapon))) return null;
+  return selection.pick(world, camera, at.x, at.y, true);
+}
+
+/**
+ * What the selected builders could do under a screen point: { id, kind }, with kind
+ * 'build', 'repair' or 'assist', or null. Nobody repairs itself, so a lone builder
+ * under the pointer doesn't count.
+ */
+function helpAt(at) {
+  const builders = at ? selection.builders(world) : [];
+  if (!builders.length) return null;
+  const wants = (o) => builders.some((u) => u.id !== o.id) && !!world.needsHelp(PLAYER_TEAM, o.id);
+  const o = selection.pickUnit(world, camera, at.x, at.y, false, wants) ?? selection.pickBuilding(world, camera, at.x, at.y);
+  return o && wants(o) ? { id: o.id, kind: world.needsHelp(PLAYER_TEAM, o.id) } : null;
+}
+
+/** What a right-click at a screen point would do to what's there: { id, kind }, or null for a plain move. */
+function underPointer(at) {
+  const foe = foeAt(at);
+  return foe ? { id: foe.id, kind: 'attack' } : armed ? null : helpAt(at);
+}
+
+/** Right click: attack the enemy there, help with what's there, or move. With factories selected, set the rally point. */
 function onOrder(p, queue, at) {
   if (!ready) return;
   if (!selection.units(world).length) {
     issue('rally', false, { x: p.x, y: p.y }, idsOf(selection.factories(world)));
     return;
   }
-  const foe = foeAt(at), site = foe ? null : siteAt(at);
-  if (foe) issue('attack', queue, { target: foe.id });
-  else if (site) {
+  const on = underPointer(at);
+  if (on?.kind === 'attack') issue('attack', queue, { target: on.id });
+  else if (on) {
     const builders = idsOf(selection.builders(world));
-    issue('help', queue, { target: site.id }, builders);
+    issue('help', queue, { target: on.id, look: on.kind }, builders.filter((id) => id !== on.id));
     const others = idsOf(selection.units(world)).filter((id) => !builders.includes(id));
     issue('move', queue, { x: p.x, y: p.y }, others);
   } else issueMove(p.x, p.y, queue);
@@ -186,17 +214,48 @@ function armAttackMove() {
   else if (was !== 'attackMove') armed = 'attackMove';
 }
 
-/** A number key: whatever that button on the panel does. */
+/** A number key (0 is the tenth, B the eleventh): whatever that button on the panel does. */
 function pressNumber(n, shift) {
   updatePanel(); // the selection may have changed since the last frame
   const type = panel.typeFor(n);
-  if (!panel.mode || panel.mode === 'info') say('Select your Prime to build, or a Bot Yard to make bots');
+  if (!panel.mode || panel.mode === 'info') say('Select a builder to put up buildings, or a factory to make units');
   else if (!type) return;
   else if (panel.mode === 'build') armBuild(type);
   else make(type, shift ? 5 : 1);
 }
 
-const updatePanel = (now = performance.now()) => panel.update(world, selection, PLAYER_TEAM, placing.type, now);
+function updatePanel(now = performance.now()) {
+  if (scrapping && (now - scrapping.at > SCRAP_MS || scrapping.ids !== scrapIds())) scrapping = null; // too late, or something else is selected
+  panel.update(world, selection, PLAYER_TEAM, { placing: placing.type, asked: scrapping ? 1 - (now - scrapping.at) / SCRAP_MS : 0, refund: refundFor(selection.buildings(world)) }, now);
+}
+
+const SCRAP_MS = 3000;     // how long the question stands
+const SCRAP_GAP_MS = 220;  // a double-click is one press, not two
+
+const scrapIds = () => idsOf(selection.buildings(world)).join();
+
+/** Alloy that scrapping these would give back. */
+const refundFor = (list) => list.reduce((n, b) => n + SCRAP_SHARE * BUILDING_DEFS[b.type].cost.alloy * b.built * soundness(b), 0);
+
+/** The Scrap button or the Delete key: the first press asks, a second soon after does it. */
+function askScrap() {
+  if (!ready) return;
+  const now = performance.now(), ids = scrapIds();
+  if (!ids) {
+    say('Select one of your own buildings to scrap it');
+    return;
+  }
+  if (scrapping && scrapping.ids === ids && now - scrapping.at <= SCRAP_MS) {
+    if (now - scrapping.at < SCRAP_GAP_MS) return;
+    scrapping = null;
+    world.submit({ type: 'scrap', team: PLAYER_TEAM, ids: idsOf(selection.buildings(world)) });
+    sound.cue('settle');
+  } else {
+    scrapping = { ids, at: now };
+    sound.cue('tick');
+  }
+  panel.refresh();
+}
 
 /** Start placing a building; the same one again puts it away. */
 function armBuild(type) {
@@ -230,7 +289,29 @@ function placeBuilding(p, queue) {
   if (!queue) disarm();
 }
 
-/** Add bots to the selected factories' queues, one at a time to whichever has least to do; or take the last ones off. */
+/** A line of Barricades is done: order the tiles that are free, from the end it was begun at. */
+function endLine(p, queue) {
+  if (!ready || !placing.from) return;
+  const line = placing.aimLine(world, PLAYER_TEAM, p.x, p.y, queue);
+  placing.dropLine();
+  if (!line.good) {
+    say(`Can't build there: ${line.why[0].toLowerCase()}${line.why.slice(1)}`);
+    sound.cue('deny');
+    return;
+  }
+  const ids = idsOf(placers());
+  let first = true;
+  for (const t of line.tiles) {
+    if (!t.ok) continue;
+    world.submit({ type: 'build', team: PLAYER_TEAM, ids, building: line.type, tx: t.tx, ty: t.ty, queue: queue || !first });
+    first = false;
+  }
+  sound.cue('settle');
+  panel.refresh();
+  if (!queue) disarm();
+}
+
+/** Add units to the selected factories' queues, one at a time to whichever has least to do; or take the last ones off. */
 function make(type, count) {
   if (!ready) return;
   const yards = selection.factories(world).filter((b) => b.built >= 1 && BUILDING_DEFS[b.type].builds.includes(type))
@@ -267,7 +348,8 @@ function armSurge() {
   if (was === 'surge') return;
   if (!primes.length) say('Surge Shot: your Prime is gone');
   else if (primes.every((u) => u.charge > 0) && !input.shift) {
-    say(`Surge Shot ready in ${Math.ceil(Math.min(...primes.map((u) => u.charge)) / TICK_RATE)} s (Shift+C to queue it)`);
+    const u = primes.reduce((a, b) => (b.charge < a.charge ? b : a));
+    say(`Surge Shot ${surgeText(u, world.econ[PLAYER_TEAM])} (Shift+C to queue it)`, 3000);
   } else {
     if (!selection.units(world).length) selection.ids = new Set(primes.map((u) => u.id));
     armed = 'surge';
@@ -306,6 +388,10 @@ const input = new Input(canvas, camera, {
   onDisarm: disarm,
   onGesture: () => sound.unlock(),
   minimap,
+  drawn: () => ready && armed === 'build' && placing.drawn,
+  onLineStart: (p) => placing.startLine(world, p.x, p.y),
+  onLineEnd: endLine,
+  onLineCancel: () => placing.dropLine(),
 });
 
 function onResize() {
@@ -319,25 +405,37 @@ const PROMPTS = {
   attackMove: 'ATTACK-MOVE: click where to (Shift: queue, right-click or Esc: cancel)',
   surge: 'SURGE SHOT: click a target (Shift: queue, right-click or Esc: cancel)',
 };
-const prompt = () => (armed === 'build'
-  ? `${BUILDING_DEFS[placing.type].name.toUpperCase()}: click a place for it (Shift: place several, right-click or Esc: cancel)`
-  : PROMPTS[armed]);
+function prompt() {
+  if (armed !== 'build') return PROMPTS[armed];
+  const name = BUILDING_DEFS[placing.type].name.toUpperCase();
+  if (placing.from) return `${name}: let go to order the green ones (right-click or Esc: call it off)`;
+  if (placing.drawn) return `${name}: click for one, or drag to draw a line (Shift: keep going, right-click or Esc: cancel)`;
+  return `${name}: click a place for it (Shift: place several, right-click or Esc: cancel)`;
+}
+
+/** The wind, once the player has a turbine for it to turn. */
+function windNow() {
+  const has = world.buildings.some((b) => b.team === PLAYER_TEAM && b.built >= 1 && BUILDING_DEFS[b.type].wind);
+  return has ? { now: world.wind, ...world.map.wind } : null;
+}
 
 function drawAll(alpha, now) {
   while (markers.length && now - markers[0].t > 1000) markers.shift();
   if (armed === 'build' && !placers().length) disarm(); // the builder died
   if (armed === 'build') {
-    if (input.mouse.inside) aim(camera.screenToWorld(input.mouse.x, input.mouse.y), input.shift);
+    const p = camera.screenToWorld(input.mouse.x, input.mouse.y);
+    if (placing.from) placing.aimLine(world, PLAYER_TEAM, p.x, p.y, input.shift);
+    else if (input.mouse.inside) aim(p, input.shift);
     else placing.lose();
   }
   const pointing = input.mouse.inside && !input.box && armed !== 'build' && (armed || selection.units(world).length);
-  const under = pointing ? foeAt(input.mouse) ?? (armed ? null : siteAt(input.mouse)) : null;
+  const under = pointing ? underPointer(input.mouse) : null;
   const plans = armed === 'build' || selection.builders(world).length ? plannedBuilds(world, PLAYER_TEAM) : [];
   renderer.draw(world, camera, alpha, now, {
-    selected: selection.ids, markers, box: input.box, hover: under ? under.id : 0, armed, ghost: placing.ghost, plans, team: PLAYER_TEAM,
+    selected: selection.ids, markers, box: input.box, hover: under, armed, ghost: placing.ghost, line: placing.line, plans, team: PLAYER_TEAM,
   });
   minimap.draw(world, camera, selection.ids);
-  topbar.update(world.econ[PLAYER_TEAM], now);
+  topbar.update(world.econ[PLAYER_TEAM], windNow(), now);
   updatePanel(now);
   // A place it can't go says so there and then; that matters more than how to cancel.
   const text = now < notice.until ? notice.text : armed ? prompt() : '';
@@ -363,7 +461,7 @@ function updateDebug(now) {
     `${stats.fps.toFixed(0)} fps   sim ${stats.simMs.toFixed(2)} ms   draw ${stats.drawMs.toFixed(2)} ms`,
     `tick ${world.tick} (${TICK_RATE}/s)   checksum ${world.checksum().toString(16)}`,
     `seed ${world.seed}   ${sizeName} ${m.W}×${m.H}   gen ${stats.genMs.toFixed(0)} ms   bake ${stats.bakeMs.toFixed(0)} ms`,
-    `zoom ${camera.zoom.toFixed(2)}   wind ${m.wind.min}–${m.wind.max}   water ${(m.waterFraction * 100).toFixed(0)}%`,
+    `zoom ${camera.zoom.toFixed(2)}   wind ${(world.wind ?? 0).toFixed(1)} (${m.wind.min}–${m.wind.max})   water ${(m.waterFraction * 100).toFixed(0)}%`,
     `units ${world.entities.length}   buildings ${world.buildings.length}   selected ${selection.ids.size}   flow fields ${world.fields.built}`,
     `shots ${world.shots.length}   wrecks ${world.wrecks.length}   effects ${renderer.effects.bits.length}   sound ${sound.muted ? 'off' : sound.ctx ? 'on' : 'waiting for a click'}`,
   ];
@@ -458,6 +556,20 @@ window.UA = {
   make,
   /** What a right-click at a world point would do. */
   rightClick(x, y, queue = false) { onOrder({ x, y }, queue, camera.worldToScreen(x, y)); },
+  /** What a right-click at a world point would do to what's there: { id, kind }, or null for a move. */
+  under(x, y) { return underPointer(camera.worldToScreen(x, y)); },
+  /** Draw a line of what's armed (Barricades) between two world points, as a drag would, and return it. */
+  drawLine(x0, y0, x1, y1, queue = false) {
+    if (armed !== 'build' || !placing.drawn) return null;
+    placing.startLine(world, x0, y0);
+    const line = placing.aimLine(world, PLAYER_TEAM, x1, y1, queue);
+    endLine({ x: x1, y: y1 }, queue);
+    return line;
+  },
+  /** One press of the Scrap button, or the Delete key: the first asks, the second (0.22 to 3 s later) does it. */
+  scrap: askScrap,
+  /** The question standing about scrapping, { ids, at }, or null. */
+  get scrapping() { return scrapping; },
   /** Send the enemy squad at the player's base, as the K key does. */
   enemyAttack,
   /** Where a unit is on screen, in CSS pixels. */

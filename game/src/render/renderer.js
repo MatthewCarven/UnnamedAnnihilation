@@ -2,9 +2,10 @@
 
 import { TILE, TAU } from '../sim/constants.js';
 import { hash2i } from '../sim/rng.js';
-import { UNIT_DEFS } from '../sim/defs.js';
+import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
 import { angleDiff, RAD_PER_ANGLE } from '../sim/fmath.js';
 import { UNIT_SHAPES, drawIcon, teamPalette, wreckPalette } from './units.js';
+import { POWER_COLOR } from './buildings.js';
 import { Effects } from './effects.js';
 import * as bases from './bases.js';
 
@@ -17,7 +18,11 @@ const FOE_COLOR = '#ff5b4d';
 // Order lines and markers, by kind of order.
 const ORDER_COLORS = {
   move: '#7dff9a', attackMove: '#ffc46b', attack: FOE_COLOR, surge: '#6bf0c8', build: '#e8f1ff', help: '#e8f1ff', rally: '#9fd0ff',
+  answer: '#ff9d6b', return: '#9fb0a4', // of their own accord: off to deal with whoever shot, and back again
+  ...bases.TASK_COLORS,
 };
+const HOLD_COLOR = '#ffe27a';
+const GUNS_SHORT = '#ff8be0';  // guns short of Power: not the red of a building stall (as in style.css)
 const RING_LIMIT = 8;      // draw weapon ranges for selections up to this size
 const AT_REST = { kick: 0, phase: 0, hot: 0 };
 const MARKER_MS = 650;     // how long an order marker shows
@@ -133,9 +138,10 @@ export class Renderer {
 
   /**
    * ui (optional): { selected: Set of unit or building ids, markers: [{ x, y, t, queue, kind, id }],
-   * box: { x0, y0, x1, y1 } in CSS pixels, or null, hover: id of the enemy, or own
-   * site to help with, under the pointer, armed: the order waiting for a click, or null, ghost: the
-   * building being placed, or null, plans: build orders to show, team: whose }.
+   * box: { x0, y0, x1, y1 } in CSS pixels, or null, hover: { id, kind } of what's under the
+   * pointer and what a right-click would do there ('attack', 'build', 'repair' or 'assist'), or null,
+   * armed: the order waiting for a click, or null, ghost: the building being placed, or null, line:
+   * the Barricades being drawn, or null, plans: build orders to show, team: whose }.
    */
   draw(world, cam, alpha, timeMs, ui = null) {
     const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height;
@@ -152,13 +158,13 @@ export class Renderer {
     ctx.setTransform(z, 0, 0, z, ox, oy);
     const view = { x0: -ox / z, y0: -oy / z, x1: (W - ox) / z, y1: (H - oy) / z, z, ox, oy };
     if (this.showGrid && cam.zoom > 0.3) this.drawGrid(map, view);
-    this.drawFeatures(view, timeMs);
+    this.drawFeatures(world, view, timeMs);
     const fx = this.effects, now = Effects.clock(world, alpha);
     const icons = z < ICON_ZOOM * this.dpr;
     fx.drawGround(ctx, view, now);
     if (!icons) bases.drawExitStrips(ctx, world, view);
     this.drawWrecks(world, view);
-    bases.drawBuildings(ctx, world, view, now, { icons, dpr: this.dpr, fx, selected: ui?.selected, hover: ui?.hover, team: ui?.team });
+    bases.drawBuildings(ctx, world, view, alpha, now, { icons, dpr: this.dpr, fx, selected: ui?.selected, hover: ui?.hover, team: ui?.team });
     if (ui?.plans?.length) bases.drawPlans(ctx, ui.plans, view, ui.team, this.dpr);
     this.drawUnits(world, view, alpha, now, ui);
     bases.drawBeams(ctx, world, view, alpha, now, this.dpr);
@@ -166,8 +172,10 @@ export class Renderer {
     fx.drawDamageSmoke(ctx, view, world, now);
     fx.drawShots(ctx, view, world, alpha, PALETTES, this.dpr);
     fx.drawAir(ctx, view, now, this.dpr);
-    if (cam.zoom >= ICON_ZOOM * 0.6) this.drawBars(world, view, alpha, now, ui?.selected);
-    if (ui?.ghost) bases.drawGhost(ctx, world, view, ui.ghost, ui.team, timeMs, this.dpr);
+    if (cam.zoom >= ICON_ZOOM * 0.6) this.drawBars(world, view, alpha, now, ui?.selected, ui?.team);
+    if (ui?.hover) bases.drawHoverTag(ctx, world, view, ui.hover, this.dpr);
+    if (ui?.line) bases.drawLine(ctx, view, ui.line, ui.team, this.dpr);
+    else if (ui?.ghost) bases.drawGhost(ctx, world, view, ui.ghost, ui.team, timeMs, this.dpr);
     else bases.drawSelectedLinks(ctx, world, view, ui?.selected, timeMs, this.dpr);
     if (ui?.markers) this.drawMarkers(ui.markers, world, view, timeMs);
     if (this.hoverTile >= 0) {
@@ -230,7 +238,7 @@ export class Renderer {
     ctx.stroke();
   }
 
-  drawFeatures(v, t) {
+  drawFeatures(world, v, t) {
     const ctx = this.ctx;
     const visible = (x, y, r) => x + r > v.x0 && x - r < v.x1 && y + r > v.y0 && y - r < v.y1;
 
@@ -289,7 +297,7 @@ export class Renderer {
     }
 
     for (const g of this.decor.vents) {
-      if (!visible(g.x, g.y, 70)) continue;
+      if (!visible(g.x, g.y, 70) || world.plots.at(Math.floor(g.x / TILE), Math.floor(g.y / TILE))) continue; // a Tap has the steam now
       ctx.fillStyle = '#2b2420';
       ctx.beginPath(); ctx.arc(g.x, g.y, 15, 0, TAU); ctx.fill();
       ctx.strokeStyle = 'rgba(0,0,0,0.45)';
@@ -392,6 +400,7 @@ export class Renderer {
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
       this.drawRanges(shown, selected, px, ui?.armed);
+      if (selected.size <= RING_LIMIT) bases.drawGunRanges(ctx, world, selected, this.dpr * px);
       // Rings.
       ctx.strokeStyle = SELECT_COLOR;
       ctx.lineWidth = 1.5 * px;
@@ -406,9 +415,9 @@ export class Renderer {
     }
 
     if (ui?.hover) {
-      const h = shown.find((s) => s.u.id === ui.hover);
+      const h = shown.find((s) => s.u.id === ui.hover.id);
       if (h) {
-        ctx.strokeStyle = FOE_COLOR;
+        ctx.strokeStyle = ORDER_COLORS[ui.hover.kind];
         ctx.lineWidth = 1.8 * this.dpr * px;
         ctx.beginPath();
         ctx.arc(h.x, h.y, icons ? 8 * this.dpr * px : UNIT_DEFS[h.u.type].radius * 1.2 + 3, 0, TAU);
@@ -442,7 +451,7 @@ export class Renderer {
       turn(u.prevAngle, u.angle);
       shape.hull(ctx, def.radius, p);
       turn(u.prevTurret, u.turret);
-      gun.kick = def.weapon.rotary ? 0 : fx.recoil(u.id, now, def.weapon.reload);
+      gun.kick = !def.weapon || def.weapon.rotary ? 0 : fx.recoil(u.id, now, def.weapon.reload);
       gun.phase = fx.barrelPhase(u.id, alpha);
       gun.hot = u.heat;
       shape.top(ctx, def.radius, p, gun);
@@ -469,14 +478,15 @@ export class Renderer {
       ctx.stroke();
     };
     if (armed === 'surge') rings('rgba(107,240,200,0.55)', (u) => u.team === 0, (d) => [d.special?.range]);
-    else rings('rgba(255,255,255,0.16)', (u) => selected.has(u.id), (d) => [d.weapon.range, d.weapon.minRange]);
+    else rings('rgba(255,255,255,0.16)', (u) => selected.has(u.id), (d) => (d.weapon ? [d.weapon.range, d.weapon.minRange] : []));
   }
 
   /**
    * Bars over units: health when hurt or selected; under it heat on rotaries
-   * (with a tick for how far they've spun up), and the Prime's Surge Shot.
+   * (with a tick for how far they've spun up), and the Prime's Surge Shot. Marks
+   * for the player's own: guns going short of Power, and units told to hold.
    */
-  drawBars(world, v, alpha, now, selected) {
+  drawBars(world, v, alpha, now, selected, team) {
     const ctx = this.ctx, px = 1 / v.z, d = this.dpr * px;
     const h = 3 * d;
     const back = [], bars = {};
@@ -484,13 +494,24 @@ export class Renderer {
       back.push(x - d, y - d, w + 2 * d, height + 2 * d);
       if (share > 0) (bars[colour] ??= []).push(x, y, w * share, height);
     };
-    bases.buildingBars(world, v, d, selected, bar);
+    const heatBar = (x, x0, top, w) => {
+      bar(x.vent > 0 ? (Math.floor(now / 160) % 2 ? '#ff4a36' : '#ffd9d0') : x.heat > 0.75 ? '#ff7a3a' : '#d99a4a', x0, top, w, x.heat, 2 * d);
+      if (x.spin > 0.01) (bars['#9fe8ff'] ??= []).push(x0 + w * x.spin - d, top - d, 2 * d, 4 * d);
+    };
+    const flat = [], held = []; // where to put the marks
+    bases.buildingBars(world, v, d, selected, bar, heatBar);
+    for (const b of world.buildings) {
+      const gun = BUILDING_DEFS[b.type].weapon;
+      if (gun && b.team === team && bases.starved(world, b, gun)) flat.push(b.x, b.y - (b.h * TILE) / 2 - 22 * d);
+    }
     for (const u of world.entities) {
-      const def = UNIT_DEFS[u.type], on = selected?.has(u.id);
-      const rot = def.weapon.rotary, warm = rot && (u.heat > 0.01 || u.spin > 0.01), charging = def.special && u.charge > 0;
-      if (!on && u.hp >= def.hp && !warm && !charging) continue;
+      const def = UNIT_DEFS[u.type], on = selected?.has(u.id), mine = u.team === team;
+      const rot = def.weapon?.rotary, warm = rot && (u.heat > 0.01 || u.spin > 0.01), charging = def.special && u.charge > 0;
+      if (!on && u.hp >= def.hp && !warm && !charging && !(mine && u.hold)) continue;
       const x = u.prevX + (u.x - u.prevX) * alpha, y = u.prevY + (u.y - u.prevY) * alpha;
       if (x < v.x0 - 40 || x > v.x1 + 40 || y < v.y0 - 40 || y > v.y1 + 40) continue;
+      if (mine && u.hold) held.push(x, y, def.radius * 1.15 + 1.5 * d);
+      if (mine && bases.starved(world, u, def.weapon, def.special)) flat.push(x, y - def.radius * 1.25 - 21 * d);
       const w = Math.max(def.radius * 2.1, 14 * d), x0 = x - w / 2;
       let top = y - def.radius * 1.25 - 5 * d - h;
       if (on || u.hp < def.hp) {
@@ -498,11 +519,8 @@ export class Renderer {
         bar(share > 0.6 ? '#6fe07f' : share > 0.3 ? '#f2c14e' : '#f0563f', x0, top, w, share, h);
       }
       top += h + 2 * d;
-      if (rot && (on || warm)) {
-        const venting = u.vent > 0;
-        bar(venting ? (Math.floor(now / 160) % 2 ? '#ff4a36' : '#ffd9d0') : u.heat > 0.75 ? '#ff7a3a' : '#d99a4a', x0, top, w, u.heat, 2 * d);
-        if (u.spin > 0.01) (bars['#9fe8ff'] ??= []).push(x0 + w * u.spin - d, top - d, 2 * d, 4 * d);
-      } else if (def.special && (on || charging)) {
+      if (rot && (on || warm)) heatBar(u, x0, top, w);
+      else if (def.special && (on || charging)) {
         const ready = 1 - u.charge / def.special.cooldownT;
         bar(ready >= 1 ? '#6bf0c8' : '#3c8f7a', x0, top, w, ready, 2 * d);
       }
@@ -515,6 +533,66 @@ export class Renderer {
     };
     fill(back, 'rgba(8,10,14,0.75)');
     for (const colour in bars) fill(bars[colour], colour);
+    this.drawHeld(held, d);
+    if (Math.floor(now / 300) % 3) this.drawFlat(flat, d); // on two beats, off one
+  }
+
+  /** Told to stop and hold: a staple at each lower corner, pinning them down. */
+  drawHeld(list, d) {
+    if (!list.length) return;
+    const ctx = this.ctx;
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'miter';
+    ctx.beginPath();
+    for (let i = 0; i < list.length; i += 3) {
+      const x = list[i], y = list[i + 1], r = list[i + 2], m = Math.max(3.4 * d, r * 0.42);
+      for (const s of [-1, 1]) {
+        ctx.moveTo(x + s * r, y + r - m);
+        ctx.lineTo(x + s * r, y + r);
+        ctx.lineTo(x + s * (r - m), y + r);
+      }
+    }
+    for (const [width, colour] of [[3.6 * d, 'rgba(8,10,14,0.7)'], [1.7 * d, HOLD_COLOR]]) {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = colour;
+      ctx.stroke();
+    }
+  }
+
+  /** Guns short of Power: a spark on a dark disc, struck through. `d` is a CSS pixel. */
+  drawFlat(list, d) {
+    if (!list.length) return;
+    const ctx = this.ctx, each = (draw) => {
+      ctx.beginPath();
+      for (let i = 0; i < list.length; i += 2) draw(list[i], list[i + 1]);
+    };
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    each((x, y) => {
+      ctx.moveTo(x + 8 * d, y);
+      ctx.arc(x, y, 8 * d, 0, TAU);
+    });
+    ctx.fillStyle = 'rgba(30,8,34,0.92)';
+    ctx.fill();
+    ctx.lineWidth = 1.5 * d;
+    ctx.strokeStyle = GUNS_SHORT;
+    ctx.stroke();
+    each((x, y) => {
+      ctx.moveTo(x + 1.8 * d, y - 5 * d);
+      ctx.lineTo(x - 2.6 * d, y + 0.6 * d);
+      ctx.lineTo(x + 2.4 * d, y - 0.4 * d);
+      ctx.lineTo(x - 1.8 * d, y + 5 * d);
+    });
+    ctx.lineWidth = 1.7 * d;
+    ctx.strokeStyle = POWER_COLOR;
+    ctx.stroke();
+    each((x, y) => {
+      ctx.moveTo(x - 5 * d, y - 5 * d);
+      ctx.lineTo(x + 5 * d, y + 5 * d);
+    });
+    ctx.lineWidth = 1.9 * d;
+    ctx.strokeStyle = GUNS_SHORT;
+    ctx.stroke();
   }
 
   /** Where an order landed: a ring that closes in and fades. On a unit, it follows the unit. */

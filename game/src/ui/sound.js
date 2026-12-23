@@ -10,10 +10,14 @@ import { BUILDING_DEFS, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
 import { PLAYER_TEAM } from './selection.js';
 
 const MAX_VOICES = 28;        // one-shot sounds at a time
-const PER_TICK = { crack: 3, thump: 2, mortar: 2, rocket: 2, boom: 3, surge: 1, hiss: 1, blast: 1, clank: 2, done: 1, ready: 1, crumble: 2, burst: 3 };
+const PER_TICK = {
+  crack: 3, thump: 2, mortar: 2, rocket: 2, boom: 3, surge: 1, hiss: 1, blast: 1, clank: 2, done: 1, ready: 1, crumble: 2, burst: 3,
+  zap: 3, fizz: 2, strip: 2, mend: 1, weld: 2,
+};
 const GAP_MS = {
   crack: 28, thump: 45, mortar: 60, rocket: 60, boom: 55, surge: 0, hiss: 200, blast: 0,
   clank: 120, done: 150, ready: 150, crumble: 90, burst: 70, tick: 20, settle: 40, deny: 120, warn: 1000,
+  zap: 40, fizz: 45, strip: 90, mend: 300, weld: 260, falter: 1000,
 };
 const WHINES = 5;             // rotary loops at a time
 const QUIET = 0.02;           // don't bother below this
@@ -96,16 +100,22 @@ export class Sound {
         else if (wp.look === 'shell') want('thump', e.x, e.y, heavy);
         else if (wp.look === 'mortar') want('mortar', e.x, e.y, wp.rotary ? 0.5 : 1);
         else if (wp.look === 'rocket') want('rocket', e.x, e.y, heavy);
+        else if (wp.look === 'pulse') want('zap', e.x, e.y, heavy);
         else want('surge', e.x, e.y, 1);
       } else if (e.type === 'hit') {
-        const s = WEAPONS[e.weapon].splash;
-        if (s && e.what !== 'water') want('boom', e.x, e.y, Math.min(1, s / 60));
+        const { splash: s, look } = WEAPONS[e.weapon];
+        if (look === 'pulse') want('fizz', e.x, e.y, 0.5);
+        else if (s && e.what !== 'water') want('boom', e.x, e.y, Math.min(1, s / 60));
       } else if (e.type === 'death') {
         want(UNIT_DEFS[e.unit].blast ? 'blast' : 'boom', e.x, e.y, Math.min(1, UNIT_DEFS[e.unit].radius / 14));
       } else if (e.type === 'vent') {
         want('hiss', e.x, e.y, 1);
       } else if (e.type === 'site') {
         want('clank', e.x, e.y, 0.6);
+      } else if (e.type === 'scrapped') {
+        want('strip', e.x, e.y, Math.min(1, (e.w * e.h) / 8));
+      } else if (e.type === 'repaired') {
+        if (e.team === PLAYER_TEAM) want('mend', e.x, e.y, 0.6);
       } else if (e.type === 'collapse') {
         const big = Math.min(1, (e.w * e.h) / 8) * Math.max(0.3, e.built);
         want(BUILDING_DEFS[e.building].blast && e.built >= 1 ? 'burst' : 'crumble', e.x, e.y, big);
@@ -114,6 +124,10 @@ export class Sound {
         const p = this.place(cam, e.x, e.y);
         (wanted[e.type === 'built' ? 'done' : 'ready'] ??= []).push({ pan: p.pan, loud: Math.max(0.35, p.gain), size: 1 });
       }
+    }
+    // Repairs have no event of their own while they go on: a quiet crackle now and then.
+    if (world.tick % 7 === 0) {
+      for (const u of world.entities) if (u.task === 'repair' && u.building) want('weld', u.x, u.y, 0.3 + 0.4 * Math.random());
     }
     const now = performance.now();
     for (const kind in wanted) {
@@ -124,7 +138,7 @@ export class Sound {
     }
   }
 
-  /** A sound of the panels' own, from nowhere on the map: 'tick', 'settle', 'deny' or 'warn'. */
+  /** A sound of the panels' own, from nowhere on the map: 'tick', 'settle', 'deny', 'warn' or 'falter'. */
   cue(kind) {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
     const now = performance.now();
@@ -240,6 +254,24 @@ export class Sound {
     this.hush(t, out, 'highpass', 3800, 900, 0.7, 0.8, 0.3, true);
   }
 
+  /** Pulse Tower: a bright note that drops away in an instant, with a tick of static on the front. */
+  zap(t, s) {
+    const out = this.voice(t, s, 0.3 + 0.12 * s.size, 0.002, 0.2);
+    if (!out) return;
+    const f = 1500 + 260 * Math.random();
+    this.tone(t, out, 'triangle', f, 210, 0.13);
+    this.tone(t, out, 'sine', f * 0.5, 120, 0.18);
+    this.hush(t, out, 'highpass', 5200, 2400, 0.8, 0.06, 0.45);
+    this.hush(t + 0.05, out, 'bandpass', 1500, 500, 2, 0.13, 0.3, true);
+  }
+
+  /** A pulse landing: fat in a hot pan. */
+  fizz(t, s) {
+    const out = this.voice(t, s, 0.16, 0.003, 0.24);
+    if (!out) return;
+    this.hush(t, out, 'bandpass', 3400, 1300, 1.2, 0.24, 1.2, true);
+  }
+
   /** A rotary venting. */
   hiss(t, s) {
     const out = this.voice(t, s, 0.12, 0.05, 1.1);
@@ -279,6 +311,43 @@ export class Sound {
       this.tone(t + at, out, 'sine', f, f * 0.97, 0.3);
       this.tone(t + at, out, 'triangle', f * 2, f * 1.94, 0.16, true);
     }
+  }
+
+  /** The guns are going short: a low note that stutters and sags. Not the makers' two falling ones. */
+  falter(t, s) {
+    for (const [at, f] of [[0, 196], [0.13, 185], [0.26, 147]]) {
+      const out = this.voice(t + at, s, 0.24, 0.006, at > 0.2 ? 0.34 : 0.1);
+      if (!out) return;
+      this.tone(t + at, out, 'triangle', f, f * 0.94, at > 0.2 ? 0.32 : 0.09);
+      this.tone(t + at, out, 'sawtooth', f * 3, f * 2.8, 0.05, true);
+    }
+  }
+
+  /** Repairing: a moment's crackle from the torch. */
+  weld(t, s) {
+    const out = this.voice(t, s, 0.09, 0.01, 0.16);
+    if (!out) return;
+    this.hush(t, out, 'bandpass', 4200 + 900 * Math.random(), 3000, 3.5, 0.16, 1.3, true);
+  }
+
+  /** Good as new: two soft notes, a fifth apart. */
+  mend(t, s) {
+    const out = this.voice(t, s, 0.17, 0.01, 0.34);
+    if (!out) return;
+    this.tone(t, out, 'sine', 440, 440, 0.12);
+    this.tone(t + 0.1, out, 'sine', 659, 659, 0.22, true);
+  }
+
+  /** Taken apart: three bolts undone, each lower, then a sheet of metal let down. */
+  strip(t, s) {
+    [880, 660, 494].forEach((f, k) => {
+      const out = this.voice(t + k * 0.075, s, 0.2, 0.002, 0.08);
+      if (out) this.tone(t + k * 0.075, out, 'square', f, f * 0.8, 0.05, true);
+    });
+    const out = this.voice(t + 0.24, s, 0.32 + 0.2 * s.size, 0.012, 0.6);
+    if (!out) return;
+    this.tone(t + 0.24, out, 'triangle', 220, 150, 0.3);
+    this.hush(t + 0.24, out, 'bandpass', 1900, 420, 0.9, 0.6, 0.8, true);
   }
 
   /** Work starts on a building: a girder dropped on concrete. */
@@ -328,7 +397,7 @@ export class Sound {
     this.hush(t, out, 'lowpass', 3600, 70, 0.4, 1.5, 1.1, true);
   }
 
-  // --- the rotary whine: loops that follow the loudest few spinning units ---
+  // --- the rotary whine: loops that follow the loudest few spinning guns ---
 
   makeWhine() {
     const ctx = this.ctx;
@@ -353,12 +422,14 @@ export class Sound {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime, spinning = [];
     if (!this.muted && world) {
-      for (const u of world.entities) {
-        if (u.spin < 0.03) continue;
+      const listen = (u) => {
+        if (!(u.spin >= 0.03)) return; // most buildings have none at all
         const p = this.place(cam, u.x, u.y);
         const loud = p.gain * u.spin;
         if (loud >= QUIET) spinning.push({ u, p, loud: loud * (this.whines.some((w) => w.id === u.id) ? 1.3 : 1) });
-      }
+      };
+      world.entities.forEach(listen);
+      world.buildings.forEach(listen);
       spinning.sort((a, b) => b.loud - a.loud || a.u.id - b.u.id);
       spinning.length = Math.min(spinning.length, WHINES);
     }
@@ -369,7 +440,7 @@ export class Sound {
       const fresh = w.id !== s.u.id;
       w.id = s.u.id;
       // Bigger guns turn lower. Pitch climbs with the spin.
-      const base = { chatter: 128, riveter: 88, drumfire: 46 }[s.u.type] ?? 90;
+      const base = { chatter: 128, riveter: 88, drumfire: 46, spinnerPost: 74 }[s.u.type] ?? 90;
       const f = base * (0.55 + 2.1 * s.u.spin);
       const lag = fresh ? 0.001 : 0.05;
       w.a.frequency.setTargetAtTime(f, now, lag);

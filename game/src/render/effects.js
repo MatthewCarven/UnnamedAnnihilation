@@ -13,7 +13,7 @@ import { TAU, TICK_MS, TILE } from '../sim/constants.js';
 import { BUILDING_DEFS, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
 import { groundZ } from '../sim/map.js';
 import { hash2i } from '../sim/rng.js';
-import { soundness } from './bases.js';
+import { TASK_COLORS, soundness } from './bases.js';
 
 const LIFT = 0.42;            // how far up the screen a unit of height moves a lobbed shell
 const FLAT_Z = 24;            // below this height above ground, shots are drawn where they are
@@ -58,6 +58,7 @@ function makeSprites() {
   sprites.flash = soft([[0, 'rgba(255,255,245,1)'], [0.25, 'rgba(255,236,170,0.9)'], [0.6, 'rgba(255,170,70,0.35)'], [1, 'rgba(255,120,30,0)']]);
   sprites.fire = soft([[0, 'rgba(255,240,190,1)'], [0.35, 'rgba(255,165,60,0.95)'], [0.7, 'rgba(205,70,20,0.55)'], [1, 'rgba(120,30,10,0)']]);
   sprites.surge = soft([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(205,255,236,0.95)'], [0.6, 'rgba(60,225,175,0.45)'], [1, 'rgba(20,160,130,0)']]);
+  sprites.pulse = soft([[0, 'rgba(255,255,255,1)'], [0.22, 'rgba(255,250,214,0.95)'], [0.55, 'rgba(255,222,110,0.4)'], [1, 'rgba(255,205,70,0)']]);
   sprites.smoke = [1, 2, 3].map((s) => blotch(s, '46,44,43', 7, 14, 17));
   sprites.haze = [11, 12, 13].map((s) => blotch(s, '150,144,138', 13, 14, 17)); // from damaged buildings: pale, to show against dark roofs
   sprites.dust = [4, 5].map((s) => blotch(s, '176,154,118', 6, 13, 16));
@@ -65,6 +66,7 @@ function makeSprites() {
   sprites.scorch = [7, 8, 9].map((s) => blotch(s, '14,12,11', 9, 15, 15));
 }
 
+const MENDED = [1, 3, 5].map((k) => parseInt(TASK_COLORS.repair.slice(k, k + 2), 16)).join(',');
 const rand = (a, b) => hash2i(a, b, 4242) / 4294967296; // looks only
 
 export class Effects {
@@ -78,7 +80,8 @@ export class Effects {
     this.scorch = [];
     this.landing = [];    // shots that ended on the last tick: drawn up to where they hit
     this.kick = new Map();  // unit id -> time of its last shot
-    this.phase = new Map(); // rotary unit id -> { a, tick }: how far its barrels have turned
+    this.phase = new Map(); // rotary gun's id -> { a, prev }: how far its barrels have turned
+    this.wind = { a: 0, prev: 0 }; // how far every wind rotor has turned: they share one wind
     this.n = 0;
   }
 
@@ -102,6 +105,8 @@ export class Effects {
         this.hit(world, e, now + e.f * TICK_MS);
       } else if (e.type === 'death') this.death(e, now + TICK_MS);
       else if (e.type === 'collapse') this.collapse(e, now + TICK_MS);
+      else if (e.type === 'scrapped') this.takenDown(e, now + TICK_MS);
+      else if (e.type === 'repaired') this.mended(world, e, now + TICK_MS);
       else if (e.type === 'site') this.groundbreak(e, now);
       else if (e.type === 'built') this.finish(e, now + TICK_MS);
       else if (e.type === 'produced') this.add('ring', e.x, e.y, now, 420, 20, { colour: '232,241,255', width: 2.2 });
@@ -110,18 +115,10 @@ export class Effects {
       }
     }
     // Barrels turn with the spin; the angle is ours alone.
-    for (const u of world.entities) {
-      const r = UNIT_DEFS[u.type].weapon.rotary;
-      if (!r) continue;
-      const p = this.phase.get(u.id);
-      const turn = u.spin * (UNIT_DEFS[u.type].weapon.arc ? 0.42 : 0.9); // radians a tick at full spin, slow enough to see
-      if (p) {
-        p.prev = p.a;
-        p.a += turn;
-      } else {
-        this.phase.set(u.id, { a: 0, prev: 0 });
-      }
-    }
+    for (const u of world.entities) this.roll(u, UNIT_DEFS[u.type].weapon);
+    for (const b of world.buildings) if (b.built >= 1) this.roll(b, BUILDING_DEFS[b.type].weapon);
+    this.wind.prev = this.wind.a;
+    this.wind.a += Math.min(0.42, 0.018 * (world.wind ?? 0)); // radians a tick, short of where three vanes seem to run backwards
     if (world.tick % 100 === 0) {
       for (const id of this.phase.keys()) if (!world.byId.has(id)) this.phase.delete(id);
       for (const id of this.kick.keys()) if (!world.byId.has(id)) this.kick.delete(id);
@@ -131,12 +128,25 @@ export class Effects {
     if (this.scorch.length > MAX_SCORCH) this.scorch.splice(0, this.scorch.length - MAX_SCORCH);
   }
 
+  /** Turn a rotary's barrels by a tick's worth. */
+  roll(x, weapon) {
+    if (!weapon?.rotary) return;
+    const p = this.phase.get(x.id);
+    if (p) {
+      p.prev = p.a;
+      p.a += x.spin * (weapon.arc ? 0.42 : 0.9); // radians a tick at full spin, slow enough to see
+    } else {
+      this.phase.set(x.id, { a: 0, prev: 0 });
+    }
+  }
+
   shot(e, now) {
     const wp = WEAPONS[e.weapon];
     this.kick.set(e.id, now);
     const v = Math.sqrt(e.vx * e.vx + e.vy * e.vy) || 1, dx = e.vx / v, dy = e.vy / v;
-    const big = { bullet: 7, shell: 13, mortar: 20, rocket: 11, surge: 34 }[wp.look];
-    this.add(wp.look === 'surge' ? 'surge' : 'flash', e.x + dx * big * 0.3, e.y + dy * big * 0.3, now, wp.look === 'surge' ? 260 : 75, big, { dx, dy });
+    const big = { bullet: 7, shell: 13, mortar: 20, rocket: 11, surge: 34, pulse: 15 }[wp.look] ?? 9;
+    const kind = wp.look === 'surge' || wp.look === 'pulse' ? wp.look : 'flash';
+    this.add(kind, e.x + dx * big * 0.3, e.y + dy * big * 0.3, now, { surge: 260, pulse: 130 }[wp.look] ?? 75, big, { dx, dy });
     if (wp.look === 'mortar' || wp.look === 'rocket') {
       const back = wp.look === 'rocket' ? -1 : 1; // rockets blow out behind
       for (let k = 0; k < 3; k++) {
@@ -157,6 +167,15 @@ export class Effects {
     }
     if (e.what === 'water') {
       this.add('ring', x, y, at, 600, 8 + wp.splash * 0.7, { colour: '225,240,250', width: 1.6 });
+      return;
+    }
+    if (wp.look === 'pulse') {
+      // A white-hot spot, a thin ring, and sparks thrown back the way it came.
+      const back = Math.atan2(e.py - y, e.px - x);
+      this.add('pulse', x, y, at, 240, 17);
+      this.add('ring', x, y, at, 260, 15, { colour: '255,236,160', width: 2.4 });
+      for (let k = 0; k < 6; k++) this.add('spark', x, y, at, 190 + 170 * rand(seed, k), 0, { ang: back + (rand(seed, k + 9) - 0.5) * 2.6, speed: 100 + 130 * rand(seed, k + 5), colour: 0 });
+      if (e.what === 'ground') this.mark(x, y, 8, at);
       return;
     }
     if (wp.splash) {
@@ -224,6 +243,25 @@ export class Effects {
     for (let k = 0; k < 6; k++) this.add('spark', e.x, e.y - (d.h * TILE) / 2, at, 300 + 200 * rand(seed, k), 0, { ang: rand(seed, k + 20) * TAU, speed: 60 + 60 * rand(seed, k + 40), colour: 0 });
   }
 
+  /** Taken apart by its owner: no bang. Dust all round, and the pieces hop off it. */
+  takenDown(e, at) {
+    const hw = (e.w * TILE) / 2, hh = (e.h * TILE) / 2, n = 6 + 2 * e.w * e.h, seed = this.n;
+    this.add('ring', e.x, e.y, at, 380, Math.max(hw, hh) * 1.15, { colour: '196,210,222', width: 3 });
+    for (let k = 0; k < n; k++) {
+      const x = (rand(seed, k) - 0.5) * 2 * hw, y = (rand(seed, k + 40) - 0.5) * 2 * hh;
+      this.add('dust', e.x + x, e.y + y, at + 120 * rand(seed, k + 80), 800 + 500 * rand(seed, k + 90), 14, { vx: x * 0.5, vy: y * 0.5 - 8, fade: 0.65 });
+      this.add('spark', e.x + x * 0.8, e.y + y * 0.8, at + 40 * k, 260, 0, { ang: -Math.PI / 2 + (rand(seed, k + 120) - 0.5) * 1.4, speed: 60 + 50 * rand(seed, k + 140), colour: 0 });
+    }
+  }
+
+  /** As good as new: a green ring as wide as the thing itself. */
+  mended(world, e, at) {
+    const o = world.byId.get(e.id);
+    if (!o) return;
+    const r = o.kind === 'building' ? Math.max(o.w, o.h) * TILE * 0.7 : UNIT_DEFS[o.type].radius * 2;
+    this.add('ring', e.x, e.y, at, 520, r, { colour: MENDED, width: 3 });
+  }
+
   /** A building comes down. The ones full of Power go up instead, as wide as the blast they do. */
   collapse(e, at) {
     const w = e.w * TILE, h = e.h * TILE, area = e.w * e.h, { blast } = BUILDING_DEFS[e.building], seed = this.n;
@@ -272,6 +310,11 @@ export class Effects {
   barrelPhase(id, alpha) {
     const p = this.phase.get(id);
     return p ? p.prev + (p.a - p.prev) * alpha : 0;
+  }
+
+  /** How far round a Wind Turbine's rotor is, each a little out of step with the next. */
+  rotor(id, alpha) {
+    return this.wind.prev + (this.wind.a - this.wind.prev) * alpha + (id % 7) * 0.9;
   }
 
   // --- drawing ---
@@ -388,7 +431,7 @@ export class Effects {
     };
     for (let team = 0; team < palettes.length; team++) {
       const p = palettes[team];
-      const bullets = layers[`bullet${team}`], shells = layers[`shell${team}`], rockets = layers[`rocket${team}`];
+      const bullets = layers[`bullet${team}`], shells = layers[`shell${team}`], rockets = layers[`rocket${team}`], pulses = layers[`pulse${team}`];
       if (bullets) {
         streak(bullets, 13, thin * 1.5, p.light);
         streak(bullets, 6, thin * 0.8, '#fffbe6');
@@ -396,6 +439,11 @@ export class Effects {
       if (shells) {
         streak(shells, 17, fat * 1.25, p.light);
         streak(shells, 7, fat * 0.8, '#fff8dc');
+      }
+      if (pulses) {
+        streak(pulses, 34, fat * 3, `${p.base}55`); // a soft edge in the team's colour
+        streak(pulses, 27, fat * 1.5, p.pale);
+        streak(pulses, 20, fat * 0.8, '#ffffff', 2);
       }
       if (rockets) {
         streak(rockets, 46, fat * 1.6, 'rgba(200,196,190,0.28)', 10);

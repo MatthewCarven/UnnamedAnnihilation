@@ -96,7 +96,8 @@ html, body {
 }
 
 .res {
-  width: 228px;
+  position: relative;
+  width: 236px;
   box-sizing: border-box;
   padding: 5px 9px 6px;
   background: rgba(6, 9, 14, 0.82);
@@ -122,6 +123,8 @@ html, body {
 .res .in { color: #86e29a; min-width: 38px; }
 .res .out { color: #ffb48c; min-width: 38px; }
 .res .note { flex: 1; text-align: right; color: #6f8093; }
+.res .wind { display: inline-flex; align-items: center; gap: 3px; min-width: 34px; color: #a9dcee; }
+.res .wind canvas { display: block; }
 
 .meter {
   height: 7px;
@@ -148,6 +151,41 @@ html, body {
 .res.full { border-color: rgba(255, 190, 90, 0.85); }
 .res.full .flag, .res.full .note { color: #ffc76e; font-weight: 600; }
 
+/* What guns draw hangs below Power. Short, it goes violet and striped: a building stall is red and plain. */
+.guns {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: -1px;
+  right: -1px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 9px;
+  background: rgba(6, 9, 14, 0.82);
+  border: 1px solid rgba(255, 211, 77, 0.35);
+  border-radius: 4px;
+  font-size: 12px;
+  color: #ecd9a2;
+}
+
+.guns canvas { display: block; }
+
+.guns.short {
+  height: 23px;
+  background: repeating-linear-gradient(-55deg, #5b1650 0 9px, #3d0d38 9px 18px);
+  border: 2px solid #ff8be0;
+  font-weight: 700;
+  color: #ffe3f7;
+  animation: flicker 0.9s steps(2, jump-none) infinite;
+}
+
+@keyframes flicker {
+  from { border-color: #ff8be0; }
+  to { border-color: #7a3a6c; }
+}
+
 @keyframes throb {
   from { box-shadow: 0 0 0 0 rgba(255, 90, 70, 0.1); }
   to { box-shadow: 0 0 0 4px rgba(255, 90, 70, 0.45); }
@@ -155,11 +193,17 @@ html, body {
 
 @media (prefers-reduced-motion: reduce) {
   .res.stall { animation: none; box-shadow: 0 0 0 3px rgba(255, 90, 70, 0.4); }
+  .guns.short { animation: none; }
 }
 
 /* No room for the debug box beside the top bar: put it underneath. */
 @media (max-width: 1420px) {
   #debug { top: 78px; }
+}
+
+/* Nor for the wide build panel: the bar moves over, to the middle of what the panel leaves. */
+@media (max-width: 1110px) {
+  #econ { left: calc((100vw - 316px) / 2); }
 }
 
 /* --- the build panel --- */
@@ -181,6 +225,7 @@ html, body {
   cursor: default;
 }
 
+#panel.wide { width: 300px; }
 #panel .head { display: flex; align-items: baseline; gap: 6px; }
 #panel .title { flex: 1; font-size: 14px; font-weight: 600; color: #f2f6fb; }
 #panel .health { font-variant-numeric: tabular-nums; color: #86e29a; }
@@ -237,10 +282,45 @@ html, body {
   color: #cfdae6;
 }
 
+/* Two abreast: picture, name and cost, with the key on the picture's corner. */
+#panel.wide .list { display: grid; grid-template-columns: 1fr 1fr; }
+#panel.wide .row { gap: 6px; height: 42px; padding: 3px 4px 3px 3px; box-sizing: border-box; }
+#panel.wide .pic { width: 34px; height: 34px; }
+#panel.wide .name { font-size: 12px; line-height: 15px; white-space: nowrap; }
+#panel.wide .cost { gap: 6px; font-size: 11px; line-height: 15px; }
+#panel.wide .row.off .cost { display: none; }
+#panel.wide .blurb { line-height: 15px; }
+#panel.wide .blurb:empty { display: none; }
+#panel.wide kbd { top: 1px; left: 1px; right: auto; min-width: 14px; padding: 0 3px; line-height: 13px; background: rgba(8, 11, 16, 0.85); }
+#panel.wide .count { top: auto; right: auto; left: 3px; bottom: 2px; width: 34px; text-align: right; font-size: 12px; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 2px #000; }
+#panel .about { min-height: 32px; margin-top: 6px; font-size: 11px; line-height: 16px; color: #92a3b6; }
+#panel .about b { margin-right: 6px; font-size: 12px; font-weight: 600; color: #dbe5ee; }
+#panel .about b:empty { display: none; }
+
 #panel .count { position: absolute; top: 21px; right: 6px; font-size: 13px; font-weight: 700; color: #ffd98a; }
 #panel .queue { margin-top: 6px; padding: 4px 6px; background: rgba(255, 217, 138, 0.09); border-radius: 3px; color: #ffe2a8; }
 #panel .hint { margin-top: 6px; font-size: 11px; color: #7d8da1; }
 #panel .hint:empty { display: none; }
+
+#panel .scrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 4px 8px;
+  overflow: hidden;
+  background: rgba(40, 46, 56, 0.6);
+  border: 1px solid rgba(150, 165, 185, 0.3);
+  border-radius: 4px;
+  font: inherit;
+  color: #b9c5d2;
+  cursor: pointer;
+}
+
+#panel .scrap:hover { border-color: rgba(255, 176, 122, 0.8); color: #ffd3b0; }
+#panel .scrap .say { position: relative; }
+#panel .scrap .fuse { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(255, 120, 70, 0.38); }
+#panel .scrap.asked { background: rgba(92, 36, 14, 0.8); border-color: #ff9a62; font-weight: 600; color: #ffe6d4; }
 
 #loading {
   position: fixed;

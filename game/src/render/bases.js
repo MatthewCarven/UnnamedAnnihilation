@@ -1,5 +1,6 @@
 // Bases on the map: buildings finished and unfinished, the couplings between
-// neighbours, builders' beams, and the overlays for placing and selecting. The
+// neighbours, guns' turning tops, builders' beams, and the overlays for placing and
+// selecting. The
 // artwork itself is in buildings.js. Reads the world, never changes it.
 //
 // v is the view: { x0, y0, x1, y1 } in world units, z device pixels per world
@@ -7,7 +8,7 @@
 
 import { TILE } from '../sim/constants.js';
 import { BUILDING_DEFS, NEIGHBOUR_RULES, UNIT_DEFS } from '../sim/defs.js';
-import { RAD_PER_ANGLE } from '../sim/fmath.js';
+import { RAD_PER_ANGLE, angleDiff } from '../sim/fmath.js';
 import { siteHealth } from '../sim/construction.js';
 import {
   ALLOY_COLOR, POWER_COLOR, BUILDING_SHAPES, buildingPalette, buildingWreckPalette, drawBuildingIcon, sprite,
@@ -15,6 +16,11 @@ import {
 
 const TAU = Math.PI * 2;
 const GOOD = '#7dff9a', BAD = '#ff5b4d', RALLY = '#9fd0ff';
+/** What a builder is doing, or would do, for something: the colour it's shown in. */
+export const TASK_COLORS = { build: '#e8f1ff', repair: '#74f09a', assist: '#ffd98a' };
+const TASK_WORDS = { build: 'Help build', repair: 'Repair', assist: 'Help make units' };
+const RANGE = 'rgba(255,255,255,0.3)';
+const WALL_SKIN = [['rgba(10,12,16,0.9)', 16.6, 0], ['#515a65', 14, 0], ['rgba(255,255,255,0.2)', 2.4, -4.6], ['rgba(0,0,0,0.22)', 2.6, 4.8]];
 const RULES = Object.fromEntries(NEIGHBOUR_RULES.map((r) => [r.key, r]));
 /** A rule's bonus is about Power or Alloy: that's the colour it's shown in. */
 const ruleColor = (key) => (/power/i.test(RULES[key]?.label ?? key) ? POWER_COLOR : ALLOY_COLOR);
@@ -110,6 +116,42 @@ function drawSite(ctx, b, def, p, s, w, h, busy, now) {
   ctx.globalAlpha = 1;
 }
 
+/**
+ * Solid wall between Barricades of one side that touch, corners included: a unit
+ * can't slip through those either, and it has to look that way. Under the blocks.
+ */
+function drawWalls(ctx, world, list, px) {
+  const walls = [[], []];
+  for (const b of list) {
+    if (BUILDING_DEFS[b.type].role !== 'wall' || b.built < 1) continue;
+    for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [-1, 1]]) { // half the ways round: each pair once
+      const o = world.byId.get(world.plots.at(b.tx + dx, b.ty + dy));
+      if (o && o.team === b.team && o.built >= 1 && BUILDING_DEFS[o.type].role === 'wall') (walls[b.team] ??= []).push(b, o);
+    }
+  }
+  ctx.lineCap = 'butt';
+  for (const pairs of walls) {
+    if (!pairs?.length) continue;
+    for (const [colour, width, off] of WALL_SKIN) {
+      if (off && px > 1.6) continue; // too small to see
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (let i = 0; i < pairs.length; i += 2) {
+        const a = pairs[i], b = pairs[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y);
+        let nx = (a.y - b.y) / len, ny = (b.x - a.x) / len; // across the wall, away from the light
+        if (nx + ny < -1e-9 || (Math.abs(nx + ny) < 1e-9 && ny < 0)) {
+          nx = -nx;
+          ny = -ny;
+        }
+        ctx.moveTo(a.x + nx * off, a.y + ny * off);
+        ctx.lineTo(b.x + nx * off, b.y + ny * off);
+      }
+      ctx.stroke();
+    }
+  }
+}
+
 /** A small clamp across the shared edge wherever one neighbour is helping another. */
 function drawCouplings(ctx, world, v) {
   const lines = {};
@@ -143,7 +185,7 @@ function drawCouplings(ctx, world, v) {
  * Every building in view. icons: zoomed too far out for detail. fx draws the
  * soot of damage. Returns nothing; bars and overlays come later, over the units.
  */
-export function drawBuildings(ctx, world, v, now, { icons, dpr, fx, selected, hover, team }) {
+export function drawBuildings(ctx, world, v, alpha, now, { icons, dpr, fx, selected, hover, team }) {
   const px = dpr / v.z;
   const list = world.buildings.filter((b) => seen(v, b.x, b.y, (b.w * TILE) / 2 + 20, (b.h * TILE) / 2 + 20));
   if (icons) {
@@ -156,10 +198,11 @@ export function drawBuildings(ctx, world, v, now, { icons, dpr, fx, selected, ho
   } else {
     const busySites = new Set();
     for (const u of world.entities) if (u.building) busySites.add(u.building);
-    const a = {};
+    const a = {}, gun = { kick: 0, phase: 0, hot: 0 };
+    drawWalls(ctx, world, list, px);
     for (const b of list) {
       const def = BUILDING_DEFS[b.type], p = palettes[b.team], w = b.w * TILE, h = b.h * TILE;
-      const s = sprite(b.type, p, w, h, v.z);
+      const s = sprite(b.type, p, w, h, v.z, b.built < 1 ? 'whole' : 'body');
       if (b.built < 1) {
         drawSite(ctx, b, def, p, s, w, h, busySites.has(b.id), now);
       } else {
@@ -171,8 +214,19 @@ export function drawBuildings(ctx, world, v, now, { icons, dpr, fx, selected, ho
         a.radius = making ? UNIT_DEFS[making].radius : 0;
         a.progress = b.progress ?? 0;
         a.work = def.builds?.length ? !!b.working : true;
+        a.turn = def.wind ? fx.rotor(b.id, alpha) : 0;
+        a.charge = loaded(b, def.weapon);
         ctx.setTransform(v.z, 0, 0, v.z, v.ox + b.x * v.z, v.oy + b.y * v.z);
         BUILDING_SHAPES[b.type].live(ctx, p, a);
+        if (def.weapon) {
+          const from = b.prevTurret ?? 0, at = (from + angleDiff(from, b.turret ?? 0) * alpha) * RAD_PER_ANGLE;
+          const c = Math.cos(at) * v.z, q = Math.sin(at) * v.z;
+          ctx.setTransform(c, q, -q, c, v.ox + b.x * v.z, v.oy + b.y * v.z);
+          gun.kick = def.weapon.rotary ? 0 : fx.recoil(b.id, now, def.weapon.reload);
+          gun.phase = fx.barrelPhase(b.id, alpha);
+          gun.hot = b.heat ?? 0;
+          BUILDING_SHAPES[b.type].top(ctx, p, gun);
+        }
         ctx.setTransform(v.z, 0, 0, v.z, v.ox, v.oy);
         ctx.globalAlpha = 1;
       }
@@ -183,8 +237,18 @@ export function drawBuildings(ctx, world, v, now, { icons, dpr, fx, selected, ho
   }
   for (const b of list) {
     if (selected?.has(b.id)) corners(ctx, b, GOOD, px, 2.4 * px);
-    else if (hover === b.id) corners(ctx, b, b.team === team ? '#ffffff' : BAD, px, 2.4 * px);
+    else if (hover?.id === b.id) corners(ctx, b, TASK_COLORS[hover.kind] ?? BAD, px, 2.4 * px);
   }
+}
+
+/** How nearly a gun is loaded, 0..1. Rotaries and things that aren't guns always are. */
+export const loaded = (x, weapon) => (weapon && !weapon.rotary ? 1 - Math.max(0, Math.min(1, (x.cool ?? 0) / weapon.reloadT)) : 1);
+
+/** Is a gun, on legs, wheels or concrete, going without some of the Power it's asking for? */
+export function starved(world, x, weapon, special = null) {
+  if ((world.econ[x.team].gunShare ?? 1) > 0.995 || (x.built ?? 1) < 1) return false;
+  if (special?.power && x.charge > 0) return true;
+  return !!weapon?.power && (weapon.rotary ? x.spin > 0.05 && !x.vent : x.cool > 0);
 }
 
 const share = (have, room) => (room > 0 ? have / room : 0);
@@ -207,69 +271,125 @@ function corners(ctx, b, colour, px, width) {
   }
 }
 
-/** From each builder at work, a beam that sweeps along the seam it's adding to. */
+/**
+ * From each builder at work, a beam. Building: a fan that sweeps along the seam it's
+ * adding to. Repairing: one soft green thread, with crosses rising off the damage.
+ * Helping a factory: beads running down a thin line into it.
+ */
 export function drawBeams(ctx, world, v, alpha, now, dpr) {
   const px = dpr / v.z;
   let any = false;
   for (const u of world.entities) {
     const b = u.building ? world.byId.get(u.building) : null;
-    if (!b || !b.w || !seen(v, (u.x + b.x) / 2, (u.y + b.y) / 2, 260, 260)) continue;
+    if (!b || !seen(v, (u.x + b.x) / 2, (u.y + b.y) / 2, 260, 260)) continue;
     if (!any) {
       any = true;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
     }
-    const [hw, hh] = halves(b), p = palettes[u.team], t = now + u.id * 531;
-    const reach = UNIT_DEFS[u.type].radius * 0.95, a = u.turret * RAD_PER_ANGLE;
-    const x0 = u.prevX + (u.x - u.prevX) * alpha + Math.cos(a) * reach, y0 = u.prevY + (u.y - u.prevY) * alpha + Math.sin(a) * reach;
-    const y1 = b.y + hh - Math.min(1, b.built) * hh * 2;
-    const at = [Math.sin(t / 310), Math.sin(t / 310 + 2.4)].map((k) => b.x + k * hw * 0.86);
-    ctx.globalAlpha = 0.13;
-    ctx.fillStyle = p.light;
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(b.x - hw * 0.9, y1);
-    ctx.lineTo(b.x + hw * 0.9, y1);
-    ctx.closePath();
-    ctx.fill();
-    for (const x1 of at) {
-      const line = (width, colour, strength) => {
-        ctx.globalAlpha = strength;
-        ctx.lineWidth = width;
-        ctx.strokeStyle = colour;
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x1, y1);
-        ctx.stroke();
-      };
-      line(Math.max(3.4, 3 * px), p.base, 0.55);
-      line(Math.max(1.1, px), '#ffffff', 0.8 + 0.2 * Math.sin(t / 40));
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = '#ffd98a';
-      ctx.lineWidth = Math.max(1, px);
-      ctx.beginPath();
-      for (let k = 0; k < 4; k++) { // sparks, each on its own short loop
-        const f = (t / 260 + k * 0.27) % 1, dir = k * 1.9 + Math.floor(t / 260 + k * 0.27) * 2.4;
-        const d = 3 + 13 * f, c = Math.cos(dir), q = Math.sin(dir);
-        ctx.moveTo(x1 + c * d, y1 + q * d);
-        ctx.lineTo(x1 + c * (d + 3.5 * (1 - f)), y1 + q * (d + 3.5 * (1 - f)));
-      }
-      ctx.stroke();
-      ctx.fillStyle = '#fff6df';
-      ctx.beginPath();
-      ctx.arc(x1, y1, 2.2, 0, TAU);
-      ctx.fill();
-    }
+    const t = now + u.id * 531, reach = UNIT_DEFS[u.type].radius * (TIP[u.type] ?? 0.95), a = u.turret * RAD_PER_ANGLE;
+    const from = {
+      x: u.prevX + (u.x - u.prevX) * alpha + Math.cos(a) * reach,
+      y: u.prevY + (u.y - u.prevY) * alpha + Math.sin(a) * reach,
+    };
+    if (u.task === 'repair') repairBeam(ctx, from, b, alpha, t, px);
+    else if (u.task === 'assist') assistBeam(ctx, from, b, t, px);
+    else if (b.kind === 'building') buildBeam(ctx, from, b, palettes[u.team], t, px);
   }
   if (any) ctx.restore();
 }
 
-/** Health when hurt or selected; how far along, for a site or whatever a factory is making. */
-export function buildingBars(world, v, d, selected, bar) {
+/** How far out builders hold their tool, in radii. */
+const TIP = { builderBot: 1.06, builderRover: 1.2 };
+
+function stroke(ctx, x0, y0, x1, y1, width, colour, strength) {
+  ctx.globalAlpha = strength;
+  ctx.lineWidth = width;
+  ctx.strokeStyle = colour;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+}
+
+function buildBeam(ctx, { x: x0, y: y0 }, b, p, t, px) {
+  const [hw, hh] = halves(b);
+  const y1 = b.y + hh - Math.min(1, b.built) * hh * 2;
+  const at = [Math.sin(t / 310), Math.sin(t / 310 + 2.4)].map((k) => b.x + k * hw * 0.86);
+  ctx.globalAlpha = 0.13;
+  ctx.fillStyle = p.light;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(b.x - hw * 0.9, y1);
+  ctx.lineTo(b.x + hw * 0.9, y1);
+  ctx.closePath();
+  ctx.fill();
+  for (const x1 of at) {
+    stroke(ctx, x0, y0, x1, y1, Math.max(3.4, 3 * px), p.base, 0.55);
+    stroke(ctx, x0, y0, x1, y1, Math.max(1.1, px), '#ffffff', 0.8 + 0.2 * Math.sin(t / 40));
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = '#ffd98a';
+    ctx.lineWidth = Math.max(1, px);
+    ctx.beginPath();
+    for (let k = 0; k < 4; k++) { // sparks, each on its own short loop
+      const f = (t / 260 + k * 0.27) % 1, dir = k * 1.9 + Math.floor(t / 260 + k * 0.27) * 2.4;
+      const d = 3 + 13 * f, c = Math.cos(dir), q = Math.sin(dir);
+      ctx.moveTo(x1 + c * d, y1 + q * d);
+      ctx.lineTo(x1 + c * (d + 3.5 * (1 - f)), y1 + q * (d + 3.5 * (1 - f)));
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#fff6df';
+    ctx.beginPath();
+    ctx.arc(x1, y1, 2.2, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function repairBeam(ctx, from, b, alpha, t, px) {
+  // On a unit, which may be moving, or somewhere about the building.
+  const [hw, hh] = b.kind === 'building' ? halves(b) : [UNIT_DEFS[b.type].radius, UNIT_DEFS[b.type].radius];
+  const bx = b.kind === 'unit' ? b.prevX + (b.x - b.prevX) * alpha : b.x, by = b.kind === 'unit' ? b.prevY + (b.y - b.prevY) * alpha : b.y;
+  const x1 = bx + Math.sin(t / 530) * hw * 0.55, y1 = by + Math.sin(t / 410 + 1) * hh * 0.5;
+  stroke(ctx, from.x, from.y, x1, y1, Math.max(5, 4 * px), '#1f8f55', 0.4 + 0.15 * Math.sin(t / 150));
+  stroke(ctx, from.x, from.y, x1, y1, Math.max(1.3, px), '#c9ffdc', 0.85);
+  ctx.strokeStyle = TASK_COLORS.repair;
+  ctx.lineWidth = Math.max(1.8, 1.5 * px);
+  for (let k = 0; k < 3; k++) {
+    const f = (t / 1100 + k / 3) % 1, n = Math.floor(t / 1100 + k / 3);
+    const x = bx + Math.sin(n * 2.4 + k * 2.1) * hw * 0.75, y = by + hh * 0.3 - f * (hh + 14), r = Math.max(2.6, 2.4 * px);
+    ctx.globalAlpha = Math.min(1, 4 * f) * (1 - f);
+    ctx.beginPath();
+    ctx.moveTo(x - r, y);
+    ctx.lineTo(x + r, y);
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x, y + r);
+    ctx.stroke();
+  }
+}
+
+function assistBeam(ctx, from, b, t, px) {
+  const to = { x: b.x, y: b.y + (b.h > 3 ? -8 : 8) }; // the middle of the bay
+  stroke(ctx, from.x, from.y, to.x, to.y, Math.max(1.2, px), '#b98c33', b.working ? 0.55 : 0.25);
+  if (!b.working) return; // standing by
+  const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1, gap = 26;
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = TASK_COLORS.assist;
+  ctx.beginPath();
+  for (let d = (t / 11) % gap; d < len; d += gap) {
+    const x = from.x + (dx * d) / len, y = from.y + (dy * d) / len, r = Math.max(2.1, 1.8 * px);
+    ctx.moveTo(x + r, y);
+    ctx.arc(x, y, r, 0, TAU);
+  }
+  ctx.fill();
+}
+
+/** Health when hurt or selected; how far along, for a site or whatever a factory is making; a rotary gun's heat. */
+export function buildingBars(world, v, d, selected, bar, heatBar) {
   for (const b of world.buildings) {
     const on = selected?.has(b.id), whole = soundness(b), site = b.built < 1, making = !site && b.queue?.length > 0;
-    if (!on && whole > 0.995 && !site && !making) continue;
+    const rotary = !site && BUILDING_DEFS[b.type].weapon?.rotary && (on || b.heat > 0.01 || b.spin > 0.01);
+    if (!on && whole > 0.995 && !site && !making && !rotary) continue;
     const [hw, hh] = halves(b);
     if (!seen(v, b.x, b.y, hw + 20, hh + 30)) continue;
     const w = Math.max(hw * 1.5, 16 * d), x = b.x - w / 2;
@@ -280,6 +400,10 @@ export function buildingBars(world, v, d, selected, bar) {
     };
     if (site) row(world.econ && stalled(world, b.team) ? '#c98a4a' : '#e8f1ff', b.built, 3 * d);
     if (making) row(b.working ? '#ffd98a' : '#8b7a55', b.progress ?? 0, 3 * d);
+    if (rotary) {
+      heatBar(b, x, y - 2 * d, w);
+      y -= 4 * d;
+    }
     if (on || whole <= 0.995) row(whole > 0.6 ? '#6fe07f' : whole > 0.3 ? '#f2c14e' : '#f0563f', whole, 3 * d);
   }
 }
@@ -287,6 +411,34 @@ export function buildingBars(world, v, d, selected, bar) {
 function stalled(world, team) {
   const e = world.econ[team];
   return e.alloyShare < 0.999 || e.powerShare < 0.999;
+}
+
+/** How far selected guns reach. */
+export function drawGunRanges(ctx, world, selected, px) {
+  const guns = world.buildings.filter((b) => selected.has(b.id) && BUILDING_DEFS[b.type].weapon);
+  if (guns.length) rangeRings(ctx, guns.map((b) => [b.x, b.y, BUILDING_DEFS[b.type].weapon]), RANGE, px);
+}
+
+function rangeRings(ctx, list, colour, px) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 1.3 * px;
+  ctx.beginPath();
+  for (const [x, y, wp] of list) {
+    for (const r of [wp.range, wp.minRange]) {
+      if (!r) continue;
+      ctx.moveTo(x + r, y);
+      ctx.arc(x, y, r, 0, TAU);
+    }
+  }
+  ctx.stroke();
+}
+
+/** Say what a right-click would do, over whatever the pointer is on. */
+export function drawHoverTag(ctx, world, v, hover, dpr) {
+  const o = TASK_WORDS[hover.kind] && world.byId.get(hover.id);
+  if (!o) return;
+  const up = o.kind === 'building' ? (o.h * TILE) / 2 : UNIT_DEFS[o.type].radius;
+  tag(ctx, v, dpr, o.x, o.y - up - (34 * dpr) / v.z, TASK_WORDS[hover.kind], TASK_COLORS[hover.kind], []);
 }
 
 // --- overlays: placing, links, rally points ---
@@ -422,7 +574,7 @@ export function drawPlans(ctx, plans, v, team, dpr) {
     const def = BUILDING_DEFS[o.building], w = def.w * TILE, h = def.h * TILE;
     const x = o.tx * TILE + w / 2, y = o.ty * TILE + h / 2;
     if (!seen(v, x, y, w, h)) continue;
-    const s = sprite(o.building, palettes[team], w, h, v.z);
+    const s = sprite(o.building, palettes[team], w, h, v.z, 'whole');
     ctx.globalAlpha = 0.34;
     ctx.drawImage(s.canvas, x - s.w / 2, y - s.h / 2, s.w, s.h);
     ctx.globalAlpha = 0.7;
@@ -433,6 +585,37 @@ export function drawPlans(ctx, plans, v, team, dpr) {
     ctx.setLineDash([]);
   }
   ctx.globalAlpha = 1;
+}
+
+/** One tile of something being placed, green or red. */
+function tile(ctx, x, y, fine, px) {
+  ctx.fillStyle = fine ? 'rgba(90,255,140,0.24)' : 'rgba(255,60,45,0.5)';
+  ctx.fillRect(x + 1, y + 1, TILE - 2, TILE - 2);
+  ctx.strokeStyle = fine ? 'rgba(125,255,154,0.65)' : 'rgba(255,120,105,0.95)';
+  ctx.lineWidth = 1.2 * px;
+  ctx.strokeRect(x + 1.5, y + 1.5, TILE - 3, TILE - 3);
+  if (fine) return;
+  ctx.beginPath(); // crossed out as well, for anyone who can't tell red from green
+  ctx.moveTo(x + 9, y + 9);
+  ctx.lineTo(x + TILE - 9, y + TILE - 9);
+  ctx.moveTo(x + TILE - 9, y + 9);
+  ctx.lineTo(x + 9, y + TILE - 9);
+  ctx.stroke();
+}
+
+/** A line of Barricades being drawn: { type, tiles: [{ tx, ty, ok }], good, text }, as ui/placing.js works it out. */
+export function drawLine(ctx, v, line, team, dpr) {
+  const px = dpr / v.z, s = sprite(line.type, palettes[team], TILE, TILE, v.z, 'whole');
+  for (const t of line.tiles) {
+    const x = t.tx * TILE, y = t.ty * TILE;
+    if (!seen(v, x, y, TILE, TILE)) continue;
+    ctx.globalAlpha = t.ok ? 0.75 : 0.35;
+    ctx.drawImage(s.canvas, x + TILE / 2 - s.w / 2, y + TILE / 2 - s.h / 2, s.w, s.h);
+    ctx.globalAlpha = 1;
+    tile(ctx, x, y, t.ok, px);
+  }
+  const end = line.tiles[line.tiles.length - 1];
+  tag(ctx, v, dpr, (end.tx + 0.5) * TILE, end.ty * TILE - 16 * px, line.text, line.good ? GOOD : '#ff9a8e', []);
 }
 
 /**
@@ -461,26 +644,21 @@ export function drawGhost(ctx, world, v, ghost, team, now, dpr) {
     });
     exitStrip(ctx, x0, y0, e.w * TILE, e.h * TILE, shut ? BAD : GOOD, 0.6);
   }
-  const s = sprite(ghost.type, palettes[team], w, h, v.z);
+  if (def.weapon) {
+    // Its own reach, over the reach of the guns already there, to show what's covered.
+    const mine = world.buildings.filter((b) => b.team === team && BUILDING_DEFS[b.type].weapon);
+    rangeRings(ctx, mine.map((b) => [b.x, b.y, BUILDING_DEFS[b.type].weapon]), 'rgba(255,255,255,0.14)', px);
+    ctx.fillStyle = 'rgba(255,255,255,0.045)';
+    ctx.beginPath();
+    ctx.arc(me.x, me.y, def.weapon.range, 0, TAU);
+    ctx.fill();
+    rangeRings(ctx, [[me.x, me.y, def.weapon]], ghost.ok ? 'rgba(190,255,205,0.7)' : 'rgba(255,160,145,0.6)', 1.3 * px);
+  }
+  const s = sprite(ghost.type, palettes[team], w, h, v.z, 'whole');
   ctx.globalAlpha = 0.62;
   ctx.drawImage(s.canvas, me.x - s.w / 2, me.y - s.h / 2, s.w, s.h);
   ctx.globalAlpha = 1;
-  for (let k = 0; k < ghost.tiles.length; k++) {
-    const x = L + (k % def.w) * TILE, y = T + Math.floor(k / def.w) * TILE, fine = ghost.tiles[k];
-    ctx.fillStyle = fine ? 'rgba(90,255,140,0.24)' : 'rgba(255,60,45,0.5)';
-    ctx.fillRect(x + 1, y + 1, TILE - 2, TILE - 2);
-    ctx.strokeStyle = fine ? 'rgba(125,255,154,0.65)' : 'rgba(255,120,105,0.95)';
-    ctx.lineWidth = 1.2 * px;
-    ctx.strokeRect(x + 1.5, y + 1.5, TILE - 3, TILE - 3);
-    if (!fine) { // crossed out as well, for anyone who can't tell red from green
-      ctx.beginPath();
-      ctx.moveTo(x + 9, y + 9);
-      ctx.lineTo(x + TILE - 9, y + TILE - 9);
-      ctx.moveTo(x + TILE - 9, y + 9);
-      ctx.lineTo(x + 9, y + TILE - 9);
-      ctx.stroke();
-    }
-  }
+  for (let k = 0; k < ghost.tiles.length; k++) tile(ctx, L + (k % def.w) * TILE, T + Math.floor(k / def.w) * TILE, ghost.tiles[k], px);
   ctx.strokeStyle = ghost.ok ? GOOD : BAD;
   ctx.lineWidth = 2 * px;
   ctx.strokeRect(L, T, w, h);

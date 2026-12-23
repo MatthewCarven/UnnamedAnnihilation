@@ -7,23 +7,32 @@
 //   body(g, p)     everything that never moves. Baked once per type, palette and
 //                  scale (see `sprite`), so it can afford detail
 //   live(g, p, a)  what moves, drawn every frame, so it's kept to a few strokes.
-//                  a: { t, fill, work, unit, radius, progress }: t is simulation
-//                  time in ms, fill how full the side's store is (0..1), work
-//                  whether it's busy; the rest is what a factory is making
+//                  a: { t, fill, work, turn, charge, unit, radius, progress }: t is
+//                  simulation time in ms, fill how full the side's store is (0..1),
+//                  work whether it's busy, turn how far a wind rotor has gone round,
+//                  charge how nearly a gun is loaded (0..1); the rest is what a
+//                  factory is making
+//   top(g, p, a)   guns: the part that turns, drawn like a unit's `top` in the gun's
+//                  own frame (+x forward), with the same { kick, phase, hot }
 //
 // Told apart at a glance: the Extractor is an X with a turning screw in a pit,
 // the Solar Array two dark striped wings, the Silo a round drum with a gauge, the
-// Battery a small block of yellow cells, the Bot Yard a big horseshoe.
+// Battery a small block of yellow cells, the Bot Yard a big horseshoe, the Motor
+// Yard a square with a round turntable in it, the Wind Turbine three curved vanes
+// going round a mast, the Geothermal Tap a glowing dome between two long drums, the
+// Pulse Tower a slim ringed barrel on an eight-sided plinth, the Spinner Post a fat
+// barrel cluster in a ring of armour, the Barricade a studded block.
 
 import { TILE } from '../sim/constants.js';
 import { hash2i } from '../sim/rng.js';
-import { UNIT_SHAPES, teamPalette, wreckPalette } from './units.js';
+import { UNIT_SHAPES, barrels, teamPalette, wreckPalette } from './units.js';
 
 const TAU = Math.PI * 2;
 const OUTLINE = 'rgba(10,12,16,0.9)';
 const PAD = 18;                // room round a sprite for its shadow, world units
 export const POWER_COLOR = '#ffd34d';
 export const ALLOY_COLOR = '#c4d2de';
+export const AT_REST = Object.freeze({ kick: 0, phase: 0.4, hot: 0 });
 
 /** A team's colours plus the plain materials every building shares. */
 export function buildingPalette(hex) {
@@ -389,7 +398,440 @@ export const BUILDING_SHAPES = {
       g.stroke();
     },
   },
+
+  /**
+   * Motor Yard: a square hall with a round well in the roof. The vehicle is put
+   * together on a turntable in the well, and drives out down a ramp to the south.
+   */
+  motorYard: {
+    shadow(s) {
+      s(HALL_ROOF, 15);
+    },
+    body(g, p) {
+      slab(g, p, 128, 128, 4);
+      // The well and the ramp.
+      g.fillStyle = p.floor;
+      g.fill(disc(0, -8, 36));
+      g.fillRect(-27, 0, 54, 63);
+      g.fillStyle = 'rgba(255,255,255,0.05)'; // the ramp climbs towards the edge
+      for (let k = 0; k < 4; k++) g.fillRect(-27, 32 + k * 8, 54, 31 - k * 8);
+      g.save();
+      g.beginPath();
+      g.rect(-26, 24, 4.5, 39);
+      g.rect(21.5, 24, 4.5, 39);
+      g.clip();
+      g.fillStyle = p.hazard;
+      for (let y = 14; y < 72; y += 9) {
+        g.fill(poly(-27, y + 6, -21, y, -21, y + 4.5, -27, y + 10.5));
+        g.fill(poly(27, y + 6, 21, y, 21, y + 4.5, 27, y + 10.5));
+      }
+      g.restore();
+      g.strokeStyle = 'rgba(255,255,255,0.16)';
+      g.lineWidth = 2.6;
+      g.lineJoin = 'miter';
+      for (const y of [41, 50]) {
+        g.beginPath();
+        g.moveTo(-9, y);
+        g.lineTo(0, y + 6);
+        g.lineTo(9, y);
+        g.stroke();
+      }
+      solid(g, disc(0, -8, 27), p.iron, { edge: 1.4, line: 1.2, lit: 0.14 });
+      g.lineWidth = 1;
+      g.strokeStyle = p.steelDark;
+      g.stroke(disc(0, -8, 22));
+
+      solid(g, HALL_ROOF, p.dark, { edge: 2.4, line: 1.6 });
+      // Roof plates follow the well round: two shoulders at the back, a long one down each side.
+      for (const x of [-1, 1]) {
+        solid(g, poly(x * 5, -57, x * 46, -57, x * 57, -46, x * 57, -30, x * 41, -27, x * 27, -42, x * 5, -48), p.base, { edge: 1.6, line: 0.8 });
+        solid(g, rect(x < 0 ? -57 : 43.5, -21, 13.5, 32, 1.5), p.base, { edge: 1.4, line: 0.8 });
+        solid(g, rect(x < 0 ? -57 : 32, 17, 25, 41, 2), p.base, { edge: 1.6, line: 0.8 });
+        solid(g, rect(x < 0 ? -33 : 27, 51, 6, 9, 1), p.light, { edge: 1, line: 0.9 }); // door posts
+      }
+      // Left: a rack of spare track. Right: three fuel drums. Back: skylights.
+      for (let k = 0; k < 4; k++) solid(g, rect(-53.5, 22 + k * 8.2, 18, 5.6, 2.2), p.iron, { edge: 0.7, line: 0.7, lit: 0.18 });
+      for (const [x, y] of [[40, 27], [50, 27], [45, 36]]) solid(g, disc(x, y, 4.7), p.steel, { edge: 1, line: 0.8 });
+      solid(g, rect(36, 45, 17, 9, 1), p.steelDark, { edge: 0.9, line: 0.7 });
+      for (const x of [-1, 1]) solid(g, poly(x * 11, -54, x * 43, -54, x * 47, -50, x * 28, -46, x * 11, -51), p.iron, { edge: 0.7, line: 0.7, lit: 0.12 });
+    },
+    live(g, p, a) {
+      const busy = a.unit && a.work;
+      const turn = busy ? 0.5 * Math.sin(a.t / 1900) : 0;
+      g.save();
+      g.translate(0, -8);
+      g.rotate(turn);
+      g.strokeStyle = p.steelDark;
+      g.lineWidth = 1.6;
+      g.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const b = (k / 8) * TAU;
+        g.moveTo(Math.cos(b) * 22, Math.sin(b) * 22);
+        g.lineTo(Math.cos(b) * 26, Math.sin(b) * 26);
+      }
+      g.stroke();
+      if (a.unit) {
+        const shape = UNIT_SHAPES[a.unit], r = a.radius;
+        g.rotate(Math.PI / 2);
+        g.globalAlpha *= 0.35 + 0.65 * a.progress;
+        shape.hull(g, r, p);
+        if (a.progress > 0.35) shape.top(g, r, p, AT_REST);
+      }
+      g.restore();
+      // An arm from each side, folded back when there's nothing to do.
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      const tips = [];
+      for (const [width, colour] of [[5, OUTLINE], [3, p.steelLight]]) {
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        for (const x of [-1, 1]) {
+          const reach = busy ? 9 + 4 * Math.sin(a.t / 410 + x) : 25, y = busy ? -8 + 9 * Math.sin(a.t / 730 + x * 1.3) : -24;
+          g.moveTo(x * 34, -10);
+          g.lineTo(x * (reach + 11), busy ? y - 9 : -19);
+          g.lineTo(x * reach, y);
+          if (busy && tips.length < 2) tips.push([x * reach, y]);
+        }
+        g.stroke();
+      }
+      g.fillStyle = p.light;
+      g.beginPath();
+      for (const x of [-1, 1]) {
+        g.moveTo(x * 34 + 4, -10);
+        g.arc(x * 34, -10, 4, 0, TAU);
+      }
+      g.fill();
+      if (!busy) return;
+      g.fillStyle = `rgba(255,244,205,${0.55 + 0.45 * Math.sin(a.t / 31)})`;
+      g.beginPath();
+      for (const [x, y] of tips) {
+        g.moveTo(x + 2.6, y);
+        g.arc(x, y, 2.6, 0, TAU);
+      }
+      g.fill();
+      g.fillStyle = `rgba(255,214,120,${0.55 + 0.2 * Math.sin(a.t / 260)})`;
+      for (const x of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(x * 13, -53);
+        g.lineTo(x * 42, -53);
+        g.lineTo(x * 29, -47.5);
+        g.lineTo(x * 13, -51.5);
+        g.fill();
+      }
+    },
+  },
+
+  /** Wind Turbine: a mast on three legs, and three curved vanes standing round it that turn with the wind. */
+  wind: {
+    shadow(s) {
+      s(disc(0, 0, 7), 16);
+      for (const b of LEGS) s(poly(Math.cos(b - 0.3) * 5, Math.sin(b - 0.3) * 5, Math.cos(b) * 27, Math.sin(b) * 27, Math.cos(b + 0.3) * 5, Math.sin(b + 0.3) * 5), 5);
+    },
+    body(g, p) {
+      slab(g, p, 64, 64);
+      g.strokeStyle = p.padEdge;
+      g.lineWidth = 1;
+      g.stroke(disc(0, 0, 26));
+      solid(g, rect(17, 18, 12, 11, 1.5), p.dark, { edge: 1.1 }); // the box the Power leaves by
+      g.fillStyle = p.hazard;
+      g.fillRect(20, 24.5, 6, 2.2);
+      for (const b of LEGS) {
+        const c = Math.cos(b), q = Math.sin(b);
+        solid(g, poly(c * 6 - q * 3.4, q * 6 + c * 3.4, c * 23 - q * 1.8, q * 23 + c * 1.8, c * 23 + q * 1.8, q * 23 - c * 1.8, c * 6 + q * 3.4, q * 6 - c * 3.4), p.steelDark, { edge: 0.9, line: 0.9 });
+        solid(g, disc(c * 24.5, q * 24.5, 4.4), p.base, { edge: 1.1, line: 0.9 });
+      }
+      solid(g, disc(0, 0, 9), p.base, { edge: 1.8 });
+    },
+    live(g, p, a) {
+      const vanes = (dx, dy, width, colour) => {
+        g.strokeStyle = colour;
+        g.lineWidth = width;
+        g.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const b = a.turn + (k / 3) * TAU; // each vane leads with its outer end
+          g.moveTo(dx + Math.cos(b + 0.62) * 27, dy + Math.sin(b + 0.62) * 27);
+          g.quadraticCurveTo(dx + Math.cos(b + 0.1) * 27, dy + Math.sin(b + 0.1) * 27, dx + Math.cos(b - 0.5) * 19, dy + Math.sin(b - 0.5) * 19);
+        }
+        g.stroke();
+      };
+      const struts = (width, colour) => {
+        g.strokeStyle = colour;
+        g.lineWidth = width;
+        g.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const b = a.turn + (k / 3) * TAU + 0.08;
+          g.moveTo(0, 0);
+          g.lineTo(Math.cos(b) * 23.5, Math.sin(b) * 23.5);
+        }
+        g.stroke();
+      };
+      g.lineCap = 'round';
+      vanes(8, 10, 5, 'rgba(0,0,0,0.2)'); // its shadow, well below it
+      struts(3.6, OUTLINE);
+      struts(1.9, p.steelLight);
+      vanes(0, 0, 6.6, OUTLINE);
+      vanes(0, 0, 4.4, '#e6edf4');
+      vanes(-0.5, -0.5, 1.4, p.base);
+      g.fillStyle = p.light;
+      g.beginPath();
+      g.arc(0, 0, 4.4, 0, TAU);
+      g.fill();
+      g.lineWidth = 1.1;
+      g.strokeStyle = OUTLINE;
+      g.stroke();
+    },
+  },
+
+  /** Geothermal Tap: a dome clamped over the vent, glowing at the seams, between two long turbine drums. */
+  geo: {
+    shadow(s) {
+      s(disc(0, 4, 25), 13);
+      for (const x of [-1, 1]) s(rect(x < 0 ? -45 : 28, -36, 17, 78, 8.5), 9);
+      for (const x of [-9, 9]) s(disc(x, -36, 7), 15);
+    },
+    body(g, p) {
+      slab(g, p, 96, 96, 5);
+      g.fillStyle = 'rgba(0,0,0,0.2)';
+      g.fill(disc(0, 4, 31));
+      // Pipes from the dome to the drums.
+      for (const x of [-1, 1]) for (const y of [-13, 21]) {
+        solid(g, rect(x < 0 ? -34 : 14, y - 4.5, 20, 9, 1), p.steel, { edge: 1.4, line: 0.9 });
+        solid(g, rect(x < 0 ? -28 : 24, y - 6, 4, 12, 1), p.steelDark, { edge: 0.8, line: 0.7 });
+      }
+      for (const x of [-1, 1]) {
+        const L = x < 0 ? -45 : 28;
+        solid(g, rect(L, -36, 17, 78, 8.5), p.base, { edge: 2.4, line: 1.3 });
+        for (const y of [-22, 2, 26]) solid(g, rect(L - 1, y, 19, 5, 1), p.steelDark, { edge: 0.9, line: 0.7 });
+        g.fillStyle = 'rgba(255,255,255,0.2)';
+        g.fill(rect(L + 4, -30, 2.6, 66, 1.3));
+      }
+      // Two short stacks at the back, where the steam goes.
+      solid(g, rect(-19, -44, 38, 15, 3), p.dark, { edge: 1.3, line: 1 });
+      for (const x of [-9, 9]) {
+        solid(g, disc(x, -36.5, 7), p.steel, { edge: 1.4, line: 1 });
+        g.fillStyle = p.pit;
+        g.fill(disc(x, -36.5, 4.4));
+      }
+      solid(g, disc(0, 4, 25), p.base, { edge: 2.6, line: 1.5 });
+      solid(g, disc(0, 4, 20), p.steelDark, { edge: 1.6, line: 1 });
+      g.fillStyle = p.pit; // three curved slots, lit from below when it's running
+      g.fill(emberSlots());
+      solid(g, disc(0, 4, 8.5), p.base, { edge: 1.6, line: 1 });
+      g.fillStyle = p.light;
+      g.fill(poly(0, -0.6, 4.6, 4, 0, 8.6, -4.6, 4));
+    },
+    live(g, p, a) {
+      const glow = a.work ? 0.78 + 0.22 * Math.sin(a.t / 520) : 0.2;
+      g.globalAlpha *= glow;
+      g.fillStyle = '#ff8a3d';
+      g.fill(emberSlots());
+      g.globalAlpha /= glow;
+      if (!a.work) return;
+      const strength = g.globalAlpha;
+      g.fillStyle = '#e9edf0';
+      for (const x of [-9, 9]) {
+        for (let k = 0; k < 4; k++) {
+          const f = (a.t / 2300 + k / 4 + (x > 0 ? 0.13 : 0)) % 1;
+          g.globalAlpha = strength * 0.34 * (1 - f) * Math.min(1, f * 7);
+          g.beginPath();
+          g.arc(x + f * 15 + Math.sin(f * 6 + x) * 2, -37 - f * 34, 3.5 + f * 10, 0, TAU);
+          g.fill();
+        }
+      }
+      g.globalAlpha = strength;
+    },
+  },
+
+  /** Pulse Tower: eight-sided plinth with a cell on four of its sides that light as it loads; a slim ringed barrel on top. */
+  pulseTower: {
+    shadow(s) {
+      s(cut(27, 10), 10);
+      s(disc(0, 0, 13), 17);
+    },
+    body(g, p) {
+      slab(g, p, 64, 64);
+      solid(g, cut(27, 10), p.base, { edge: 2.2, line: 1.4 });
+      solid(g, cut(20.5, 8), p.dark, { edge: 1.3, line: 0.9 });
+      for (const [x, y, w, h] of CELLS) {
+        g.fillStyle = p.pit;
+        g.fill(rect(x - w / 2 - 1.2, y - h / 2 - 1.2, w + 2.4, h + 2.4, 1.6));
+      }
+      solid(g, disc(0, 0, 14.5), p.steelDark, { edge: 1.6, line: 1.1 });
+      g.lineWidth = 1;
+      g.strokeStyle = 'rgba(0,0,0,0.35)';
+      g.stroke(disc(0, 0, 11.5));
+    },
+    live(g, p, a) {
+      // One cell after another, clockwise from the top.
+      const lit = Math.max(0, Math.min(1, a.charge)) * CELLS.length;
+      CELLS.forEach(([x, y, w, h], k) => {
+        const f = Math.max(0, Math.min(1, lit - k));
+        g.fillStyle = f >= 1 ? POWER_COLOR : `rgba(255,211,77,${0.12 + 0.5 * f})`;
+        g.fillRect(x - w / 2, y - h / 2, w, h);
+      });
+    },
+    top(g, p, a) {
+      const back = -2.6 * a.kick;
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.beginPath();
+      g.arc(2, 2.6, 11, 0, TAU);
+      g.fill();
+      // Cooling fins, the barrel with three rings on it, then the housing.
+      g.fillStyle = OUTLINE;
+      g.fillRect(-15.6, -7.6, 9, 15.2);
+      g.fillStyle = p.steelLight;
+      for (let k = -2; k <= 2; k++) g.fillRect(-14.6, k * 2.9 - 0.9, 8, 1.8);
+      g.beginPath();
+      g.moveTo(4 + back, -4.4);
+      g.lineTo(20 + back, -2);
+      g.lineTo(20 + back, 2);
+      g.lineTo(4 + back, 4.4);
+      g.closePath();
+      g.fillStyle = p.steelDark;
+      g.fill();
+      g.lineWidth = 1.1;
+      g.strokeStyle = OUTLINE;
+      g.stroke();
+      for (const [x, h] of [[9.4, 5.4], [13.2, 4.6], [17, 3.8]]) {
+        g.fillStyle = OUTLINE;
+        g.fillRect(x + back - 0.6, -h - 0.6, 3, h * 2 + 1.2);
+        g.fillStyle = p.light;
+        g.fillRect(x + back, -h, 1.8, h * 2);
+      }
+      g.beginPath();
+      g.moveTo(8, -5.2);
+      g.lineTo(8, 5.2);
+      g.lineTo(2, 9.4);
+      g.lineTo(-6, 9.4);
+      g.lineTo(-9.4, 5);
+      g.lineTo(-9.4, -5);
+      g.lineTo(-6, -9.4);
+      g.lineTo(2, -9.4);
+      g.closePath();
+      g.fillStyle = p.base;
+      g.fill();
+      g.stroke();
+      g.beginPath();
+      g.arc(-1, 0, 4.2, 0, TAU);
+      g.fillStyle = '#fff4c8';
+      g.fill();
+      g.stroke();
+      g.beginPath();
+      g.arc(21 + back, 0, 1.9, 0, TAU);
+      g.fill();
+    },
+  },
+
+  /** Spinner Post: a round nest of armour plates, and in it a slab-sided turret with a fat barrel cluster and a drum either side. */
+  spinnerPost: {
+    shadow(s) {
+      s(disc(0, 0, 27), 9);
+      s(disc(0, 0, 13), 16);
+    },
+    body(g, p) {
+      slab(g, p, 64, 64);
+      for (let k = 0; k < 6; k++) { // six plates with a gap between each
+        const b = (k / 6) * TAU + 0.09, e = b + TAU / 6 - 0.18, plate = new Path2D();
+        plate.arc(0, 0, 28, b, e);
+        plate.arc(0, 0, 18.5, e, b, true);
+        plate.closePath();
+        solid(g, plate, k % 2 ? p.base : p.dark, { edge: 1.7, line: 1.1 });
+      }
+      solid(g, disc(0, 0, 16.5), p.iron, { edge: 1.4, line: 1.1, lit: 0.16 });
+      g.lineWidth = 1.2;
+      g.strokeStyle = p.steelDark;
+      g.stroke(disc(0, 0, 12.5));
+    },
+    live() {},
+    top(g, p, a) {
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.beginPath();
+      g.arc(2, 2.6, 13, 0, TAU);
+      g.fill();
+      barrels(g, 5, 0, 17, 4.6, 6, a.phase, a.hot);
+      g.lineWidth = 1.1;
+      g.strokeStyle = OUTLINE;
+      for (const side of [-1, 1]) { // ammunition drums
+        g.beginPath();
+        g.arc(-3, side * 10.4, 5, 0, TAU);
+        g.fillStyle = p.steel;
+        g.fill();
+        g.stroke();
+        g.beginPath();
+        g.arc(-3, side * 10.4, 1.8, 0, TAU);
+        g.fillStyle = p.iron;
+        g.fill();
+      }
+      g.beginPath();
+      g.moveTo(9, -6);
+      g.lineTo(9, 6);
+      g.lineTo(-7, 8);
+      g.lineTo(-13, 4.6);
+      g.lineTo(-13, -4.6);
+      g.lineTo(-7, -8);
+      g.closePath();
+      g.fillStyle = p.light;
+      g.fill();
+      g.stroke();
+      g.fillStyle = p.dark;
+      g.fillRect(-9, -3.4, 7, 6.8);
+      g.fillStyle = p.deep;
+      g.fillRect(3.4, -4.6, 2, 9.2);
+    },
+  },
+
+  /** Barricade: one squat block with a stud in the team's colour. `drawWalls` joins up the ones that touch. */
+  barricade: {
+    shadow(s) {
+      s(cut(13, 4), 9);
+    },
+    body(g, p) {
+      solid(g, cut(13.4, 4), p.steelDark, { edge: 2.2, line: 1.4, lit: 0.36 });
+      solid(g, cut(8.6, 2.6), p.base, { edge: 1.5, line: 0.9 });
+      g.fillStyle = p.light;
+      g.fill(disc(0, 0, 2.3));
+    },
+    live() {},
+  },
 };
+
+const LEGS = [-Math.PI / 2, Math.PI / 6, (Math.PI * 5) / 6];
+/** The Pulse Tower's four cells: [x, y, w, h] about their middles. */
+const CELLS = [[0, -17.5, 13, 3.6], [17.5, 0, 3.6, 13], [0, 17.5, 13, 3.6], [-17.5, 0, 3.6, 13]];
+
+let slots = null;
+/** The curved slots in the Geothermal Tap's dome. */
+function emberSlots() {
+  if (slots) return slots;
+  slots = new Path2D();
+  for (let k = 0; k < 3; k++) {
+    const b = (k / 3) * TAU - 1.2, e = b + 1.5, piece = new Path2D();
+    piece.arc(0, 4, 16.6, b, e);
+    piece.arc(0, 4, 11.4, e, b, true);
+    piece.closePath();
+    slots.addPath(piece);
+  }
+  return slots;
+}
+
+/** A square roof with a keyhole in it: the well, and the way out to the south. */
+const HALL_ROOF = (() => {
+  const r = 33, half = 27, y = -8 + Math.sqrt(r * r - half * half), a = Math.atan2(y + 8, half);
+  const p = new Path2D();
+  p.moveTo(-50, -61);
+  p.lineTo(50, -61);
+  p.lineTo(61, -50);
+  p.lineTo(61, 61);
+  p.lineTo(half, 61);
+  p.lineTo(half, y);
+  p.arc(0, -8, r, a, Math.PI - a, true);
+  p.lineTo(-half, 61);
+  p.lineTo(-61, 61);
+  p.lineTo(-61, -50);
+  p.closePath();
+  return p;
+})();
 
 const YARD_ROOF = poly(-52, -45, 52, -45, 61, -36, 61, 44, 26, 44, 26, -13, -26, -13, -26, 44, -61, 44, -61, -36);
 
@@ -485,9 +927,20 @@ function rubble(g, p, body, w, h, k, whole) {
   }
 }
 
+/** The moving parts, stopped. A gun points up and to the right, as units do in the panel. */
+function atRest(g, shape, p) {
+  shape.live(g, p, { t: 0, fill: 0, work: false, turn: 0.35, charge: 0, progress: 0 });
+  if (!shape.top) return;
+  g.save();
+  g.rotate(-0.65);
+  shape.top(g, p, AT_REST);
+  g.restore();
+}
+
 /**
  * A baked building: { canvas, w, h }, w and h in world units, to be drawn
- * centred. `look` is 'body', 'wreck0' to 'wreck2' for rubble, or 'scrap0' to
+ * centred. `look` is 'body', 'whole' for one with its moving parts on and still (for
+ * sites, plans and the ghost), 'wreck0' to 'wreck2' for rubble, or 'scrap0' to
  * 'scrap2' for what's left of one that was barely started. z is device pixels per
  * world unit where it'll be drawn. The palette's `base` colour tells teams apart.
  */
@@ -498,14 +951,16 @@ export function sprite(type, p, w, h, z, look = 'body') {
   if (s) return s;
   const scale = 2 ** (step / 2), shape = BUILDING_SHAPES[type];
   const c = makeCanvas((w + PAD * 2) * scale, (h + PAD * 2) * scale), g = c.getContext('2d');
-  if (look === 'body') {
+  if (look === 'body' || look === 'whole') {
     bakeShadow(g, shape, c, scale);
     g.setTransform(scale, 0, 0, scale, c.width / 2, c.height / 2);
     shape.body(g, p);
+    if (look === 'whole') atRest(g, shape, p);
   } else {
     const whole = makeCanvas(w * scale, h * scale), b = whole.getContext('2d');
     b.setTransform(scale, 0, 0, scale, whole.width / 2, whole.height / 2);
     shape.body(b, p);
+    if (shape.top) atRest(b, shape, p);
     g.setTransform(scale, 0, 0, scale, c.width / 2, c.height / 2);
     rubble(g, p, whole, w, h, Number(look.slice(5)), look.startsWith('scrap') ? 0.3 : 1);
   }
@@ -519,8 +974,13 @@ export function buildingPicture(type, p, w, h, px) {
   const c = makeCanvas(px, px), g = c.getContext('2d');
   const scale = (px * 0.92) / Math.max(w, h, TILE * 1.45); // a Battery stays smaller than the rest
   g.setTransform(scale, 0, 0, scale, px / 2, px / 2);
-  BUILDING_SHAPES[type].body(g, p);
-  BUILDING_SHAPES[type].live(g, p, { t: 0, fill: 0.7, work: true, progress: 0 });
+  const shape = BUILDING_SHAPES[type];
+  shape.body(g, p);
+  shape.live(g, p, { t: 0, fill: 0.7, work: type !== 'geo', turn: 0.35, charge: 1, progress: 0 });
+  if (shape.top) {
+    g.rotate(-0.65);
+    shape.top(g, p, AT_REST);
+  }
   return c;
 }
 
@@ -530,14 +990,27 @@ export function buildingPicture(type, p, w, h, px) {
  * s is one CSS pixel in world units.
  */
 export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
-  const grow = Math.max(1, (type === 'battery' ? 6 : type === 'botYard' ? 10 : 8.5) * s / h);
+  const least = { battery: 6, barricade: 4.5, botYard: 10, motorYard: 11, geo: 9.5, pulseTower: 10.5, spinnerPost: 10.5 }[type] ?? 8.5;
+  const grow = Math.max(1, (least * s) / h);
   const W = w * grow, H = h * grow, L = x - W / 2, T = y - H / 2;
+  const dot = (r, colour, dy = 0) => {
+    g.fillStyle = colour;
+    g.beginPath();
+    g.arc(x, y + dy, r, 0, TAU);
+    g.fill();
+  };
   g.fillStyle = p.base;
   g.strokeStyle = OUTLINE;
   g.lineWidth = 1.3 * s;
   g.beginPath();
-  if (type === 'silo') g.arc(x, y, W / 2, 0, TAU);
-  else if (type === 'botYard') {
+  if (type === 'silo' || type === 'wind') g.arc(x, y, W / 2, 0, TAU);
+  else if (type === 'pulseTower' || type === 'spinnerPost') { // guns are diamonds
+    g.moveTo(x, T);
+    g.lineTo(L + W, y);
+    g.lineTo(x, T + H);
+    g.lineTo(L, y);
+    g.closePath();
+  } else if (type === 'botYard') {
     g.moveTo(L, T);
     g.lineTo(L + W, T);
     g.lineTo(L + W, T + H);
@@ -552,14 +1025,8 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
   g.stroke();
   switch (type) {
     case 'extractor':
-      g.fillStyle = '#10141a';
-      g.beginPath();
-      g.arc(x, y, W * 0.3, 0, TAU);
-      g.fill();
-      g.fillStyle = '#eef4fa';
-      g.beginPath();
-      g.arc(x, y, W * 0.14, 0, TAU);
-      g.fill();
+      dot(W * 0.3, '#10141a');
+      dot(W * 0.14, '#eef4fa');
       break;
     case 'solar':
       g.fillStyle = '#161a3c';
@@ -567,14 +1034,36 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
       g.fillRect(L + W * 0.58, T + H * 0.12, W * 0.3, H * 0.76);
       break;
     case 'silo':
-      g.fillStyle = '#dbe5ee';
-      g.beginPath();
-      g.arc(x, y, W * 0.27, 0, TAU);
-      g.fill();
+      dot(W * 0.27, '#dbe5ee');
       break;
     case 'battery':
       g.fillStyle = POWER_COLOR;
       g.fillRect(L + W * 0.24, T + H * 0.24, W * 0.52, H * 0.52);
+      break;
+    case 'motorYard':
+      dot(W * 0.27, '#10141a', -H * 0.06);
+      g.fillRect(x - W * 0.17, y, W * 0.34, H * 0.5);
+      break;
+    case 'wind':
+      g.strokeStyle = '#eef4fa';
+      g.lineWidth = Math.max(1.4 * s, W * 0.13);
+      g.lineCap = 'butt';
+      g.beginPath();
+      for (const b of LEGS) {
+        g.moveTo(x, y);
+        g.lineTo(x + Math.cos(b) * W * 0.42, y + Math.sin(b) * W * 0.42);
+      }
+      g.stroke();
+      break;
+    case 'geo':
+      dot(W * 0.34, '#10141a');
+      dot(W * 0.22, '#ff8a3d');
+      break;
+    case 'pulseTower':
+      dot(W * 0.17, '#ffffff');
+      break;
+    case 'spinnerPost': // as with units, a dark middle for the rotary one
+      dot(W * 0.2, '#10141a');
       break;
   }
 }

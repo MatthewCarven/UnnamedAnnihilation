@@ -5,6 +5,7 @@ import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
 import { ALLOY_COLOR, POWER_COLOR, buildingPalette, buildingPicture } from '../render/buildings.js';
 import { UNIT_SHAPES, teamPalette } from '../render/units.js';
 
+const WIND_COLOR = '#a9dcee';
 const dpr = () => Math.max(1, window.devicePixelRatio || 1);
 
 function canvas(css) {
@@ -14,7 +15,10 @@ function canvas(css) {
   return c;
 }
 
-/** Alloy: two stacked ingots. Power: a spark between two plates. `css` is its size in CSS pixels. */
+/**
+ * Alloy: two stacked ingots. Power: a spark between two plates. Wind: two gusts
+ * curling over. Gun: a barrel on a ring. `css` is its size in CSS pixels.
+ */
 export function resourceIcon(key, css) {
   const c = canvas(css), g = c.getContext('2d'), k = c.width / 14;
   g.setTransform(k, 0, 0, k, 0, 0);
@@ -33,6 +37,28 @@ export function resourceIcon(key, css) {
     g.fillStyle = 'rgba(20,28,38,0.35)';
     g.fillRect(1.5, 10.9, 7.3, 1.5);
     g.fillRect(4.1, 4.9, 7.3, 1.5);
+  } else if (key === 'wind') {
+    g.strokeStyle = WIND_COLOR;
+    g.lineWidth = 1.7;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(1, 5.4);
+    g.lineTo(9, 5.4);
+    g.arc(9, 3.4, 2, Math.PI / 2, -Math.PI * 0.75, true);
+    g.moveTo(1, 8.8);
+    g.lineTo(10.6, 8.8);
+    g.arc(10.6, 10.6, 1.8, -Math.PI / 2, Math.PI * 0.75);
+    g.stroke();
+  } else if (key === 'gun') {
+    g.fillStyle = '#f0e6d2';
+    g.fillRect(6, 5.6, 7.6, 2.8);
+    g.beginPath();
+    g.arc(4.8, 7, 3.9, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#10141a';
+    g.beginPath();
+    g.arc(4.8, 7, 1.6, 0, Math.PI * 2);
+    g.fill();
   } else {
     g.fillStyle = POWER_COLOR;
     g.fillRect(1.2, 1, 11.6, 2);

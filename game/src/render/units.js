@@ -10,6 +10,7 @@
 
 const OUTLINE = 'rgba(10,12,16,0.9)';
 const TAU = Math.PI * 2;
+const BUILDER = '#ffcf5a'; // the one colour every builder carries, whatever its team
 
 /** Shades of a team colour. */
 export function teamPalette(hex) {
@@ -61,7 +62,7 @@ function metal(hot, base = 64) {
  * Rotary barrels seen from above, turned by `phase`: the ones on top are drawn
  * last and lighter, so the cluster rolls as it spins.
  */
-function barrels(g, x, y, len, w, n, phase, hot) {
+export function barrels(g, x, y, len, w, n, phase, hot) {
   const list = [];
   for (let k = 0; k < n; k++) {
     const a = phase + (k / n) * TAU;
@@ -142,6 +143,84 @@ export const UNIT_SHAPES = {
       g.lineWidth = 0.09 * r;
       g.strokeStyle = p.base;
       g.stroke();
+    },
+  },
+
+  /**
+   * Builder Bot: no gun. A spool of wire on its back, a yellow visor, and two arms
+   * holding a welding tip out in front between them.
+   */
+  builderBot: {
+    hull(g, r, p) { feet(g, r, p, -0.06, 0.56); },
+    top(g, r, p) {
+      rrect(g, -1.0 * r, -0.5 * r, 0.46 * r, 1.0 * r, 0.1 * r);
+      fillStroke(g, p.dark, 0.9);
+      g.fillStyle = BUILDER;
+      g.fillRect(-0.92 * r, -0.2 * r, 0.3 * r, 0.4 * r);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      for (const [width, colour] of [[0.34 * r, OUTLINE], [0.2 * r, p.light]]) {
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        for (const side of [-1, 1]) {
+          g.moveTo(0.02 * r, side * 0.62 * r);
+          g.lineTo(0.62 * r, side * 0.66 * r);
+          g.lineTo(1.02 * r, side * 0.2 * r);
+        }
+        g.stroke();
+      }
+      rrect(g, -0.56 * r, -0.62 * r, 0.86 * r, 1.24 * r, 0.24 * r);
+      fillStroke(g, p.base, 1);
+      g.fillStyle = BUILDER;
+      g.fillRect(0.02 * r, -0.34 * r, 0.18 * r, 0.68 * r);
+      ellipse(g, 1.06 * r, 0, 0.2 * r, 0.2 * r);
+      fillStroke(g, '#f2fbff', 0.6);
+    },
+  },
+
+  /**
+   * Builder Rover: no gun. Six fat wheels out on a narrow waist, two drums of
+   * stock at the back, and a jointed boom that swings round to the work.
+   */
+  builderRover: {
+    hull(g, r, p) {
+      g.fillStyle = p.deep;
+      for (const fx of [-0.72, 0, 0.72]) for (const side of [-1, 1]) {
+        rrect(g, (fx - 0.24) * r, side * 0.72 * r - 0.17 * r, 0.48 * r, 0.34 * r, 0.1 * r);
+        g.fill();
+        g.fillRect((fx - 0.06) * r, side > 0 ? 0.3 * r : -0.6 * r, 0.12 * r, 0.3 * r);
+      }
+      poly(g, [1.0 * r, -0.26 * r, 1.0 * r, 0.26 * r, 0.6 * r, 0.5 * r, 0.1 * r, 0.36 * r, -0.4 * r, 0.52 * r, -0.98 * r, 0.52 * r,
+        -0.98 * r, -0.52 * r, -0.4 * r, -0.52 * r, 0.1 * r, -0.36 * r, 0.6 * r, -0.5 * r]);
+      fillStroke(g, p.base, 1.2);
+      g.fillStyle = BUILDER;
+      g.fillRect(0.74 * r, -0.26 * r, 0.12 * r, 0.52 * r);
+      for (const side of [-1, 1]) {
+        ellipse(g, -0.74 * r, side * 0.25 * r, 0.19 * r, 0.19 * r);
+        fillStroke(g, '#8e99a5', 0.7);
+      }
+    },
+    top(g, r, p) {
+      g.fillStyle = p.deep; // counterweight
+      g.fillRect(-0.5 * r, -0.24 * r, 0.34 * r, 0.48 * r);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      for (const [width, colour] of [[0.32 * r, OUTLINE], [0.19 * r, BUILDER]]) {
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.lineTo(0.62 * r, 0.24 * r);
+        g.lineTo(1.16 * r, 0);
+        g.stroke();
+      }
+      ellipse(g, 0.62 * r, 0.24 * r, 0.13 * r, 0.13 * r);
+      fillStroke(g, p.dark, 0.6);
+      ellipse(g, 0, 0, 0.3 * r, 0.3 * r);
+      fillStroke(g, p.light, 0.9);
+      ellipse(g, 1.2 * r, 0, 0.17 * r, 0.17 * r);
+      fillStroke(g, '#f2fbff', 0.6);
     },
   },
 
@@ -317,13 +396,14 @@ export const UNIT_SHAPES = {
  * Strategic icons for zoomed-out views: fixed size on screen, no facing.
  * Shapes echo the silhouettes: hexagon Prime, round bots, a plus for the
  * rocket bot, square tanks, arrowhead buggy, wide bars for artillery. A dark
- * middle marks the rotary version. s is one CSS pixel in world units.
+ * middle marks the rotary version, a yellow one a builder. s is one CSS pixel in
+ * world units.
  */
 export function drawIcon(g, type, x, y, s, p) {
   g.fillStyle = p.base;
   g.strokeStyle = OUTLINE;
   g.lineWidth = 1.2 * s;
-  let hollow = false;
+  let middle = null;
   switch (type) {
     case 'prime': {
       const R = 6 * s;
@@ -341,9 +421,13 @@ export function drawIcon(g, type, x, y, s, p) {
       return;
     }
     case 'chatter':
-      hollow = true; // falls through
+      middle = '#10141a'; // falls through
     case 'trooper':
       ellipse(g, x, y, 2.9 * s, 2.9 * s);
+      break;
+    case 'builderBot':
+      middle = BUILDER;
+      ellipse(g, x, y, 3.3 * s, 3.3 * s);
       break;
     case 'stovepipe': {
       const a = 1.2 * s, b = 3.4 * s;
@@ -352,13 +436,18 @@ export function drawIcon(g, type, x, y, s, p) {
       break;
     }
     case 'riveter':
-      hollow = true; // falls through
+      middle = '#10141a'; // falls through
     case 'anvil':
       g.beginPath();
       g.rect(x - 3 * s, y - 3 * s, 6 * s, 6 * s);
       break;
+    case 'builderRover':
+      middle = BUILDER;
+      g.beginPath();
+      g.rect(x - 3.4 * s, y - 3.4 * s, 6.8 * s, 6.8 * s);
+      break;
     case 'drumfire':
-      hollow = true; // falls through
+      middle = '#10141a'; // falls through
     case 'howler':
       g.beginPath();
       g.rect(x - 4.6 * s, y - 2.2 * s, 9.2 * s, 4.4 * s);
@@ -368,9 +457,10 @@ export function drawIcon(g, type, x, y, s, p) {
   }
   g.fill();
   g.stroke();
-  if (hollow) {
-    g.fillStyle = '#10141a';
-    ellipse(g, x, y, 1.3 * s, 1.3 * s);
+  if (middle) {
+    const R = (middle === BUILDER ? 1.7 : 1.3) * s;
+    g.fillStyle = middle;
+    ellipse(g, x, y, R, R);
     g.fill();
   }
 }
