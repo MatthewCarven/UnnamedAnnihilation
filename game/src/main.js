@@ -129,7 +129,7 @@ const home = () => lookAt(camera, world.map.starts[PLAYER_TEAM]);
 
 /** Begin a game: { seed, size, foe, start }. */
 async function startGame(want) {
-  const mine = ++loads;
+  const mine = ++loads, fromStart = pages.has(startPage.el);
   demo.hide();
   pages.clear();
   ready = false;
@@ -159,7 +159,8 @@ async function startGame(want) {
   foe = against ? new Opponent(world, 1 - PLAYER_TEAM, want.foe) : null;
   renderer.setTerrain(terrain, world.map);
   minimap.setTerrain(terrain, world.map);
-  history.replaceState(null, '', addressOf(game));
+  // From the start page a game is a step forward, so that the browser's Back comes back to it.
+  if (location.search !== addressOf(game)) history[fromStart ? 'pushState' : 'replaceState'](null, '', addressOf(game));
   $('game').hidden = false;
   begin();
   $('loading').hidden = true;
@@ -215,6 +216,19 @@ function leaving(title, yes, does) {
   if (!atStake()) does();
   else pages.ask({ title, text: 'This game will be lost.', yes, no: 'Carry on with this one', onYes: does });
 }
+/** The browser's Back or Forward: the address has changed, and the page follows, but not out of a game without asking. */
+function onHistory() {
+  const want = readAddress(location.search);
+  if (want) startGame(want);
+  else if (pages.has(startPage.el)) return;
+  else if (!atStake()) toStart();
+  else {
+    history.pushState(null, '', addressOf(game));
+    if (!document.querySelector('.card.ask')) leaving('Leave this game?', 'Leave', toStart);
+  }
+}
+addEventListener('popstate', onHistory);
+
 const askNewMap = () => leaving('Leave for a new map?', 'New map', newMap);
 
 function openControls() {
