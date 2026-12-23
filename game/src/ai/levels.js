@@ -19,42 +19,41 @@ const seconds = (s) => s * TICK_RATE;
 //   guns      turrets for the front of the base once its income is good; and `posts`: does it guard outlying Extractors too?
 //   savvy     reads the wind, uses the geothermal vent and the neighbour bonus
 // The army:
-//   army      most fighting units; with nearly that many it attacks with everybody, at once
+//   army      most fighting units
 //   lean      how far it builds what beats the enemy's units (0: not at all)
-//   first     no attack before this, `rest` between two of them
-//   force     the least it attacks with (Alloy's worth), ten minutes into the game twice that, and so on;
-//   most      and the most, the same way, unless it has all the army it can have
+//   first     no attack or raid before this, `rest` between two attacks
+//   force     the least it attacks with (Alloy's worth); each wave after that is 40% bigger than the last
+//   press     sends all it can spare, not just that, and more after it; goes for the Prime once the enemy's army is broken
 //   odds      goes if it's this much stronger than what it expects to meet...
 //   patience  ...and settles for less the longer it has waited, down to `settle` of that after so long
 //   wary      how much of the enemy's army it reckons with when it works that out
 //   nerve     breaks off when it's down to this share of the enemy's strength
 //   prongs    attacks at once; `raids` the same for small fast groups after Extractors
 //   guard     share of the army that stays home
-//   strip     salvages after a fight it has won
 // The Prime:
-//   flee      gets away below this share of its health
+//   shy       backs off from enemies who are this far from having it in range
 //   surge     the least a Surge Shot must be worth to it, in Alloy
 export const SKILL = Object.freeze({
   easy: {
     look: 60, hands: 1, queue: 1,
-    builders: 2, yards: 2, digs: 5, claim: 0.4, guns: 2, posts: false, savvy: false,
-    army: 50, lean: 0, first: seconds(480), rest: seconds(150), force: 200, most: 450, odds: 0.9, patience: seconds(150), settle: 0, wary: 0.3, nerve: 0.4,
-    prongs: 1, raids: 0, guard: 0.6, strip: false,
-    flee: 0.35, surge: 200,
+    builders: 2, yards: 2, digs: 4, claim: 0.4, guns: 2, posts: false, savvy: false,
+    army: 50, lean: 0, first: seconds(720), rest: seconds(150), force: 200, press: false, odds: 0.9, patience: seconds(150), settle: 0, wary: 0.3, nerve: 0.4,
+    prongs: 1, raids: 0, guard: 0.6,
+    shy: 80, surge: 200,
   },
   normal: {
     look: 40, hands: 1, queue: 1,
     builders: 4, yards: 4, digs: 6, claim: 0.5, guns: 4, posts: true, savvy: true,
-    army: 80, lean: 0.5, first: seconds(300), rest: seconds(60), force: 450, most: Infinity, odds: 1.1, patience: seconds(180), settle: 0.4, wary: 0.7, nerve: 0.55,
-    prongs: 1, raids: 1, guard: 0.25, strip: true,
-    flee: 0.45, surge: 110,
+    army: 80, lean: 0.5, first: seconds(480), rest: seconds(60), force: 450, press: true, odds: 1.1, patience: seconds(180), settle: 0.4, wary: 0.7, nerve: 0.55,
+    prongs: 1, raids: 1, guard: 0.25,
+    shy: 170, surge: 110,
   },
   hard: {
     look: 12, hands: 2, queue: 2,
     builders: 8, yards: 9, digs: 40, claim: 0.65, guns: 2, posts: false, savvy: true,
-    army: 90, lean: 1, first: seconds(180), rest: seconds(15), force: 500, most: Infinity, odds: 1.4, patience: seconds(180), settle: 0.5, wary: 1, nerve: 1.1,
-    prongs: 2, raids: 1, guard: 0.1, strip: true,
-    flee: 0.5, surge: 90,
+    army: 90, lean: 1, first: seconds(360), rest: seconds(15), force: 500, press: true, odds: 1.4, patience: seconds(180), settle: 0.5, wary: 1, nerve: 1.1,
+    prongs: 2, raids: 1, guard: 0.1,
+    shy: 130, surge: 90,
   },
 });
 
@@ -62,7 +61,7 @@ export const SKILL = Object.freeze({
 //   opening   what goes up first, in this order (what the start gives counts)
 //   taste     how much it likes each unit, whatever the enemy has
 //   raiders   Gadflies it likes to have about
-//   haste     multiplies `first`, `rest` and `patience`
+//   haste     multiplies `rest` and `patience`, and `first` if that makes it later
 //   guns      multiplies the turrets
 //   wheels    share of its factories that are Motor Yards
 export const TEMPERS = Object.freeze([
@@ -72,12 +71,12 @@ export const TEMPERS = Object.freeze([
     taste: { trooper: 1, chatter: 0.8, stovepipe: 0.6, gadfly: 0.2, anvil: 1.3, riveter: 0.7 },
   },
   {
-    key: 'swarm', raiders: 0, haste: 0.8, guns: 0.7, wheels: 0.25,
+    key: 'swarm', raiders: 3, haste: 0.8, guns: 0.7, wheels: 0.25,
     opening: ['extractor', 'extractor', 'solar', 'botYard', 'solar', 'extractor', 'extractor', 'solar', 'solar'],
     taste: { trooper: 1.4, chatter: 1.4, stovepipe: 0.8, gadfly: 0.2, anvil: 0.8, riveter: 0.4 },
   },
   {
-    key: 'tanks', raiders: 2, haste: 1.15, guns: 1, wheels: 0.75,
+    key: 'tanks', raiders: 3, haste: 1.15, guns: 1, wheels: 0.75,
     opening: ['extractor', 'solar', 'extractor', 'extractor', 'solar', 'solar', 'extractor', 'motorYard', 'solar', 'botYard'],
     taste: { trooper: 0.5, chatter: 0.6, stovepipe: 0.7, gadfly: 0.2, anvil: 1.6, riveter: 1.1 },
   },
@@ -87,7 +86,7 @@ export const TEMPERS = Object.freeze([
     taste: { trooper: 1, chatter: 0.8, stovepipe: 0.7, gadfly: 0.7, anvil: 1.2, riveter: 0.6 },
   },
   {
-    key: 'digger', raiders: 2, haste: 1.25, guns: 1.5, wheels: 0.5,
+    key: 'digger', raiders: 3, haste: 1.25, guns: 1.5, wheels: 0.5,
     opening: ['extractor', 'extractor', 'solar', 'extractor', 'solar', 'extractor', 'solar', 'botYard', 'solar', 'solar'],
     taste: { trooper: 0.8, chatter: 1, stovepipe: 0.7, gadfly: 0.2, anvil: 1.3, riveter: 1 },
   },

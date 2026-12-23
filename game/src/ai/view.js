@@ -4,16 +4,20 @@
 //
 // Strength is counted in Alloy: what a unit cost, less if it's damaged, more for marks.
 
-import { TILE } from '../sim/constants.js';
+import { TILE, TICK_RATE } from '../sim/constants.js';
 import { BUILDING_DEFS, UNIT_DEFS, SALVAGE } from '../sim/defs.js';
 import { defOf, finished, footprintDist2 } from '../sim/common.js';
 
 const GUN_WORTH = 1.6;     // a turret holds off this many times its price (measured: see AGAINST in levels.js)
 const PRIME_WORTH = 1500;  // what a Prime counts for in a fight, running and with its Surge Shot (measured: it beats 1360 Alloy of units, not 1700)
 const BAND = 320;          // enemies this close to each other are one band
+const COMING = 15;         // a band that gets nearer by this much a second is on its way
 const CAMP = 480;          // and buildings this close one camp
 const HOT_TICKS = 900;     // how long a place where something was lost is given a miss...
 const HOT_RANGE = 450;     // ...and how far round it
+
+// What the enemy lives on counts for more than it cost: without it nothing else gets made.
+export const SOFT = { extractor: 8, generator: 2 };
 
 /** What somebody is worth in a fight. */
 export function worth(o) {
@@ -97,23 +101,37 @@ export class View {
     this.known = [...this.me.buildings, ...this.me.builders].map(({ id, x, y }) => ({ id, x, y }));
   }
 
-  /** The enemy's fighters, gathered into bands: { x, y, n, worth, gap }, `gap` how far from the nearest thing of ours. */
+  /**
+   * The enemy's fighters, gathered into bands: { x, y, n, worth, speed, dps, prey, gap, coming }. `prey` is the
+   * nearest thing of ours, `gap` how far off that is, and `coming` whether it was further off at the last look.
+   */
   findBands() {
-    const bands = [];
+    const bands = [], before = this.bands ?? [], since = (this.now - (this.bandsAt ?? this.now)) / TICK_RATE;
     const prime = this.foe.prime;
     for (const u of prime ? [...this.foe.fighters, prime] : this.foe.fighters) {
       let b = bands.find((o) => near2(o, u.x, u.y) < BAND * BAND);
-      if (!b) bands.push(b = { x: u.x, y: u.y, n: 0, worth: 0, gap: Infinity });
+      if (!b) bands.push(b = { x: u.x, y: u.y, n: 0, worth: 0, speed: 0, dps: 0, prey: null, gap: Infinity, coming: false });
       b.n++;
       b.x += (u.x - b.x) / b.n;
       b.y += (u.y - b.y) / b.n;
       b.worth += worth(u);
+      const { speed, weapon } = UNIT_DEFS[u.type];
+      b.speed = Math.max(b.speed, speed);
+      b.dps += weapon.damage / weapon.reload;
     }
     for (const b of bands) {
-      for (const o of this.me.buildings) b.gap = Math.min(b.gap, footprintDist2(o, b.x, b.y));
-      for (const o of this.me.builders) b.gap = Math.min(b.gap, near2(o, b.x, b.y));
+      const is = (o, d) => {
+        if (d >= b.gap) return;
+        b.gap = d;
+        b.prey = o;
+      };
+      for (const o of this.me.buildings) is(o, footprintDist2(o, b.x, b.y));
+      for (const o of this.me.builders) is(o, near2(o, b.x, b.y));
       b.gap = Math.sqrt(b.gap);
+      const was = b.prey && since > 0 ? nearest(before, b.x, b.y) : null;
+      if (was && near2(was, b.x, b.y) < BAND * BAND) b.coming = Math.sqrt(near2(b.prey, was.x, was.y)) - Math.sqrt(near2(b.prey, b.x, b.y)) > COMING * since;
     }
+    this.bandsAt = this.now;
     this.bands = bands.sort((a, b) => b.worth - a.worth || a.gap - b.gap);
   }
 
@@ -128,7 +146,7 @@ export class View {
       c.n++;
       c.x += (b.x - c.x) / c.n;
       c.y += (b.y - c.y) / c.n;
-      c.value += def.cost.alloy * (def.role === 'extractor' ? 3 : 1) * b.built;
+      c.value += def.cost.alloy * (SOFT[def.role] ?? 1) * b.built;
       if (def.builds) c.yards++;
       if (def.role === 'extractor') c.digs.push(b.id);
     }

@@ -3,6 +3,7 @@
 // in a group is the reserve: it stands in front of the base and defends it.
 
 import { TILE, TICK_RATE } from '../sim/constants.js';
+import { UNIT_DEFS } from '../sim/defs.js';
 import { defOf } from '../sim/common.js';
 import { apart } from './land.js';
 import { near2, total, worth } from './view.js';
@@ -11,18 +12,20 @@ import { Group, PREY_GUARD } from './group.js';
 const GATHER = [11, 0.36];   // the gathering place: at least so many tiles from home, at most this share of the road
 const MOVE_UP = 7 * TILE;    // it moves when the base has grown by this much
 const ALARM = 620;           // an enemy band this close to something of ours is an attack
+const NOTICE = 1400;         // and so is one this close that is coming closer
+const DETOUR = 1.25;         // a way is so much longer than the straight line, more or less
 const ENOUGH = 1.5;          // send this many times what is coming...
 const HOPELESS = 0.55;       // ...and don't go out to meet it with less than this
 const AWAY = 340;            // reserves further than this from the gathering place are called in
 const RAIDERS = 3;           // fewest in a raid
 const RAID_WORTH = 500;      // and the most, in Alloy
+const EASY_MOST = 4;         // being this many times as strong as it takes counts, more doesn't
 const PRIME_PRIZE = 1500;    // what having the enemy's Prime there adds to a target
 const CRUSHING = 1.5;        // this much stronger than all the enemy has: finish it
 const SECOND_WAVE = 0.3;     // reserves worth this share of an attack go after it
 const PRONGS_APART = 40 * TICK_RATE;
 const WAVES_APART = 30 * TICK_RATE;
-const BEATEN = 0.5;          // an attack that brings home less than this share of itself went badly
-const LESSON_MAX = 3;
+const WAVE_MORE = 1.4;       // each attack is this many times the one before
 const FULL = 0.8;            // with this share of all it may have, an army is as good as full
 const SCRATCHED = 0.4;       // below this share of its health a unit stays home
 
@@ -32,12 +35,12 @@ export class Army {
     this.world = mind.world;
     this.groups = [];
     this.gather = this.gatherAt();
-    this.first = mind.skill.first * mind.temper.haste;
+    this.first = mind.skill.first * Math.max(1, mind.temper.haste);
     this.rested = this.first;    // no attack before this tick
     this.ready = this.rested;    // since when an attack has been due
-    this.raidAt = this.rested * 0.7;
+    this.raidAt = this.first;
     this.joinAt = 0;
-    this.lesson = 1;             // attacks that went badly make it wait for a bigger one: so many times the usual
+    this.wave = mind.skill.force; // the least the next attack should be
   }
 
   // --- the reserve ---
@@ -67,18 +70,32 @@ export class Army {
   /** Call in reserves that stand about somewhere else. Those on an order, or shooting, are left alone. */
   muster() {
     const { view } = this.mind;
-    const quiet = view.bands.every((b) => b.gap > ALARM);
+    const quiet = !this.threats().length;
     const strays = this.reserve().filter((u) => !u.orders.length && !u.target && near2(u, this.gather.x, this.gather.y) > AWAY * AWAY);
     if (quiet && strays.length) this.mind.march(strays, 'attackMove', this.gather);
   }
 
   // --- defence ---
 
-  /** Send against each attack as much as it takes, the nearest first; or if that's hopeless, keep together at home. */
+  /** Bands at our door, and those on their way to it. */
+  threats() {
+    return this.mind.view.bands.filter((b) => b.prey && (b.gap < ALARM || (b.coming && b.gap < NOTICE)));
+  }
+
+  /** Can it be there before what they're after is gone? They have to get there first, and then take it down. */
+  inTime(u, a) {
+    const { prey } = a, left = Math.max(0, a.gap - 200) / a.speed + prey.hp / a.dps;
+    return (Math.sqrt(near2(u, prey.x, prey.y)) * DETOUR) / UNIT_DEFS[u.type].speed < left;
+  }
+
+  /**
+   * Send against each attack as much as it takes, the nearest first, of those who can be there in time.
+   * If that's hopeless, keep together at home.
+   */
   defend() {
     const { view, land } = this.mind, to = this.gatherAt();
     if (apart(to, this.gather) > MOVE_UP) this.gather = to;
-    const attacks = view.bands.filter((b) => b.gap < ALARM);
+    const attacks = this.threats();
     if (!attacks.length) return;
     const free = this.reserve(), sent = new Set();
     for (const a of attacks.slice(0, 3)) {
@@ -86,7 +103,9 @@ export class Army {
       const guns = total(view.me.guns.filter((b) => near2(b, a.x, a.y) < 420 * 420), worth);
       const need = Math.max(80, a.worth * ENOUGH - guns), going = [];
       let sum = 0;
-      for (const u of free.filter((o) => !sent.has(o.id)).sort((p, q) => near2(p, a.x, a.y) - near2(q, a.x, a.y))) {
+      // Those who are still coming are met at what they're after.
+      const at = a.gap < ALARM ? a : a.prey;
+      for (const u of free.filter((o) => !sent.has(o.id) && (nearHome || this.inTime(o, a))).sort((p, q) => near2(p, a.x, a.y) - near2(q, a.x, a.y))) {
         if (sum >= need) break;
         going.push(u);
         sum += worth(u);
@@ -100,8 +119,8 @@ export class Army {
         if (back.length) this.mind.march(back, 'move', this.gather);
         continue;
       }
-      const late = going.filter((u) => !this.engaged(u, a));
-      if (late.length) this.mind.march(late, 'attackMove', a);
+      const late = going.filter((u) => !this.engaged(u, at));
+      if (late.length) this.mind.march(late, 'attackMove', at);
     }
   }
 
@@ -126,25 +145,32 @@ export class Army {
   launch() {
     const { skill, view, temper } = this.mind, { tick } = this.world;
     if (view.bands.some((b) => b.gap < ALARM && b.worth > 0.25 * view.power.mine)) return; // first things first
+    if (tick < this.first) return; // everybody gets a while to build in peace
     this.raid();
     this.reinforce();
     const fit = this.reserve().filter((u) => u.hp > SCRATCHED * defOf(u).hp && near2(u, this.gather.x, this.gather.y) < 900 * 900);
     // Two good reasons not to wait: this is all the army it may have, or the enemy's has just been broken.
     const all = total(fit, worth), full = fit.length > FULL * skill.army;
-    const broken = tick > this.first && skill.most === Infinity && all > CRUSHING * (view.power.theirs + total(view.foe.guns, worth) * 0.5);
-    const strong = full || broken;
-    if ((tick < this.rested && !strong) || this.groups.filter((g) => g.kind === 'attack' && !g.joins).length >= skill.prongs) return;
+    const broken = skill.press && all > CRUSHING * (view.power.theirs + total(view.foe.guns, worth) * 0.5);
+    const strong = skill.press && (full || broken);
+    if ((tick < this.rested && !full && !strong) || this.groups.filter((g) => g.kind === 'attack' && !g.joins).length >= skill.prongs) return;
     const patience = skill.patience * temper.haste;
-    // The least it goes with grows as the game does: four Troopers are an attack at first, and later
-    // a waste. But whoever has waited long for more isn't going to get it.
-    const waited = (tick - this.ready) / patience, late = 1 + tick / (600 * TICK_RATE);
-    const least = skill.force * (strong ? 1 : this.lesson) * Math.max(0.6, late - Math.max(0, waited - 1));
+    // Each wave is bigger than the last. But whoever has waited long for more isn't going to get it.
+    const waited = (tick - this.ready) / patience;
+    const least = strong ? skill.force : Math.max(0.6 * skill.force, this.wave * (1 - 0.5 * Math.max(0, waited - 1)));
     if (all < least) return;
-    const settled = Math.max(Math.min(1, skill.settle * this.lesson), 1 - waited);
-    const odds = full ? 0 : skill.odds * (broken ? Math.min(0.7, settled) : settled);
-    const force = strong ? all : Math.min(skill.most * late, Math.max(least, all * (1 - skill.guard)));
+    const settled = Math.max(skill.settle, 1 - waited);
+    const odds = strong && full ? 0 : skill.odds * (strong ? Math.min(0.7, settled) : settled);
+    // A level that doesn't press sends just that; more only if it can't have a bigger army anyway, and never the first time.
+    const more = skill.press || (full && this.wave > skill.force);
+    const force = strong ? all : more ? Math.max(least, all * (1 - skill.guard)) : least;
     const target = this.pick(force, odds, this.gather, strong);
-    if (!target) return;
+    if (!target) {
+      // Nothing a wave could do, and no room for a bigger army: then all together.
+      const last = full ? this.pick(all, 0, this.gather, true) : null;
+      if (last) this.send('attack', fit, all, last);
+      return;
+    }
     // For a small target, not everybody.
     const need = target.prime || strong ? force : Math.max(least, Math.min(force, target.defence * odds * 1.5));
     this.send('attack', fit, need, target);
@@ -159,7 +185,7 @@ export class Army {
       const chance = force / Math.max(60, t.defence);
       t.odds = odds;
       if (chance < odds || !this.canReach(t)) return;
-      const score = (Math.min(t.value, 2500) * (t.weight ?? 1) * Math.min(2, chance / (odds || 1))) / (1800 + apart(t, from));
+      const score = (Math.min(t.value, 2500) * (t.weight ?? 1) * Math.min(EASY_MOST, chance / (odds || 1))) / (1800 + apart(t, from));
       if (score > bestScore) {
         bestScore = score;
         best = t;
@@ -186,11 +212,14 @@ export class Army {
     }
     if (!picked.length) return;
     this.groups.push(new Group(this, kind, picked, target, joins));
-    if (kind === 'attack' && !joins) this.rested = this.world.tick + PRONGS_APART; // a second one, for those who can, some time after
+    if (kind !== 'attack' || joins) return;
+    this.wave = WAVE_MORE * Math.max(this.wave, sum);
+    this.rested = this.world.tick + PRONGS_APART; // a second one, for those who can, some time after
   }
 
   /** An attack that is holding its own gets whoever has gathered since, in one go rather than one by one. */
   reinforce() {
+    if (!this.mind.skill.press) return;
     const front = this.groups.find((g) => g.kind === 'attack' && g.state !== 'back' && !g.joins && g.stop > 0);
     if (!front || this.world.tick < this.joinAt || this.groups.some((g) => g.joins)) return;
     const fresh = this.reserve().filter((u) => u.hp > SCRATCHED * defOf(u).hp && near2(u, this.gather.x, this.gather.y) < 900 * 900);
@@ -212,14 +241,14 @@ export class Army {
     this.send('raid', fast, RAID_WORTH, target);
   }
 
-  /** An enemy Extractor with nobody near it who could stop a raid this strong. */
+  /** An enemy Extractor or builder with nobody near it who could stop a raid this strong. */
   prey(force, from) {
     const { view } = this.mind;
     let best = null, bestScore = 0;
-    for (const b of view.foe.buildings) {
-      if (b.dead || b.type !== 'extractor') continue;
+    for (const b of [...view.foe.buildings.filter((o) => o.type === 'extractor'), ...view.foe.builders.filter((o) => o.type !== 'prime')]) {
+      if (b.dead) continue;
       const foes = view.theirs(b.x, b.y, 700);
-      if (foes > PREY_GUARD * force || !this.mind.land.ways.vehicle.home.reachable(this.mind.land.tileAt(b.x + b.w * TILE, b.y))) continue;
+      if (foes > PREY_GUARD * force || !this.mind.land.ways.vehicle.home.reachable(this.mind.land.tileAt(b.x + (b.w ?? 0) * TILE, b.y))) continue;
       const score = (b.richness || 1) / (1 + foes / 100) / (1500 + apart(b, from));
       if (score > bestScore) {
         bestScore = score;
@@ -235,7 +264,6 @@ export class Army {
     if (!g.over) return;
     this.groups = this.groups.filter((o) => o !== g);
     if (g.kind !== 'attack' || g.joins) return;
-    this.lesson = g.units().length < BEATEN * g.size ? Math.min(LESSON_MAX, this.lesson * 1.4) : Math.max(1, this.lesson * 0.8);
     this.rested = this.world.tick + this.mind.skill.rest * this.mind.temper.haste;
     this.ready = this.rested;
   }

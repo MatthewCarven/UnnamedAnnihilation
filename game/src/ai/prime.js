@@ -1,41 +1,45 @@
 // The Prime's own skin. It's the best builder there is and a match for a dozen Troopers, but
-// losing it loses the game: so it fights what comes to it if it's the stronger, gets out of
-// the way if it isn't, and fires its Surge Shot whenever that is worth it.
+// losing it loses the game: so it fires its Surge Shot whenever that is worth it, and otherwise
+// backs off from whoever is about to have it in range. It only stands and shoots when cornered.
 
 import { TILE, TICK_RATE } from '../sim/constants.js';
 import { UNIT_DEFS } from '../sim/defs.js';
 import { defOf } from '../sim/common.js';
 import { near2, nearest, worth } from './view.js';
 
-const SEES = 480;             // enemies this near matter
+const RANGE_MOST = 400;       // artillery reaches further than this, but there's no staying out of that
 const SURGE_IN = 290;         // it shoots at what is this near, without going anywhere
 const SAFE_AGAIN = 5 * TICK_RATE; // stays put this long after getting away
 const SAME_PLACE = 6 * TILE;  // no new order for less of a change than this
-const ODDS = 1.1;             // stands its ground if it and its friends are this much stronger
 
 export class PrimeMind {
   constructor(mind) {
     this.mind = mind;
     this.world = mind.world;
     this.calm = 0;            // not at work again before this tick
+    this.hp = Infinity;       // its health at the last look
   }
 
   run() {
     const { view, skill } = this.mind, p = view.me.prime;
     if (!p || p.dead) return;
-    this.surge(p);
-    const foes = view.theirs(p.x, p.y, SEES);
-    if (!foes) {
-      if (this.world.tick < this.calm) this.mind.fleeing.add(p.id);
+    const hit = p.hp < this.hp;
+    this.hp = p.hp;
+    if (this.surge(p)) {
+      this.mind.fleeing.add(p.id); // that first
       return;
     }
-    const friends = view.ours(p.x, p.y, SEES); // itself too
-    const hurt = p.hp / UNIT_DEFS.prime.hp;
-    if (hurt < skill.flee || friends < foes * ODDS) this.getAway(p);
-    else this.stand(p);
+    // Somebody who can shoot at it, or is just about to?
+    const near = [...view.foe.fighters, ...view.foe.guns].some((o) => {
+      const r = Math.min(RANGE_MOST, defOf(o).weapon.range) + skill.shy;
+      return !o.dead && near2(o, p.x, p.y) < r * r;
+    });
+    if (near || hit) {
+      if (!this.getAway(p)) this.stand(p);
+    } else if (this.world.tick < this.calm) this.mind.fleeing.add(p.id);
   }
 
-  /** Off to wherever there are fewest of them and most of us. */
+  /** Off to wherever there are fewest of them and most of us. False if that's here. */
   getAway(p) {
     const { view, places } = this.mind;
     this.mind.fleeing.add(p.id);
@@ -53,8 +57,9 @@ export class PrimeMind {
       }
     }
     const o = p.orders[p.orders.length - 1];
-    if (!best || (o?.kind === 'move' && near2(o, best.x, best.y) < SAME_PLACE * SAME_PLACE) || near2(p, best.x, best.y) < 60 * 60) return;
-    this.mind.order({ type: 'move', ids: [p.id], x: best.x, y: best.y });
+    if (!best || near2(p, best.x, best.y) < 60 * 60) return false;
+    if (o?.kind !== 'move' || near2(o, best.x, best.y) >= SAME_PLACE * SAME_PLACE) this.mind.order({ type: 'move', ids: [p.id], x: best.x, y: best.y });
+    return true;
   }
 
   /** Down tools and shoot, if somebody is in range; otherwise carry on. */
@@ -67,10 +72,11 @@ export class PrimeMind {
     if (o && o.kind !== 'attackMove' && o.kind !== 'surge') this.mind.order({ type: 'attackMove', ids: [p.id], x: p.x, y: p.y });
   }
 
-  /** One Surge Shot at whoever is worth most with those standing round him, less what it would cost us. */
+  /** One Surge Shot at whoever is worth most with those standing round him, less what it would cost us. True if it's at it. */
   surge(p) {
     const { view, skill } = this.mind, { combat } = this.world, sp = UNIT_DEFS.prime.special;
-    if (p.charge > 0 || !combat || p.orders[0]?.kind === 'surge') return;
+    if (p.orders[0]?.kind === 'surge') return true;
+    if (p.charge > 0 || !combat) return false;
     const inReach = [...view.foe.fighters, ...view.foe.builders, ...view.foe.guns].filter((o) => !o.dead && near2(o, p.x, p.y) < SURGE_IN * SURGE_IN);
     let best = null, bestGain = skill.surge;
     for (const t of inReach) {
@@ -83,6 +89,7 @@ export class PrimeMind {
       best = t;
     }
     if (best) this.mind.submit({ type: 'surge', ids: [p.id], x: best.x, y: best.y, target: best.id });
+    return !!best;
   }
 }
 

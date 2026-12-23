@@ -6,9 +6,9 @@
 // there's nothing else in reach worth having, or when it has had enough and is home again.
 
 import { TILE, TICK_RATE } from '../sim/constants.js';
-import { UNIT_DEFS } from '../sim/defs.js';
+import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
 import { apart } from './land.js';
-import { near2, nearest, total, worth } from './view.js';
+import { SOFT, near2, nearest, total, worth } from './view.js';
 
 export const PREY_GUARD = 0.5;       // a raid leaves alone what is guarded by more than this share of its own strength
 
@@ -19,10 +19,9 @@ const TOGETHER = 0.75;               // go on when this share is there...
 const WAIT = 12 * TICK_RATE;         // ...or this long after half of them were
 const STAGE_MAX = 60 * TICK_RATE;    // or this long after setting off, whoever is there
 const SEES = 640;                    // enemies this near are its business
-const LOOT = 380;                    // how far round it salvages
-const LOOT_TICKS = 13 * TICK_RATE;   // and for how long at a time
 const AHEAD = 1.8;                   // so much more army than the enemy is well ahead
 const NOT_NOW = 0.7;                 // turn aside if the odds have got this much worse on the way
+const CREW = 500;                    // builders this near are worth going after
 const MEET = 420;                    // reinforcements this near have arrived
 const CLOSE = 12 * TILE;             // and this near the middle is more or less together
 const LOST = 1500;                   // one this far from the rest has lost them
@@ -37,7 +36,6 @@ export class Group {
     this.joins = joins;    // reinforcements: the group they are on the way to
     this.over = false;
     this.fighting = false;
-    this.lootAt = 0;
     this.size = units.length;
     this.at = middle(units);
     this.goTo(target, units);
@@ -121,8 +119,6 @@ export class Group {
     const prime = view.foe.prime;
     if (this.kind === 'attack' && prime && !prime.dead && ours > foes && near2(prime, x, y) < SEES * SEES) this.hunt(units, prime);
     else if (foes > 0) this.fight(units);
-    else if (this.state === 'loot') this.loot(units);
-    else if (this.lootable(units)) this.startLoot(units);
     else if (this.stop < this.stops.length - 1) this.march(units);
     else this.raze(units);
   }
@@ -183,8 +179,7 @@ export class Group {
   /** Somebody is about: those with nothing to do join in. The rest stop by themselves for whatever they meet. */
   fight(units) {
     const { view } = this.mind, { x, y } = this.at;
-    if (this.state === 'loot') this.state = 'march';
-    const idle = units.filter((u) => !u.target && (!u.orders.length || u.orders[0].kind === 'salvage' || u.orders[0].kind === 'return'));
+    const idle = units.filter((u) => !u.target && (!u.orders.length || u.orders[0].kind === 'return'));
     if (!idle.length) return;
     const foe = nearest([...view.foe.fighters, ...view.foe.guns, ...(view.foe.prime ? [view.foe.prime] : [])].filter((o) => !o.dead), x, y);
     if (foe) this.mind.march(idle, 'attackMove', foe);
@@ -202,14 +197,19 @@ export class Group {
     const idle = units.filter((u) => !u.orders.length && !u.target);
     if (idle.length < units.length * 0.5 && this.world.tick - this.since < 2 * STAGE_MAX) return;
     const left = view.foe.buildings.filter((b) => !b.dead && b.type !== 'barricade' && (near2(b, target.x, target.y) < 750 * 750 || near2(b, this.at.x, this.at.y) < 600 * 600));
-    const b = nearest(left, this.at.x, this.at.y);
-    if (b) {
+    const b = left.sort((p, q) => this.softness(p) - this.softness(q))[0];
+    const crew = nearest(view.foe.builders.filter((u) => !u.dead), this.at.x, this.at.y);
+    if (crew && near2(crew, this.at.x, this.at.y) < CREW * CREW) this.mind.march(units, 'attackMove', crew);
+    else if (b) {
       this.since = this.world.tick;
       if (apart(b, this.at) > 260) this.mind.march(units, 'attackMove', b);
       else this.mind.order({ type: 'attack', ids: units.map((u) => u.id), target: b.id });
-      return;
-    }
-    this.next(units);
+    } else this.next(units);
+  }
+
+  /** What to take down first, the least first: how far off it is, and what they live on counts as nearer. */
+  softness(b) {
+    return apart(b, this.at) / (SOFT[BUILDING_DEFS[b.type].role] ?? 1);
   }
 
   /** That's done, or not to be had. Somewhere else in the same go, or home? */
@@ -224,29 +224,6 @@ export class Group {
     const { gather } = this.army;
     const home = units.filter((u) => near2(u, gather.x, gather.y) < 420 * 420).length;
     if (home >= 0.7 * units.length || this.world.tick - this.since > 1.5 * STAGE_MAX) this.over = true;
-  }
-
-  // --- after a fight ---
-
-  /** Is there anything about that would better somebody's gun? */
-  lootable(units) {
-    if (!this.mind.skill.strip || this.world.tick < this.lootAt) return false;
-    const { x, y } = this.at, lying = this.world.wrecksIn(x, y, LOOT);
-    return lying.length > 0 && units.some((u) => near2(u, x, y) < LOOT * LOOT && lying.some((k) => !this.world.whyNotSalvage(u, k)));
-  }
-
-  startLoot(units) {
-    this.state = 'loot';
-    this.since = this.world.tick;
-    this.lootAt = this.world.tick + 30 * TICK_RATE;
-    const { x, y } = this.at;
-    this.mind.order({ type: 'salvage', ids: units.map((u) => u.id), x, y, r: LOOT });
-  }
-
-  loot(units) {
-    if (units.some((u) => u.orders[0]?.kind === 'salvage') && this.world.tick - this.since < LOOT_TICKS) return;
-    this.state = 'march';
-    this.set(units);
   }
 }
 

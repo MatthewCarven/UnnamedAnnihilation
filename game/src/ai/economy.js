@@ -8,7 +8,7 @@
 // jobs are a dozen things that aren't finished.
 
 import { TILE, TICK_RATE } from '../sim/constants.js';
-import { BUILDING_DEFS, UNIT_DEFS, RECLAIM_RATE, START_ROOM } from '../sim/defs.js';
+import { BUILDING_DEFS, UNIT_DEFS, START_ROOM } from '../sim/defs.js';
 import { defOf, edgeDist2, finished } from '../sim/common.js';
 import { apart } from './land.js';
 import { near2, total, worth } from './view.js';
@@ -23,6 +23,7 @@ const WALK_COST = 0.7;       // urgency lost for each second of walking
 const HELP_BELOW = 30;       // a builder that is only helping out is called away for something this urgent
 const NOWHERE_TICKS = 600;   // no room for one of those: try again after this long
 const PATCH = 0.75;          // health below which something is mended
+const SHORT = 0.25;          // with less than this share of the store left, Alloy is running out
 const PILE = 1000;           // Alloy lying about that calls for one more factory
 const DRAGS_ON = 900 * TICK_RATE;
 const FURTHER = 28;          // tiles from home to look for room when there's none where a building belongs
@@ -282,10 +283,10 @@ export class Economy {
     }
   }
 
-  /** Wrecks behind the lines. A builder digs Alloy out of them several times as fast as an Extractor does. */
+  /** Wrecks behind the lines, but only when Alloy runs short. A builder digs Alloy out of them several times as fast as an Extractor does. */
   heapWants() {
     const e = this.stock, { view } = this.mind;
-    if (e.alloy > 0.75 * e.alloyMax) return;
+    if (e.alloy > SHORT * e.alloyMax) return;
     for (const h of view.heaps.slice(0, 10)) {
       if (this.land.share(h.x, h.y) > 0.62 || view.risky(h.x, h.y, 1.3)) continue;
       const crew = view.me.builders.filter((u) => u.orders[0]?.kind === 'reclaim' && near2(u.orders[0], h.x, h.y) < 300 * 300).length;
@@ -339,11 +340,11 @@ export class Economy {
     return [...idle.sort(last), ...helping.sort(last)];
   }
 
-  /** Is it doing something it can be called away from: speeding up a factory, going home, digging for a full store, or lending a hand? */
+  /** Is it doing something it can be called away from: speeding up a factory, going home, digging when there's enough, or lending a hand? */
   onlyHelping(u) {
     const o = u.orders[0];
     if (o.kind === 'move') return true;
-    if (o.kind === 'reclaim') return this.stock.alloy > 0.95 * this.stock.alloyMax; // digging with nowhere to put it
+    if (o.kind === 'reclaim') return this.stock.alloy > 2 * SHORT * this.stock.alloyMax; // no longer short of Alloy
     if (o.kind !== 'help') return false;
     const t = this.world.byId.get(o.target);
     return !t || (t.kind === 'building' && finished(t) && t.hp >= defOf(t).hp);
@@ -438,8 +439,7 @@ export class Economy {
 
   /** How many builders there is work for, apart from the Prime. */
   buildersWanted() {
-    const { skill } = this.mind, heaps = total(this.mind.view.heaps.slice(0, 10).filter((h) => this.land.share(h.x, h.y) < 0.55), (h) => h.alloy);
-    const work = 1 + this.freeDeposits().length / 2.5 + this.income.alloy / 9 + heaps / (30 * RECLAIM_RATE);
+    const { skill } = this.mind, work = 1 + this.freeDeposits().length / 2.5 + this.income.alloy / 9;
     return Math.min(skill.builders, Math.max(1, Math.round(work)));
   }
 
