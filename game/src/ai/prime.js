@@ -11,6 +11,7 @@ const RANGE_MOST = 400;       // artillery reaches further than this, but there'
 const SURGE_IN = 290;         // it shoots at what is this near, without going anywhere
 const SAFE_AGAIN = 5 * TICK_RATE; // stays put this long after getting away
 const SAME_PLACE = 6 * TILE;  // no new order for less of a change than this
+const STICK = 400;            // so much better must another place be than the one it's on its way to: turning round costs it its lead
 
 export class PrimeMind {
   constructor(mind) {
@@ -45,18 +46,21 @@ export class PrimeMind {
     this.mind.fleeing.add(p.id);
     this.calm = this.world.tick + SAFE_AGAIN;
     const grid = this.world.grids.bot, here = grid.compAt(p.x, p.y);
+    const o = p.orders[p.orders.length - 1];
     let best = null, bestScore = -Infinity;
     for (const [ahead, aside] of [[0, 0], [-8, 0], [-14, 0], [-6, 10], [-6, -10], [0, 14], [0, -14], [6, 0]]) {
       const q = places.from(ahead, aside);
       if (grid.compAt(q.x, q.y) !== here) continue;
       const foe = nearest(view.foe.fighters, q.x, q.y), gap = foe ? Math.sqrt(near2(foe, q.x, q.y)) : 2000;
-      const score = Math.min(1500, gap) + view.ours(q.x, q.y, 400) * 0.6 - view.theirs(q.x, q.y, 600) * 0.8 - Math.sqrt(near2(p, q.x, q.y)) * 0.5;
+      // Friends there, that is: it can't hide behind itself.
+      const friends = view.ours(q.x, q.y, 400) - (near2(p, q.x, q.y) < 400 * 400 ? worth(p) : 0);
+      const score = Math.min(1500, gap) + friends * 0.6 - view.theirs(q.x, q.y, 600) * 0.8 - Math.sqrt(near2(p, q.x, q.y)) * 0.5
+        + (o?.kind === 'move' && near2(o, q.x, q.y) < SAME_PLACE * SAME_PLACE ? STICK : 0);
       if (score > bestScore) {
         bestScore = score;
         best = q;
       }
     }
-    const o = p.orders[p.orders.length - 1];
     if (!best || near2(p, best.x, best.y) < 60 * 60) return false;
     if (o?.kind !== 'move' || near2(o, best.x, best.y) >= SAME_PLACE * SAME_PLACE) this.mind.order({ type: 'move', ids: [p.id], x: best.x, y: best.y });
     return true;

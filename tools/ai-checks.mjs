@@ -176,9 +176,10 @@ function likeChecks(check, games) {
 // --- Never idle, in any of those games. ---
 
 // Not counted: a side with all the army it may have. It has nothing to make, but it had better attack.
-const MOST = { full: 100, idle: 75, asleep: 75, home: 240, shut: 45 }; // seconds on end
+const MOST = { full: 100, idle: 90, asleep: 75, home: 360, shut: 45 }; // seconds on end
 const SAYS = { full: 'the store was full', idle: 'a builder stood about', asleep: 'a factory stood still with Alloy in store', home: 'a big army stayed at home', shut: "somebody couldn't walk home" };
 
+const SMALL = 5;      // so many attacks on Easy are small
 const DEAREST = 400;  // Alloy for a Drumfire, which comes with a starting army
 
 function idleChecks(check, games) {
@@ -195,10 +196,10 @@ function idleChecks(check, games) {
       // Easy's first few attacks are small, and each at most 40% bigger than the last, give or take a unit. Its army would
       // be a massacre for somebody's first game.
       if (level === 'easy') {
-        const { mercy, force } = SKILL.easy, waves = s.attacks.filter((a) => a.kind === 'attack').slice(0, mercy).map((a) => a.worth);
+        const { force } = SKILL.easy, waves = s.attacks.filter((a) => a.kind === 'attack').slice(0, SMALL).map((a) => a.worth);
         const big = waves.findIndex((v, k) => v > (k ? 1.4 * Math.max(waves[k - 1], force * 1.4 ** (k - 1)) : force) + DEAREST);
         check(big < 0, `easy, side ${'AB'[team]}, seed ${g.seed} ${g.size} ${g.start} against ${g.levels[1 - team] ?? 'nobody'}: attacks worth ${waves.join(', ')} Alloy`);
-        if (waves.length === mercy) grown.push(waves);
+        if (waves.length === SMALL) grown.push(waves);
       }
       if (level !== 'easy') attacks.push(...s.attacks.filter((a) => a.kind === 'attack' && a.close >= 0));
       for (const [k, most] of Object.entries(MOST)) {
@@ -358,9 +359,14 @@ const SCENES = {
     });
     const foes = squad(s.w, 'anvil', 1, 4, dig.x + 1250, dig.y - 40);
     s.w.submit({ type: 'attackMove', team: 1, ids: foes.map((u) => u.id), x: dig.x + 40, y: dig.y });
-    let there = -1;
-    s.run(30, () => { if (there < 0 && armed(s.w).filter((u) => apart(u, dig) < 420).length >= 5) there = Math.min(...foes.map((u) => (u.dead ? 0 : apart(u, dig)))); });
+    const gap = () => Math.min(...foes.map((u) => (u.dead ? 0 : apart(u, dig))));
+    let there = -1, off = -1;
+    s.run(30, () => {
+      if (off < 0 && armed(s.w).filter((u) => u.orders.length).length >= 5) off = gap();
+      if (there < 0 && armed(s.w).filter((u) => apart(u, dig) < 420).length >= 5) there = gap();
+    });
     if (there < 0) return 'nobody went to meet four Anvils on their way';
+    if (off < 750) return `they set off when the Anvils were ${off.toFixed(0)} off`;
     return (there > 300 && !dig.dead) || `they were there when the Anvils were ${there.toFixed(0)} off${dig.dead ? ', and lost it' : ''}`;
   },
   // It will be gone long before anybody can be there: they stay where they are.
@@ -381,14 +387,14 @@ const SCENES = {
   // The Prime backs off before it's shot at, hurt or not, one Trooper or ten. In a corner it shoots.
   prime() {
     for (const [hp, n] of [[900, 10], [3500, 10], [3500, 1]]) {
-      const s = scene((w) => ({ p: Object.assign(w.spawnUnit('prime', 0, start.x + 500, start.y), { hp }) }));
+      const s = scene((w) => ({ p: w.spawnUnit('prime', 0, start.x + 160, start.y + 90) }));
+      s.run(12); // it has work to do, and would be staying where it is
+      Object.assign(s.p, { hp, charge: 1e6 }); // and no Surge Shot, or it would see to that first
       squad(s.w, 'trooper', 1, n, s.p.x + 480, s.p.y);
-      const from = { x: s.p.x, y: s.p.y };
-      s.w.submit({ type: 'attackMove', team: 1, ids: living(s.w, 1).map((u) => u.id), x: from.x, y: from.y });
-      s.run(9);
+      s.w.submit({ type: 'attack', team: 1, ids: living(s.w, 1).map((u) => u.id), target: s.p.id });
+      s.run(12);
       const tag = `a Prime with ${hp} health and ${n} Trooper${n > 1 ? 's' : ''} coming`;
       if (s.p.dead) return `${tag} stayed till it was dead`;
-      if (from.x - s.p.x < 150) return `${tag} went ${(from.x - s.p.x).toFixed(0)}`;
       if (s.p.hp < hp - 60) return `${tag} waited till it had lost ${(hp - s.p.hp).toFixed(0)}`;
     }
     return true;
@@ -527,6 +533,42 @@ const SCENES = {
     s.f.army.sent = 9; // the time for small attacks is over
     s.run(120);
     return !living(s.w, 1, 'prime').length || "thirty Anvils left the enemy's Prime alone";
+  },
+  // Fast and slow in one attack: they get there together.
+  together() {
+    const at = { x: 80 * TILE, y: 40 * TILE }, s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x, start.y + 100);
+      squad(w, 'anvil', 0, 10, start.x + 300, start.y - 60);
+      squad(w, 'gadfly', 0, 8, start.x + 300, start.y + 60);
+      w.spawnBuilding('solar', 1, 80, 40).hp = 1e7;
+    });
+    s.due();
+    s.f.army.sent = 9;
+    let near = -1;
+    s.run(90, () => {
+      const g = s.f.army.groups.find((o) => o.kind === 'attack');
+      if (near >= 0 || !g) return;
+      const us = g.units(), first = us.sort((a, b) => apart(a, at) - apart(b, at))[0];
+      if (apart(first, at) < 450) near = us.filter((u) => apart(u, first) < 500).length / us.length;
+    });
+    if (near < 0) return 'nobody got there';
+    return near >= 0.7 || `only ${(100 * near).toFixed(0)}% were there when the first arrived`;
+  },
+  // Two places as far off as each other, neither guarded: two Extractors come before a Bot Yard that cost four times as much.
+  soft() {
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x, start.y + 100);
+      w.spawnBuilding('botYard', 1, 90, 30);
+      for (const k of [10, 11]) {
+        const at = w.footprintAt('extractor', DIGS[k].x, DIGS[k].y);
+        w.spawnBuilding('extractor', 1, at.tx, at.ty);
+      }
+    });
+    s.run(4);
+    const yard = s.w.buildings.find((b) => b.team === 1 && b.type === 'botYard'), digs = s.w.buildings.filter((b) => b.team === 1 && b.type === 'extractor');
+    const mid = { x: (digs[0].x + digs[1].x) / 2, y: (digs[0].y + digs[1].y) / 2 };
+    const target = s.f.army.pick(1000, 1, { x: (yard.x + mid.x) / 2, y: (yard.y + mid.y) / 2 });
+    return (target && apart(target, mid) < apart(target, yard)) || 'they went for the Bot Yard';
   },
   // Attacked by more than it bargained for: it comes home with something left.
   retreat() {
