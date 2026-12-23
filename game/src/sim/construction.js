@@ -10,13 +10,16 @@
 // repair what is damaged, speed up a factory. So everybody at one target is doing
 // the same thing in any one tick, and one number, `effort`, holds what their work
 // adds up to. What it needs can change from tick to tick.
+//
+// A `reclaim` order is the same with a wreck in the place of the site, and so is clearing
+// the wrecks off a site before it's started. Fighting units at a wreck are in wrecks.js.
 
 import { TILE, TICK_RATE } from './constants.js';
 import { BUILDING_DEFS, UNIT_DEFS, REPAIR_SHARE, SCRAP_SHARE } from './defs.js';
 import { QUARTER_TURN } from './fmath.js';
 import { groundZ } from './map.js';
 import { follow } from './repath.js';
-import { defOf, finished, edgeDist2, idle, standsAt, wallMargin } from './common.js';
+import { defOf, finished, edgeDist2, idle, letGo, standsAt, wallMargin } from './common.js';
 
 const SITE_HEALTH = 0.1;     // share of its health a site has when it's started; the rest comes with the work
 const DONE = 1 - 1e-9;       // near enough: hundreds of small steps don't add up to exactly 1
@@ -31,17 +34,33 @@ export const siteHealth = (def, built) => def.hp * (SITE_HEALTH + (1 - SITE_HEAL
 export class Construction {
   constructor(world) {
     this.world = world;
+    this.digs = []; // this tick: { by, k, spill }, the builders at wrecks (economy.js shares out what they take)
   }
 
   step() {
-    const w = this.world, jobs = [];
+    const w = this.world, jobs = [], starts = [], stripped = [];
+    this.digs.length = 0;
     this.takeDown();
     for (const b of w.buildings) {
       b.effort = 0;
       b.working = false;
     }
     for (const u of w.entities) u.effort = 0;
-    for (const u of w.entities) if (UNIT_DEFS[u.type].builds) this.tend(u);
+    for (const u of w.entities) {
+      if (u.orders.length && u.orders[0].kind === 'salvage') {
+        if (w.wreckage.strip(u)) stripped.push(u);
+      } else if (UNIT_DEFS[u.type].builds) {
+        this.tend(u, starts);
+      }
+    }
+    // Two sides may want the same ground, and be done clearing it in the same tick: lots decide who goes first.
+    if (starts.some((u) => u.team !== starts[0].team)) {
+      const lot = w.econ.map(() => w.rng.next());
+      starts.sort((a, b) => lot[a.team] - lot[b.team] || a.id - b.id);
+    }
+    for (const u of starts) this.tend(u);
+    w.wreckage.reward(stripped); // and then there's nothing there to reclaim
+    const digs = this.digs.filter((d) => w.wreck(d.k.id));
     const add = (job) => { if (job) jobs.push(job); };
     for (const b of w.buildings) {
       if (!finished(b)) {
@@ -52,7 +71,8 @@ export class Construction {
       add(this.factoryJob(b));
     }
     for (const u of w.entities) add(this.repairJob(u));
-    w.economy.step(jobs);
+    w.economy.step(jobs, digs);
+    w.wreckage.clearEmpty(digs);
 
     const done = [];
     let built = false;
@@ -64,6 +84,7 @@ export class Construction {
     if (built) w.plots.relink();
     if (done.length) for (const u of w.entities) if (done.includes(u.building)) this.carryOn(u);
     for (const b of w.buildings) if (b.queue.length && b.progress >= DONE) this.release(b);
+    w.wreckage.moveOn();
   }
 
   // --- builders ---
@@ -86,38 +107,69 @@ export class Construction {
     return task;
   }
 
-  /** One builder: is it in place, and working? Sets u.building and u.task, and u.halt while it's in place. */
-  tend(u) {
+  /**
+   * One builder: is it in place, and working? Sets u.building or u.wreck, and u.task, and u.halt
+   * while it's in place. One that could put up its site now goes on the list of `starts` instead,
+   * if there is one.
+   */
+  tend(u, starts = null) {
     const w = this.world, def = UNIT_DEFS[u.type];
+    letGo(u);
     u.building = 0;
     u.task = '';
     if (!w.combat) u.halt = false; // combat clears it otherwise
     for (;;) {
       const order = u.orders[0];
-      if (!order || (order.kind !== 'build' && order.kind !== 'help')) return;
+      if (!order || (order.kind !== 'build' && order.kind !== 'help' && order.kind !== 'reclaim')) return;
       u.halt = false;
-      const site = this.siteOf(u, order);
+      const digging = order.kind === 'reclaim', site = digging ? w.wreck(order.target) : this.siteOf(u, order);
       if (!site) {
+        if (digging) return; // its turn has just come: it gets a wreck before anybody moves (wrecks.js)
         w.mover.nextOrder(u); // finished, gone, or no longer allowed
         continue;
       }
       // A unit may walk off while it's being repaired. Going right up to it before
       // stopping, and staying till it's out of range, beats stopping and starting.
-      const reach = def.buildRange * (site.kind === 'unit' && !u.wasHalted ? FOLLOW_IN : 1);
+      const patient = !digging && site.kind === 'unit';
+      const reach = def.buildRange * (patient && !u.wasHalted ? FOLLOW_IN : 1);
       u.wasHalted = edgeDist2(site, u.x, u.y) <= reach * reach;
       if (!u.wasHalted) {
-        if (site.kind === 'unit') follow(w, u, order);
+        if (patient) follow(w, u, order);
         return;
       }
       u.halt = true;
       if (u.speed > 0) return; // still pulling up
-      if (order.kind === 'build' && !this.start(u, order)) return;
+      if (digging) {
+        this.dig(u, site, false);
+        return;
+      }
+      if (order.kind === 'build') {
+        const lying = w.wrecksUnder(order.building, order.tx, order.ty);
+        if (lying.length) {
+          // All together at one, then the next. A friend stripping one may finish that first.
+          const k = lying.find((q) => !w.entities.some((o) => o.wreck === q.id && o.task === 'salvage' && o.team === u.team));
+          if (k) this.dig(u, k, true);
+          return;
+        }
+        if (starts) {
+          starts.push(u);
+          return;
+        }
+        if (!this.start(u, order)) return;
+      }
       const on = w.byId.get(order.target);
       u.building = on.id;
       u.task = this.taskOf(u, order);
       on.effort += def.workRate;
       return;
     }
+  }
+
+  /** A builder at a wreck. `spill`: it comes out whether there's room for the Alloy or not. */
+  dig(u, k, spill) {
+    u.wreck = k.id;
+    u.task = 'reclaim';
+    this.digs.push({ by: u, k, spill });
   }
 
   /** Something is finished, or whole again: its builders see what's next, there or in their orders. */
@@ -175,17 +227,20 @@ export class Construction {
     return true;
   }
 
-  /** Idle units of this side standing on a rectangle of tiles step off it. One told to hold goes on holding, there. */
+  /**
+   * Idle units of this side standing on a rectangle of tiles step off it. One told to hold goes on
+   * holding, there. So do units reclaiming, who might otherwise wait there for room in the store for ever.
+   */
   clearOff(team, units, tx, ty, tw, th) {
     const w = this.world, shared = {};
     for (const u of units) {
-      if (u.team !== team || !idle(u)) continue;
+      if (u.team !== team || !(idle(u) || (u.wreck && u.orders[0].kind === 'reclaim'))) continue;
       const to = w.plots.spotBeside(u, tx, ty, tw, th, u.x, u.y);
       if (!to) continue;
       // They can all see where they're going, so one field a region does for everybody.
       const { cls } = UNIT_DEFS[u.type], key = `${cls} ${w.grids[cls].compAt(u.x, u.y)}`;
       const field = (shared[key] ??= w.fieldTowards(u, u.x, u.y, to.x, to.y));
-      // One that is off answering fire goes on with that afterwards.
+      // One that is off answering fire, or reclaiming, goes on with that afterwards.
       if (field) w.cutIn(u, { kind: 'move', x: to.x, y: to.y, field, target: 0, exact: true });
     }
   }

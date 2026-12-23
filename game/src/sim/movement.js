@@ -6,7 +6,7 @@
 // Combat (combat.js) has two says in this, both set on the tick before:
 // `halt` stops a unit that is where it wants to shoot from, and `face` turns a
 // standing unit whose gun can't swing far enough. Construction uses `halt` too,
-// for a builder that has reached its site.
+// for a unit that has reached what it's to work on.
 
 import { TILE } from './constants.js';
 import { UNIT_DEFS, BUILDING_DEFS } from './defs.js';
@@ -14,7 +14,7 @@ import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
 import { UNREACHABLE, STEP_COST } from './flowfield.js';
 import { hash2i } from './rng.js';
 import { goBack } from './answer.js';
-import { idle, edgeDist2, wallMargin } from './common.js';
+import { idle, edgeDist2, letGo, onWrecks, wallMargin } from './common.js';
 
 const CELL = 64;                 // spatial hash cell, world units (bigger than any two radii)
 const RETARGET_TICKS = 4;        // re-pick the steering point this often
@@ -28,6 +28,8 @@ const GIVE_UP_RANGE = 200;
 const PROGRESS_STEP = 4;         // world units of improvement that count as progress
 const CHASE_STUCK_TICKS = 160;   // 8 s in one place on an attack order: it can't be reached, drop it
 const CHASE_STUCK_RANGE = 24;
+const WRECK_STUCK_TICKS = 160;   // 8 s without getting nearer to a wreck that is close by: there's a crowd round it, leave it...
+const WRECK_JAM_TICKS = 600;     // ...and 30 s if it's still a way off, held up by who knows what
 const NEAR_GOAL_COST = 6 * STEP_COST; // within ~6 tiles of the goal, progress is distance to the slot
 const PUSH_RATE = 0.4;           // share of an overlap removed per tick
 const PUSH_MAX = 3;              // world units per tick, per unit
@@ -282,14 +284,36 @@ export class Mover {
       u.progTick = w.tick; // standing to shoot is not being stuck, nor is waiting for a path
       return;
     }
-    if (order.kind !== 'move' && order.kind !== 'attackMove' && order.kind !== 'return') {
+    if (order.kind !== 'move' && order.kind !== 'attackMove' && order.kind !== 'return' && !onWrecks(order)) {
       this.checkChase(u, def, order);
       return;
     }
     const dx = order.x - u.x, dy = order.y - u.y;
-    const d = Math.sqrt(dx * dx + dy * dy);
+    const d = Math.sqrt(dx * dx + dy * dy), stalled = this.stalledFor(u, order, d);
 
-    // Progress: path cost while far away, straight distance to the slot near the end.
+    if (onWrecks(order)) {
+      // It is halted once it's there, like a builder at its site.
+      if (stalled >= (d < GIVE_UP_RANGE ? WRECK_STUCK_TICKS : WRECK_JAM_TICKS)) {
+        w.wreckage.passOver(u);
+        return;
+      }
+    } else {
+      const last = u.orders.length === 1 || order.exact; // exact: right to the spot, whatever comes next
+      const reach = last ? Math.max(3, def.radius * 0.4) : Math.max(PASS_RADIUS, def.radius * 2);
+      if (d < reach || (stalled >= GIVE_UP_TICKS && d < GIVE_UP_RANGE)) {
+        this.nextOrder(u);
+        return;
+      }
+    }
+    if (stalled >= STALL_TICKS && w.tick >= u.unstickUntil) {
+      u.unstickUntil = w.tick + UNSTICK_TICKS;
+      u.retargetAt = w.tick;
+    }
+  }
+
+  /** Ticks since a unit last got nearer to its order's place, which is `d` away: by path while that is far, straight near the end. */
+  stalledFor(u, order, d) {
+    const w = this.world;
     const t = Math.floor(u.y / TILE) * w.map.W + Math.floor(u.x / TILE);
     const fd = order.field ? order.field.dist[t] : UNREACHABLE;
     const near = fd === UNREACHABLE || fd <= NEAR_GOAL_COST;
@@ -303,18 +327,7 @@ export class Mover {
       u.progBest = prog;
       u.progTick = w.tick;
     }
-    const stalled = w.tick - u.progTick;
-
-    const last = u.orders.length === 1 || order.exact; // exact: right to the spot, whatever comes next
-    const reach = last ? Math.max(3, def.radius * 0.4) : Math.max(PASS_RADIUS, def.radius * 2);
-    if (d < reach || (stalled >= GIVE_UP_TICKS && d < GIVE_UP_RANGE)) {
-      this.nextOrder(u);
-      return;
-    }
-    if (stalled >= STALL_TICKS && w.tick >= u.unstickUntil) {
-      u.unstickUntil = w.tick + UNSTICK_TICKS;
-      u.retargetAt = w.tick;
-    }
+    return w.tick - u.progTick;
   }
 
   /** An attacker or a builder on its way never "arrives": it is halted in range. Watch only for being stuck. */
@@ -366,8 +379,9 @@ export class Mover {
   }
 }
 
-/** Reset steering state for a unit's new current order. */
+/** Reset steering state for a unit's new current order. Whatever it was doing to a wreck, it has stopped. */
 export function beginLeg(u, tick) {
+  letGo(u);
   u.retargetAt = tick;
   u.progBest = Infinity;
   u.progTick = tick;

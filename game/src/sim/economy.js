@@ -7,9 +7,12 @@
 //
 // Guns come first: they share out the Power there is among themselves, and the
 // builders and factories share what's left (combat.js says how guns ask for it).
+//
+// The Alloy that builders take out of wrecks comes last of all, when it's known how
+// much room is left for it.
 
 import { TICK_RATE } from './constants.js';
-import { BUILDING_DEFS, UNIT_DEFS, START_STOCK, START_ROOM } from './defs.js';
+import { BUILDING_DEFS, UNIT_DEFS, START_STOCK, START_ROOM, RECLAIM_RATE } from './defs.js';
 import { finished } from './common.js';
 
 export class Economy {
@@ -24,6 +27,7 @@ export class Economy {
         alloyIn: 0, powerIn: 0,                                   // made, a second
         alloyOut: 0, powerOut: 0,                                 // wanted, a second
         alloyShare: 1, powerShare: 1,                             // how much of that there was, 0..1
+        reclaimIn: 0,                                             // Alloy coming out of wrecks, a second (alloyIn has it too)
         gunOut: 0, gunShare: 1,                                   // what guns want (powerOut has it too), and how much of it they get
       });
     }
@@ -72,9 +76,9 @@ export class Economy {
   /**
    * One tick of income and spending: guns, then jobs. Each job is { team, alloy, power }, what it
    * would use this tick at full speed; it comes back with `rate`, the share of
-   * that it gets, already paid for.
+   * that it gets, already paid for. `digs` are the builders reclaiming: see reclaim.
    */
-  step(jobs) {
+  step(jobs, digs) {
     const { combat } = this.world;
     this.countRoom();
     this.countIncome();
@@ -116,6 +120,44 @@ export class Economy {
       e.alloy = Math.min(e.alloyMax, Math.max(0, e.alloy));
       e.power = Math.min(e.powerMax, Math.max(0, e.power));
     }
+    this.reclaim(digs);
+  }
+
+  /**
+   * Alloy out of wrecks and into store. Each dig is { by, k, spill }: a builder and the wreck
+   * it's at. Everybody at a wreck that hasn't enough left for all of them gets a share by work
+   * rate. A side with no room for all it could take shares the room it has in the same way, and
+   * leaves the rest in the wrecks: which may leave more for the others there, so round again.
+   * With `spill` (clearing a building site) what there is no room for comes out and is lost.
+   */
+  reclaim(digs) {
+    const { teams } = this;
+    const room = teams.map((e) => e.alloyMax - e.alloy), out = teams.map(() => 0);
+    for (const d of digs) d.want = (RECLAIM_RATE * UNIT_DEFS[d.by.type].workRate) / TICK_RATE;
+    for (let again = digs.length > 0; again;) {
+      const asked = new Map(), spilt = teams.map(() => 0), fair = teams.map(() => 0);
+      for (const { k, want } of digs) asked.set(k, (asked.get(k) ?? 0) + want);
+      for (const d of digs) {
+        d.offer = d.want * shareOf(d.k.alloy, asked.get(d.k));
+        (d.spill ? spilt : fair)[d.by.team] += d.offer;
+      }
+      // What is coming out in any case has the room first: then the least is lost.
+      const share = teams.map((_, team) => shareOf(Math.max(0, room[team] - spilt[team]), fair[team]));
+      again = false;
+      for (const d of digs) {
+        const { team } = d.by, full = !d.spill && share[team] < 1, got = d.offer * (full ? share[team] : 1);
+        d.k.alloy -= got;
+        room[team] -= got;
+        out[team] += got;
+        d.want = full ? 0 : d.want - got;
+        if (full && d.offer > 0) again = true; // that side is out of it now, so this ends
+      }
+    }
+    teams.forEach((e, team) => {
+      e.alloy = Math.min(e.alloyMax, e.alloy + out[team]);
+      e.reclaimIn = out[team] * TICK_RATE;
+      e.alloyIn += e.reclaimIn;
+    });
   }
 }
 

@@ -1015,8 +1015,9 @@ function fightChecks(check) {
       const pals = [dummy(v, 'trooper', 0, s.x + 70, s.y), dummy(v, 'trooper', 1, s.x - 70, s.y)];
       s.dmgIn = 1e12;
       v.step();
-      check(v.wrecks.length === 1 && v.wrecks[0].kind === 'building' && v.wrecks[0].w === s.w && v.wrecks[0].h === s.h && v.wrecks[0].alloy === Math.floor(Math.floor(BUILDING_DEFS[type].cost.alloy / 4) * built),
-        `rubble: ${JSON.stringify(v.wrecks)}`);
+      const holds = Math.floor(Math.floor(BUILDING_DEFS[type].cost.alloy / 4) * built), [k] = v.wrecks; // nothing in it: nothing left of it
+      check(holds ? v.wrecks.length === 1 && k.kind === 'building' && k.w === s.w && k.h === s.h && k.alloy === holds && k.full === holds : !v.wrecks.length,
+        `rubble: of a ${type}, ${built} built: ${JSON.stringify(v.wrecks)}`);
       const e = events(v, 'collapse');
       check(e.length === 1 && e[0].building === type && e[0].built === built && e[0].w === s.w && !v.buildings.length && !v.byId.has(s.id), `collapse: ${JSON.stringify(e)}`);
       return pals.map(lost);
@@ -1139,7 +1140,7 @@ function gameChecks(check) {
         const on = u.building && w.byId.get(u.building);
         // Assisting with an empty queue is still a job; anything else has to need doing (or have just been done).
         if (u.building && (!on || on.team !== u.team || !u.task || (u.task === 'build' && on.built >= 1))) bad(w, `${u.type} #${u.id} is working on nothing`);
-        if (!u.building && u.task) bad(w, `${u.type} #${u.id} is busy with a ${u.task} nowhere`);
+        if (!u.building && !u.wreck && u.task) bad(w, `${u.type} #${u.id} is busy with a ${u.task} nowhere`);
         // Under way but going nowhere for a minute, and not fighting or working?
         const l = last.get(u.id);
         if (!l || !u.orders.length || u.halt || u.building || (u.x - l.x) ** 2 + (u.y - l.y) ** 2 > 40 * 40) last.set(u.id, { x: u.x, y: u.y, tick: w.tick });

@@ -18,7 +18,7 @@ import { UNIT_DEFS } from './defs.js';
 import { ownIdea, wallMargin } from './common.js';
 
 const REDO_PER_TICK = 1; // flow fields, at about 2 ms each on a medium map, 4 on a large one
-const OWN_PER_TICK = 1;  // and as many for each side's units that are off answering fire
+const OWN_PER_TICK = 1;  // and as many for each side's units that are off answering fire, or after wrecks
 const FOLLOW_TICKS = 16; // between new paths to a target that moved
 
 export function keepPaths(world) {
@@ -31,7 +31,7 @@ export function keepPaths(world) {
     if (o.seen === grid.version && !o.lost) continue;
     const here = grid.compAt(u.x, u.y);
     if (here < 0) continue;
-    if (ownIdea(o)) {
+    if (o.goal !== undefined) {
       ownPath(world, u, o, grid, here, own);
       continue;
     }
@@ -56,14 +56,18 @@ export function keepPaths(world) {
 }
 
 /** The way has changed: pick a new point to steer at. It may be longer, too: don't take that for being stuck. */
-function lookAgain(world, u) {
+export function lookAgain(world, u) {
   u.retargetAt = world.tick;
   u.progBest = Infinity;
   u.progMode = -1;
   u.progTick = world.tick;
 }
 
-/** The same for an order a unit gave itself, which has a goal tile but gets a path only when it asks (answer.js). */
+/**
+ * The same for an order that has a goal tile but gets a path only when it asks: those a unit
+ * gave itself (answer.js), and those about wrecks, which come here with a goal that is good
+ * (wrecks.js).
+ */
 function ownPath(world, u, o, grid, here, budget) {
   if (o.seen !== grid.version) {
     if (o.kind === 'return') moveSlot(world, u, o, grid, here);

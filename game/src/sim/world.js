@@ -15,6 +15,9 @@
 //
 //   { type: 'build', team, ids, building, tx, ty, queue }  put up a building with its top-left tile at (tx, ty)
 //   { type: 'help', team, ids, target, queue }      do what one of your own units or buildings needs (needsHelp)
+//   { type: 'reclaim', team, ids, target, queue }   builders: take the Alloy out of a wreck (`target`, a wreck's id)...
+//   { type: 'reclaim', team, ids, x, y, r, queue }  ...or out of every wreck in a circle
+//   { type: 'salvage', ... }                        both the same: fighting units strip wrecks to better their guns
 // for factories (`ids` are the factories):
 //   { type: 'produce', team, ids, unit, count }     1 to 20 more on the queue, or -1 to -20 for the last ones off it
 //   { type: 'rally', team, ids, x, y }              where new units go
@@ -22,13 +25,13 @@
 //   { type: 'scrap', team, ids }                    take it down for some of its Alloy
 //
 // Each tick leaves `events` behind (shots, hits, deaths, vents, buildings
-// started, finished, lost and scrapped, and what has been repaired) for the
-// renderer and the sound. The sim never reads them back.
+// started, finished, lost and scrapped, what has been repaired, and wrecks used up)
+// for the renderer and the sound. The sim never reads them back.
 
 import { generateMap, mapChecksum, groundZ } from './map.js';
 import { Rng, hashWords } from './rng.js';
 import { TILE } from './constants.js';
-import { UNIT_DEFS, BUILDING_DEFS, BUILDING_TYPES, UNIT_TYPES, NEIGHBOUR_RULES, CLASS_NAMES } from './defs.js';
+import { UNIT_DEFS, BUILDING_DEFS, BUILDING_TYPES, UNIT_TYPES, NEIGHBOUR_RULES, CLASS_NAMES, AREA_MAX } from './defs.js';
 import { atan2 } from './fmath.js';
 import { buildClassGrids } from './grid.js';
 import { FieldCache } from './flowfield.js';
@@ -40,7 +43,8 @@ import { Economy } from './economy.js';
 import { Construction, siteHealth } from './construction.js';
 import { keepPaths } from './repath.js';
 import { windAt } from './wind.js';
-import { idle, ownIdea, wallMargin } from './common.js';
+import { Wreckage } from './wrecks.js';
+import { idle, onWrecks, ownIdea, wallMargin } from './common.js';
 
 const QUEUE_MAX = 100; // units waiting in one factory
 
@@ -74,8 +78,11 @@ export class World {
     this.byId = new Map();      // units and buildings: lookups only; never iterated
     this.shots = [];            // in the air, in firing order
     this.nextShotId = 1;
-    this.wrecks = [];           // { id, kind, type, team, x, y, angle, turret, alloy, tick }, and w, h, built for a building's rubble
-    this.nextWreckId = 1;
+    // What the dead leave, in id order (their own count: they aren't in byId):
+    // { id, kind, type, team, x, y, angle, turret, alloy, full, tick }, and w, h, built for a building's rubble.
+    // `alloy` is what's left in it, `full` what there was
+    this.wrecks = [];
+    this.wreckage = new Wreckage(this);
     this.events = [];           // what happened in the last tick, for the renderer and sound
     this.grids = buildClassGrids(this.map);
     this.fields = new FieldCache(this.grids);
@@ -116,7 +123,7 @@ export class World {
       x, y, z: groundZ(this.map, x, y), angle, speed: 0,
       prevX: x, prevY: y, prevAngle: angle,
       orders: [],            // [{ kind, x, y, field, target, seen }]: the first is current. The two a unit
-                             // gives itself, answer and return, are described in answer.js
+                             // gives itself, answer and return, are described in answer.js; reclaim and salvage in wrecks.js
       hp: def.hp, dmgIn: 0, dead: false,
       turret: angle, prevTurret: angle, // absolute heading, not relative to the hull
       target: 0, scanAt: 0,  // id of what it's shooting at, and when to look again
@@ -125,7 +132,9 @@ export class World {
       charge: 0,             // ticks (with all the Power it needs) until the special is ready
       hold: false,           // told to stop: it stays put until its next order
       building: 0, task: '', // builders: id of the unit or building it's working on right now, and what it's doing
-                             // there: 'build', 'repair' or 'assist'
+                             // there: 'build', 'repair' or 'assist'. Or 'reclaim' or 'salvage', and then it's at a wreck:
+      wreck: 0, strip: 0,    // id of the wreck it's working on right now, and how far it is with stripping it, 0..1
+      marks: 0,              // wrecks it has stripped: each makes its shots hit harder
       effort: 0,             // work rate of the builders repairing it this tick
       halt: false, wasHalted: false, face: -1, // combat's say in movement
       stuckX: x, stuckY: y,
@@ -173,6 +182,30 @@ export class World {
     return this.construction.needsHelp(team, id);
   }
 
+  /** A wreck by its id, or null. */
+  wreck(id) {
+    return this.wreckage.byId.get(id) ?? null;
+  }
+
+  /** The wrecks with their middles in a circle, in id order. */
+  wrecksIn(x, y, r) {
+    return this.wreckage.inCircle({ x, y, r });
+  }
+
+  /** The wrecks a building here would have to clear away first, in id order. */
+  wrecksUnder(type, tx, ty) {
+    const def = BUILDING_DEFS[type];
+    return def ? this.wreckage.under(tx, ty, def.w, def.h) : [];
+  }
+
+  /**
+   * Why a unit can't better its gun with this wreck: 'noGun' (it has none), 'unarmed' (nor had the
+   * wreck), 'small' (not enough left in it) or 'marks' (it has them all). '' if it can.
+   */
+  whyNotSalvage(u, k) {
+    return this.wreckage.whyNotSalvage(u, k);
+  }
+
   // --- commands ---
 
   /** Queue a command for the next tick. The only way the UI changes the world. */
@@ -208,6 +241,8 @@ export class World {
       case 'surge': this.applySurge(cmd, units); break;
       case 'build': this.applyBuild(cmd, units); break;
       case 'help': this.applyHelp(cmd, units); break;
+      case 'reclaim':
+      case 'salvage': this.applyWrecks(cmd, units); break;
     }
   }
 
@@ -219,11 +254,14 @@ export class World {
    * Where a unit will be when it starts on a new order: here, or at its last
    * queued stop. If that stop is somewhere nobody can stand (a building going up,
    * or one to be shot at) it will still be on this side of it, so: here. The same
-   * if all it's doing is answering fire: the new order replaces that.
+   * if all it's doing is answering fire: the new order replaces that. And a wreck, or a
+   * circle of them, may be somewhere this unit can't stand.
    */
   legStart(u, queue) {
     const last = queue && !idle(u) ? u.orders[u.orders.length - 1] : null;
-    return last && this.grids[UNIT_DEFS[u.type].cls].compAt(last.x, last.y) >= 0 ? last : u;
+    if (!last) return u;
+    const grid = this.grids[UNIT_DEFS[u.type].cls], there = grid.compAt(last.x, last.y);
+    return there >= 0 && (!onWrecks(last) || there === grid.compAt(u.x, u.y)) ? last : u;
   }
 
   /** Path for one unit towards a point: a field to the nearest tile its region has. Null if it stands nowhere. */
@@ -266,6 +304,19 @@ export class World {
       const from = this.legStart(u, cmd.queue);
       const field = this.fieldTowards(u, from.x, from.y, o.x, o.y);
       if (field) this.command(u, { kind: 'help', x: o.x, y: o.y, field, target: o.id }, cmd.queue);
+    }
+  }
+
+  /** To a wreck, or a circle of them, with those who can do it at all, and (for one wreck) to this one. */
+  applyWrecks(cmd, units) {
+    const { type: kind, target } = cmd, { wreckage } = this;
+    const k = target ? this.wreck(target) : null;
+    if (target && !k) return;
+    const { x, y } = k ?? this.onMap(cmd.x, cmd.y), area = k ? null : Object.freeze({ x: cmd.x, y: cmd.y, r: cmd.r });
+    for (const u of units) {
+      if (!wreckage.able(u, kind) || (k && (!wreckage.useful(u, kind, k) || wreckage.wayTo(u, kind, k) < 0))) continue;
+      // No path yet, nor a wreck of the circle to go to: see wrecks.js. `passed` are those it has given up on.
+      this.command(u, { kind, x, y, field: null, goal: -1, lost: false, target: k ? k.id : 0, area, passed: [] }, cmd.queue);
     }
   }
 
@@ -445,6 +496,7 @@ export class World {
       e.prevTurret = e.turret;
     }
     for (const b of this.buildings) if (b.turret !== undefined) b.prevTurret = b.turret;
+    this.wreckage.assign();
     keepPaths(this);
     this.mover.step();
     if (this.combat) this.combat.step();
@@ -453,7 +505,7 @@ export class World {
 
   /** Hash of the whole simulation state, for determinism checks. */
   checksum() {
-    const words = [this.tick, this.mapSum, this.rng.state, this.entities.length, this.shots.length, this.wrecks.length];
+    const words = [this.tick, this.mapSum, this.rng.state, this.entities.length, this.shots.length, this.wrecks.length, this.wreckage.nextId];
     const f = new Float64Array(1), w = new Uint32Array(f.buffer);
     const put = (v) => {
       f[0] = v;
@@ -463,8 +515,9 @@ export class World {
       words.push(
         e.id, e.team, e.angle, e.turret, e.orders.length, e.target, e.scanAt, e.vent,
         (e.halt ? 1 : 0) | (e.wasHalted ? 2 : 0) | (e.hold ? 4 : 0) | (e.direct ? 8 : 0), e.face, e.building,
-        e.retargetAt, e.progTick, e.progMode, e.unstickUntil,
+        e.retargetAt, e.progTick, e.progMode, e.unstickUntil, e.wreck, e.marks,
       );
+      put(e.strip);
       put(e.stuckX);
       put(e.stuckY);
       put(e.tgtX);
@@ -482,7 +535,13 @@ export class World {
         words.push(ORDER_KINDS.indexOf(o.kind), o.target, o.field ? o.field.goal : -1, o.field ? o.field.version : -1, o.seen, o.exact ? 1 : 0);
         put(o.x);
         put(o.y);
-        if (ownIdea(o)) words.push(o.goal, o.lost ? 1 : 0);
+        if (o.goal !== undefined) words.push(o.goal, o.lost ? 1 : 0);
+        if (o.passed) words.push(o.passed.length, ...o.passed);
+        if (o.area) {
+          put(o.area.x);
+          put(o.area.y);
+          put(o.area.r);
+        }
         if (o.post) {
           put(o.post.x);
           put(o.post.y);
@@ -517,9 +576,12 @@ export class World {
       put(p.vx);
       put(p.vy);
       put(p.vz);
+      put(p.damage);
     }
     for (const k of this.wrecks) {
-      words.push(k.id, k.team, k.angle, k.turret, k.alloy, k.w ?? 0, k.h ?? 0);
+      words.push(k.id, k.team, k.angle, k.turret, (k.kind === 'building' ? BUILDING_TYPES : UNIT_TYPES).indexOf(k.type), k.w ?? 0, k.h ?? 0);
+      put(k.alloy);
+      put(k.full);
       put(k.x);
       put(k.y);
     }
@@ -527,7 +589,7 @@ export class World {
   }
 }
 
-const ORDER_KINDS = ['move', 'attackMove', 'attack', 'surge', 'build', 'help', 'answer', 'return'];
+const ORDER_KINDS = ['move', 'attackMove', 'attack', 'surge', 'build', 'help', 'answer', 'return', 'reclaim', 'salvage'];
 
 /** A validated, copied command, or null. Commands are plain data, so they can be logged and sent. */
 function cleanCommand(cmd) {
@@ -559,6 +621,12 @@ function cleanCommand(cmd) {
         : null;
     case 'help':
       return isId(cmd.target) ? Object.freeze({ type, team, ids, target: cmd.target, queue }) : null;
+    case 'reclaim':
+    case 'salvage':
+      if (cmd.target) return isId(cmd.target) ? Object.freeze({ type, team, ids, target: cmd.target, queue }) : null;
+      return atPoint && Number.isFinite(cmd.r) && cmd.r > 0 && cmd.r <= AREA_MAX
+        ? Object.freeze({ type, team, ids, x: cmd.x, y: cmd.y, r: cmd.r, queue })
+        : null;
     case 'produce': {
       const { unit, count } = cmd;
       return UNIT_TYPES.includes(unit) && Number.isInteger(count) && count !== 0 && count >= -20 && count <= 20

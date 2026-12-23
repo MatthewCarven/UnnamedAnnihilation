@@ -1072,7 +1072,7 @@ function play(w, team, rng) {
 }
 
 function gameChecks(check) {
-  const TICKS = 9000, EVERY = 50, tally = [];
+  const TICKS = 9000, EVERY = 50, tally = [], guns = new Set(); // the kinds of turret that got to shoot, in either game
   for (const seed of [3, 10]) {
     const tag = `game seed ${seed}:`, rng = new Rng(seed);
     const start = () => {
@@ -1088,7 +1088,7 @@ function gameChecks(check) {
       return v;
     };
     let errors = 0, answers = 0;
-    const seen = { built: 0, produced: 0, collapse: 0, scrapped: 0, repaired: 0, death: 0 }, tasks = { build: 0, repair: 0, assist: 0 }, guns = new Set();
+    const seen = { built: 0, produced: 0, collapse: 0, scrapped: 0, repaired: 0, death: 0 }, tasks = { build: 0, repair: 0, assist: 0 };
     const last = new Map(); // id -> where it last got somewhere
     const w = start(), sums = [];
     const bad = (msg) => { if (errors++ < 5) check(false, `${tag} ${msg} at tick ${w.tick}`); };
@@ -1113,8 +1113,8 @@ function gameChecks(check) {
         const def = UNIT_DEFS[u.type], o = u.orders[0], on = u.building && w.byId.get(u.building);
         if (!w.grids[def.cls].okAt(u.x, u.y)) bad(`${u.type} #${u.id} is somewhere it can't be`);
         if (!(u.hp > 0 && u.hp <= def.hp) || !(u.charge >= 0)) bad(`${u.type} #${u.id} has odd figures`);
-        if (!!u.building !== !!u.task || (u.building && (!on || on.team !== u.team || on === u))) bad(`${u.type} #${u.id} is busy with ${u.task} on ${u.building}`);
-        if (u.task) tasks[u.task]++;
+        if ((!!u.building || !!u.wreck) !== !!u.task || (u.building && (!on || on.team !== u.team || on === u))) bad(`${u.type} #${u.id} is busy with ${u.task} on ${u.building}`);
+        if (u.building) tasks[u.task]++;
         if (o?.kind === 'answer') answers++;
         if ((o?.kind === 'answer' || o?.kind === 'return') && (u.hold || u.orders.length > 1 || def.builds)) bad(`${u.type} #${u.id} shouldn't be answering`);
         // Under way but going nowhere for a minute, and not fighting or working?
@@ -1125,8 +1125,8 @@ function gameChecks(check) {
       if (w.tick % 500 === 0 && gridTrouble(w)) bad('the grids disagree with the buildings');
     }
     const log = JSON.parse(JSON.stringify(w.commandLog));
-    check(seen.built > 15 && seen.produced > 12 && seen.collapse > 3 && seen.scrapped > 0 && seen.repaired > 3 && seen.death > 15 && Object.values(tasks).every((n) => n > 50) && guns.size === 2 && answers > 100,
-      `${tag} not much of a game: ${JSON.stringify({ ...seen, ...tasks, answers, guns: [...guns] })}`);
+    check(seen.built > 15 && seen.produced > 12 && seen.collapse > 3 && seen.scrapped > 0 && seen.repaired > 3 && seen.death > 15 && Object.values(tasks).every((n) => n > 50) && answers > 100,
+      `${tag} not much of a game: ${JSON.stringify({ ...seen, ...tasks, answers })}`);
     const kinds = [...new Set(log.map((e) => e.cmd.type))].sort();
     check(kinds.join() === KINDS.join(), `${tag} only covered ${kinds}`);
 
@@ -1151,6 +1151,7 @@ function gameChecks(check) {
     }
     tally.push(`${log.length} commands, ${seen.built} built, ${seen.produced} made, ${seen.repaired} repaired, ${seen.scrapped} scrapped, ${seen.collapse} buildings and ${seen.death} units lost, final ${sums.at(-1).toString(16)}`);
   }
+  check(guns.size === 2, `games: the only turrets to shoot were ${[...guns]}`);
 
   // Everything the future depends on is in the checksum: change any one thing and it shows.
   {

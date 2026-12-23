@@ -29,7 +29,7 @@ import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
 import { SEA_LEVEL, TILE } from './constants.js';
 import { follow } from './repath.js';
 import { answerFire, goBack, quarry } from './answer.js';
-import { defOf, finished, footprintDist2, idle, ownIdea } from './common.js';
+import { damageOf, defOf, finished, footprintDist2, idle, isJob, ownIdea } from './common.js';
 
 const CELL = 128;                 // spatial hash cell for target and hit searches, world units
 const MAX_RADIUS = 16;            // no unit is wider than this
@@ -132,11 +132,13 @@ export class Combat {
     if (u.charge > 0) this.want(u, def.special, def.special.powerT);
 
     let order = u.orders[0];
-    if (u.building && order && order.kind === 'help') {
+    const job = u.wreck ? w.wreck(u.wreck) : u.building && order && order.kind === 'help' ? order : null;
+    if (job) {
       // At work: the gun hand is on the job. It stands still, faces it and holds its fire.
       u.halt = true;
       u.target = 0;
-      u.face = atan2(order.y - u.y, order.x - u.x);
+      const dx = job.x - u.x, dy = job.y - u.y;
+      u.face = dx * dx + dy * dy > 1 ? atan2(dy, dx) : u.angle; // or it's standing right on it
       if (wp) {
         this.traverse(u, wp, u.face, false);
         this.coolGun(u, wp);
@@ -176,8 +178,8 @@ export class Combat {
     }
     if (!t) t = this.autoTarget(u, wp, order);
     if (t && order && stopsToFight(order)) u.halt = true;
-    // Builders going to a job keep their own count of when they have stopped (construction.js).
-    if (!order || (order.kind !== 'build' && order.kind !== 'help')) u.wasHalted = u.halt;
+    // Units going to a job keep their own count of when they have stopped (construction.js).
+    if (!order || !isJob(order)) u.wasHalted = u.halt;
     this.engage(u, wp, t, u.halt || !order);
   }
 
@@ -536,7 +538,7 @@ export class Combat {
   addShot(u, wp, x, y, z, vx, vy, vz, life) {
     const w = this.world;
     const p = {
-      id: w.nextShotId++, wp, team: u.team, owner: u.id,
+      id: w.nextShotId++, wp, team: u.team, owner: u.id, damage: damageOf(u, wp), // as it is now, whatever becomes of the unit
       x, y, z, vx, vy, vz, prevX: x, prevY: y, prevZ: z, life,
     };
     w.shots.push(p);
@@ -627,10 +629,10 @@ export class Combat {
     const x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f, z = z0 + (z1 - z0) * f;
     if (what === 'ground' && heightAt(w.map, x, y) < SEA_LEVEL) what = 'water';
     if (victim) {
-      victim.dmgIn += wp.damage * (wp.vs ? wp.vs[defOf(victim).cls] ?? 1 : 1);
+      victim.dmgIn += p.damage * (wp.vs ? wp.vs[defOf(victim).cls] ?? 1 : 1);
       this.noteHurt(victim, p.owner);
     }
-    if (wp.splash) this.splash(x, y, z, wp.damage, wp.splash, wp.vs, wp.hurtsFriends ? -1 : p.team, victim, p.owner);
+    if (wp.splash) this.splash(x, y, z, p.damage, wp.splash, wp.vs, wp.hurtsFriends ? -1 : p.team, victim, p.owner);
     w.events.push({
       type: 'hit', weapon: wp.key, shot: p.id, team: p.team, what, id: victim ? victim.id : 0,
       x, y, z, px: x0, py: y0, pz: z0, f,
@@ -801,8 +803,8 @@ export class Combat {
   die(u) {
     const w = this.world, def = UNIT_DEFS[u.type];
     u.hp = 0;
-    w.wrecks.push({
-      id: w.nextWreckId++, kind: 'unit', type: u.type, team: u.team, x: u.x, y: u.y,
+    w.wreckage.add({
+      kind: 'unit', type: u.type, team: u.team, x: u.x, y: u.y,
       angle: u.angle, turret: u.turret, alloy: def.wreck, tick: w.tick,
     });
     w.events.push({ type: 'death', id: u.id, unit: u.type, team: u.team, x: u.x, y: u.y, z: u.z });
@@ -813,8 +815,8 @@ export class Combat {
   collapse(b) {
     const w = this.world, def = BUILDING_DEFS[b.type];
     b.hp = 0;
-    w.wrecks.push({
-      id: w.nextWreckId++, kind: 'building', type: b.type, team: b.team, x: b.x, y: b.y,
+    w.wreckage.add({
+      kind: 'building', type: b.type, team: b.team, x: b.x, y: b.y,
       angle: 0, turret: 0, w: b.w, h: b.h, built: b.built, alloy: Math.floor(def.wreck * b.built), tick: w.tick,
     });
     w.events.push({ type: 'collapse', id: b.id, team: b.team, building: b.type, x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, built: b.built });
