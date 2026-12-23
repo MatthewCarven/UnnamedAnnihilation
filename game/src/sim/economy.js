@@ -157,6 +157,8 @@ export class Economy {
       e.alloy = Math.min(e.alloyMax, e.alloy + out[team]);
       e.reclaimIn = out[team] * TICK_RATE;
       e.alloyIn += e.reclaimIn;
+      this.world.count(team, 'alloy', e.alloyIn / TICK_RATE);
+      this.world.count(team, 'reclaimed', out[team]);
     });
   }
 }

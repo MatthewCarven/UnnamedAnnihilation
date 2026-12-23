@@ -803,6 +803,7 @@ export class Combat {
   die(u) {
     const w = this.world, def = UNIT_DEFS[u.type];
     u.hp = 0;
+    w.count(u.team, 'lost');
     w.wreckage.add({
       kind: 'unit', type: u.type, team: u.team, x: u.x, y: u.y,
       angle: u.angle, turret: u.turret, alloy: def.wreck, tick: w.tick,
@@ -815,6 +816,7 @@ export class Combat {
   collapse(b) {
     const w = this.world, def = BUILDING_DEFS[b.type];
     b.hp = 0;
+    if (finished(b)) w.count(b.team, 'fallen');
     w.wreckage.add({
       kind: 'building', type: b.type, team: b.team, x: b.x, y: b.y,
       angle: 0, turret: 0, w: b.w, h: b.h, built: b.built, alloy: Math.floor(def.wreck * b.built), tick: w.tick,

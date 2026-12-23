@@ -303,6 +303,7 @@ export class Wreckage {
     for (const [id, at] of byWreck) {
       const u = at.length > 1 ? w.rng.pick(at) : at[0], k = this.byId.get(id);
       u.marks++;
+      w.count(u.team, 'marks');
       w.events.push({ type: 'salvaged', id, by: u.id, team: u.team, marks: u.marks, x: k.x, y: k.y, z: groundZ(w.map, k.x, k.y) });
       this.remove(k);
     }

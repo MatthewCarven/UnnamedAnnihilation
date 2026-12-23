@@ -23,9 +23,11 @@
 //   { type: 'rally', team, ids, x, y }              where new units go
 // and for any building:
 //   { type: 'scrap', team, ids }                    take it down for some of its Alloy
+// and for a whole side:
+//   { type: 'resign', team }                        give up the game (ending.js)
 //
 // Each tick leaves `events` behind (shots, hits, deaths, vents, buildings
-// started, finished, lost and scrapped, what has been repaired, and wrecks used up)
+// started, finished, lost and scrapped, what has been repaired, wrecks used up, and the end)
 // for the renderer and the sound. The sim never reads them back.
 
 import { generateMap, mapChecksum, groundZ } from './map.js';
@@ -44,28 +46,34 @@ import { Construction, siteHealth } from './construction.js';
 import { keepPaths } from './repath.js';
 import { windAt } from './wind.js';
 import { Wreckage } from './wrecks.js';
+import { Ending } from './ending.js';
 import { idle, onWrecks, ownIdea, wallMargin } from './common.js';
 
 const QUEUE_MAX = 100; // units waiting in one factory
 
-// Each side's opening force, laid out from its start towards the map centre:
+// What each side can start with, laid out from its start towards the map centre:
 // [type, world units forward, world units to the right].
-const STARTING_FORCE = [
-  ['prime', 0, 0],
-  ['howler', -56, -36], ['drumfire', -56, 36],
-  ['gadfly', 8, -110], ['gadfly', 8, 110],
-  ['stovepipe', 32, -48], ['stovepipe', 32, 48],
-  ['trooper', 72, -100], ['chatter', 72, -60], ['trooper', 72, -20],
-  ['trooper', 72, 20], ['chatter', 72, 60], ['trooper', 72, 100],
-  ['anvil', 118, -92], ['riveter', 118, -46], ['anvil', 118, 0], ['riveter', 118, 46], ['anvil', 118, 92],
-];
+const STARTING_FORCES = {
+  prime: [['prime', 0, 0]],
+  army: [
+    ['prime', 0, 0],
+    ['howler', -56, -36], ['drumfire', -56, 36],
+    ['gadfly', 8, -110], ['gadfly', 8, 110],
+    ['stovepipe', 32, -48], ['stovepipe', 32, 48],
+    ['trooper', 72, -100], ['chatter', 72, -60], ['trooper', 72, -20],
+    ['trooper', 72, 20], ['chatter', 72, 60], ['trooper', 72, 100],
+    ['anvil', 118, -92], ['riveter', 118, -46], ['anvil', 118, 0], ['riveter', 118, 46], ['anvil', 118, 92],
+  ],
+};
 
 export class World {
   /**
    * map: a ready-made map instead of a generated one. combat: false leaves every
    * gun cold (movement tests). bases: teams that start with a small finished base.
+   * startingForces: 'army', 'prime' (just that) or false; true is an army.
+   * victory: 'prime' and the side that loses its Prime has lost; null and it never ends.
    */
-  constructor({ seed = 1, size = 192, startingForces = true, map = null, combat = true, bases = [] } = {}) {
+  constructor({ seed = 1, size = 192, startingForces = 'army', map = null, combat = true, bases = [], victory = null } = {}) {
     this.seed = seed >>> 0;
     this.map = map ?? generateMap({ seed: this.seed, size });
     this.mapSum = mapChecksum(this.map);
@@ -91,25 +99,30 @@ export class World {
     this.plots = new Plots(this);
     this.economy = new Economy(this);
     this.econ = this.economy.teams; // by team: stock, room, rates and shares
+    // By team, what it has done so far, until the game is over: units made and lost, buildings finished
+    // and lost, marks gained, and Alloy come in (all of it), of which out of wrecks.
+    this.tally = this.econ.map(() => ({ made: 0, lost: 0, built: 0, fallen: 0, marks: 0, alloy: 0, reclaimed: 0 }));
     this.construction = new Construction(this);
+    this.ending = new Ending(this, victory);
+    this.over = null;           // how it ended: { winner, beaten, why, tick } (ending.js)
     this.scrapping = [];        // buildings told this tick to come down
     this.pending = [];          // commands waiting for their tick
     this.commandLog = [];       // { tick, cmd } as applied
     this.seq = 0;
 
-    if (startingForces) this.map.starts.forEach((_, team) => this.spawnStartingForce(team));
+    if (startingForces) this.map.starts.forEach((_, team) => this.spawnStartingForce(team, startingForces === true ? 'army' : startingForces));
     for (const team of bases) this.plots.startingBase(team);
     this.economy.countRoom();
   }
 
-  spawnStartingForce(team) {
+  spawnStartingForce(team, force) {
     const s = this.map.starts[team];
     let fx = this.map.worldW / 2 - s.x, fy = this.map.worldH / 2 - s.y;
     const len = Math.sqrt(fx * fx + fy * fy) || 1;
     fx /= len;
     fy /= len;
     const angle = atan2(fy, fx);
-    for (const [type, fwd, right] of STARTING_FORCE) {
+    for (const [type, fwd, right] of STARTING_FORCES[force]) {
       this.spawnUnit(type, team, s.x + fx * fwd - fy * right, s.y + fy * fwd + fx * right, angle);
     }
   }
@@ -182,6 +195,11 @@ export class World {
     return this.construction.needsHelp(team, id);
   }
 
+  /** Add to a side's tally, while the game is on. */
+  count(team, what, n = 1) {
+    if (!this.over) this.tally[team][what] += n;
+  }
+
   /** A wreck by its id, or null. */
   wreck(id) {
     return this.wreckage.byId.get(id) ?? null;
@@ -222,6 +240,11 @@ export class World {
   }
 
   applyCommand(cmd) {
+    if (this.over?.beaten.includes(cmd.team)) return;
+    if (cmd.type === 'resign') {
+      this.ending.resign(cmd.team);
+      return;
+    }
     const units = [], factories = [];
     for (const id of cmd.ids) {
       const o = this.byId.get(id);
@@ -501,6 +524,7 @@ export class World {
     this.mover.step();
     if (this.combat) this.combat.step();
     this.construction.step();
+    this.ending.step();
   }
 
   /** Hash of the whole simulation state, for determinism checks. */
@@ -568,6 +592,13 @@ export class World {
       put(e.alloy);
       put(e.power);
     }
+    for (const t of this.tally) for (const n of Object.values(t)) put(n);
+    if (this.over) words.push(this.over.tick, this.over.winner);
+    for (const team of this.ending.resigned) words.push(team);
+    for (const at of this.ending.last) {
+      put(at ? at.x : -1);
+      put(at ? at.y : -1);
+    }
     for (const p of this.shots) {
       words.push(p.id, p.team, p.owner, p.life);
       put(p.x);
@@ -596,6 +627,7 @@ function cleanCommand(cmd) {
   if (!cmd) return null;
   const { type, team } = cmd;
   if (!Number.isInteger(team) || team < 0 || team > 15) return null;
+  if (type === 'resign') return Object.freeze({ type, team, ids: Object.freeze([]) });
   if (!Array.isArray(cmd.ids)) return null;
   const isId = (id) => Number.isInteger(id) && id > 0;
   const ids = Object.freeze([...new Set(cmd.ids.filter(isId))].sort((a, b) => a - b));

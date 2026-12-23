@@ -288,6 +288,7 @@ export class Construction {
     b.hp += siteHealth(def, b.built) - before;
     if (!finished(b)) return false;
     if (b.hp > def.hp - 1e-6) b.hp = def.hp; // never been hit: exactly full
+    w.count(b.team, 'built');
     w.events.push({ type: 'built', id: b.id, team: b.team, building: b.type, x: b.x, y: b.y, z: b.z });
     return true;
   }
@@ -336,6 +337,7 @@ export class Construction {
     b.queue.shift();
     b.progress = 0;
     const u = w.spawnUnit(type, b.team, spot.x, spot.y, QUARTER_TURN);
+    w.count(u.team, 'made');
     w.events.push({ type: 'produced', id: u.id, by: b.id, team: b.team, unit: type, x: u.x, y: u.y, z: groundZ(w.map, u.x, u.y) });
     this.sendToRally(b, u, def);
   }

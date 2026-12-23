@@ -4,8 +4,9 @@
 //   node tools/headless.mjs base       only the base-building checks (base-checks.mjs)
 //   node tools/headless.mjs t1         only the rest of T1: answering fire, guns on Power, builders and so on (t1-checks.mjs)
 //   node tools/headless.mjs wrecks     only wrecks: reclaim and salvage (wreck-checks.mjs)
+//   node tools/headless.mjs end        only how a game ends, and what it starts with (end-checks.mjs)
 //   node tools/headless.mjs move       only the rest: maps, trig, movement, the idle world
-// The five parts share nothing, so they can run side by side.
+// The six parts share nothing, so they can run side by side.
 // Exits 1 if any check fails.
 
 import fs from 'node:fs';
@@ -22,6 +23,7 @@ import { combatChecks } from './combat-checks.mjs';
 import { baseChecks } from './base-checks.mjs';
 import { t1Checks } from './t1-checks.mjs';
 import { wreckChecks } from './wreck-checks.mjs';
+import { endChecks } from './end-checks.mjs';
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -36,38 +38,27 @@ const finish = () => {
   console.log(failures ? `\n${failures} check(s) FAILED` : '\nall checks passed');
   process.exit(failures ? 1 : 0);
 };
-if (process.argv[2] === 'combat') {
-  combatChecks(check);
-  finish();
-}
-if (process.argv[2] === 'base') {
-  baseChecks(check);
-  finish();
-}
-if (process.argv[2] === 't1') {
-  t1Checks(check);
-  finish();
-}
-if (process.argv[2] === 'wrecks') {
-  wreckChecks(check);
+const PARTS = { combat: combatChecks, base: baseChecks, t1: t1Checks, wrecks: wreckChecks, end: endChecks };
+if (PARTS[process.argv[2]]) {
+  PARTS[process.argv[2]](check);
   finish();
 }
 
 const SEEDS = [1, 2, 3, 42, 1234, 99999, 31337, 4000000000];
 
-// --- The sim's own rules: nothing engine-dependent under src/sim/. ---
+// --- The sim's own rules, and the opponent's: nothing engine-dependent under src/sim/ and src/ai/. ---
 {
-  const simDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'game', 'src', 'sim');
-  const files = fs.readdirSync(simDir).filter((f) => f.endsWith('.js'));
+  const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'game', 'src');
+  const files = ['sim', 'ai'].flatMap((d) => fs.readdirSync(path.join(src, d)).filter((f) => f.endsWith('.js')).map((f) => `${d}/${f}`));
   const banned = /Math\.(random|sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|asinh|acosh|atanh|exp|expm1|pow|log|log1p|log2|log10|hypot|cbrt)\b|\*\*|\bperformance\.|\bDate\b|\bdocument\b|\bwindow\b/g;
   for (const f of files) {
-    const code = fs.readFileSync(path.join(simDir, f), 'utf8')
+    const code = fs.readFileSync(path.join(src, f), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/\/\/.*$/gm, '');
     const hits = code.match(banned);
-    check(!hits, `sim/${f} uses ${[...new Set(hits ?? [])].join(', ')}`);
+    check(!hits, `${f} uses ${[...new Set(hits ?? [])].join(', ')}`);
   }
-  console.log(`rules  ${files.length} sim files scanned for engine-dependent Math, clocks and DOM`);
+  console.log(`rules  ${files.length} sim and opponent files scanned for engine-dependent Math, clocks and DOM`);
 }
 
 // --- Deterministic trig: accurate, and the table is the one we expect. ---
@@ -433,10 +424,5 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 175);
   console.log(`world  2000 idle ticks, ${(perTick * 1000).toFixed(1)} µs/tick, checksum ${a.checksum().toString(16)}`);
 }
 
-if (process.argv[2] !== 'move') {
-  combatChecks(check);
-  baseChecks(check);
-  t1Checks(check);
-  wreckChecks(check);
-}
+if (process.argv[2] !== 'move') for (const part of Object.values(PARTS)) part(check);
 finish();
