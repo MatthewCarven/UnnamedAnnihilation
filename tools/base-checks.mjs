@@ -846,12 +846,12 @@ function pathChecks(check) {
   }
 }
 
-/** The nearest place to a tile where a building may go. */
-function placeNear(w, type, tx, ty) {
+/** The nearest place to a tile where a building may go, and `fits` agrees. */
+export function placeNear(w, type, tx, ty, fits = () => true) {
   for (let r = 0; r < 40; r++) {
     for (let y = ty - r; y <= ty + r; y++) {
       for (let x = tx - r; x <= tx + r; x++) {
-        if (Math.max(Math.abs(x - tx), Math.abs(y - ty)) === r && w.canPlace(0, type, x, y).ok) return { tx: x, ty: y };
+        if (Math.max(Math.abs(x - tx), Math.abs(y - ty)) === r && w.canPlace(0, type, x, y).ok && fits(x, y)) return { tx: x, ty: y };
       }
     }
   }
@@ -859,7 +859,7 @@ function placeNear(w, type, tx, ty) {
 }
 
 /** Differences between a world's grids and ones made afresh from a map with its buildings sunk into the sea. */
-function gridTrouble(w) {
+export function gridTrouble(w) {
   const { map } = w, heights = map.heights.slice();
   for (const b of w.buildings) for (let y = b.ty; y < b.ty + b.h; y++) for (let x = b.tx; x < b.tx + b.w; x++) heights[y * map.W + x] = 0;
   let wrong = 0;

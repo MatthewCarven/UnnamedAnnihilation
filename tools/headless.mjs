@@ -2,8 +2,9 @@
 //   node tools/headless.mjs            everything
 //   node tools/headless.mjs combat     only the combat checks (combat-checks.mjs)
 //   node tools/headless.mjs base       only the base-building checks (base-checks.mjs)
+//   node tools/headless.mjs t1         only the rest of T1: answering fire, guns on Power, builders and so on (t1-checks.mjs)
 //   node tools/headless.mjs move       only the rest: maps, trig, movement, the idle world
-// The three parts share nothing, so they can run side by side.
+// The four parts share nothing, so they can run side by side.
 // Exits 1 if any check fails.
 
 import fs from 'node:fs';
@@ -18,6 +19,7 @@ import { FlowField } from '../game/src/sim/flowfield.js';
 import * as F from '../game/src/sim/fmath.js';
 import { combatChecks } from './combat-checks.mjs';
 import { baseChecks } from './base-checks.mjs';
+import { t1Checks } from './t1-checks.mjs';
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -38,6 +40,10 @@ if (process.argv[2] === 'combat') {
 }
 if (process.argv[2] === 'base') {
   baseChecks(check);
+  finish();
+}
+if (process.argv[2] === 't1') {
+  t1Checks(check);
   finish();
 }
 
@@ -424,5 +430,6 @@ for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 175);
 if (process.argv[2] !== 'move') {
   combatChecks(check);
   baseChecks(check);
+  t1Checks(check);
 }
 finish();
