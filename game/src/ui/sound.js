@@ -325,7 +325,7 @@ export class Sound {
 
   /** Repairing: a moment's crackle from the torch. */
   weld(t, s) {
-    const out = this.voice(t, s, 0.09, 0.01, 0.16);
+    const out = this.voice(t, s, 0.24, 0.01, 0.16);
     if (!out) return;
     this.hush(t, out, 'bandpass', 4200 + 900 * Math.random(), 3000, 3.5, 0.16, 1.3, true);
   }

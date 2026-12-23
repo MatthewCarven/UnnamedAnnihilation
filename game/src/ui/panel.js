@@ -275,7 +275,8 @@ export class Panel {
       });
     }
     this.queue.hidden = this.helpers.hidden = true;
-    setText(this.hint, econ.alloy < 1 || econ.power < 1 ? 'Building carries on at the pace of your income' : '');
+    setText(this.hint, TopBar.gunsShort(econ) ? 'Guns take Power first: building that needs it waits'
+      : econ.alloy < 1 || econ.power < 1 ? 'Building carries on at the pace of your income' : '');
   }
 
   /** What one builder is at, and how far along that is. */

@@ -204,6 +204,7 @@ html, body {
 /* Nor for the wide build panel: the bar moves over, to the middle of what the panel leaves. */
 @media (max-width: 1110px) {
   #econ { left: calc((100vw - 316px) / 2); }
+  #debug { top: 98px; } /* below the guns' strip, which now hangs above it */
 }
 
 /* --- the build panel --- */
