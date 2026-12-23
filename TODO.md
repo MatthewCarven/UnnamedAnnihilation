@@ -24,7 +24,7 @@
   - [x] Headless combat checks, each run against a deliberately broken sim
 - [ ] M3 Economy and building, in three steps, each playable and pushed on its own
   - [x] Step 1 (2026-12-23), **bases and the neighbour bonus**: Alloy and Power income, storage and the proportional stall; placing buildings on tiles (paths go round them); the Prime builds Extractor, Solar Array, Alloy Silo, Battery and Bot Yard; the Bot Yard makes Troopers and Chatters; the neighbour bonus, with exploding generators and lines while placing
-  - [ ] Step 2, **the rest of T1 building**: first, idle units answer fire from beyond their range (below); then Builder Bot and Rover, helping and repairing, Vehicle Plant, Wind Turbine, Geothermal Tap, Pulse Tower, Spinner Post, Barricade; weapons spend Power
+  - [ ] Step 2, **the rest of T1 building**: first, idle units answer fire from beyond their range (below); then Builder Bot and Rover, helping and repairing, Motor Yard, Wind Turbine, Geothermal Tap, Pulse Tower, Spinner Post, Barricade; weapons spend Power
   - [ ] Step 3, **wrecks**: reclaim for Alloy, or salvage for a better gun
 - [ ] M4 T1 playable + AI — first upload to the site
 - [ ] M5 T2 — artillery, Longreach/Hailstorm, fog/radar/jamming, Isotope with capture and hold at the Rift vents

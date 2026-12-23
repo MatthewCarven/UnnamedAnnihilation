@@ -132,7 +132,7 @@ extreme (the superweapons reach most of the map).
 | Pulse Tower | Light laser turret, Power per shot | **Spinner Post** — light gatling turret |
 | Barricade, Radar Mast | Wall segment; radar | — |
 | Extractor, Solar Array, Wind Turbine, Geothermal Tap, Alloy Silo, Battery | Economy and storage | — |
-| Bot Yard, Vehicle Plant | Factories | — |
+| Bot Yard, Motor Yard | Factories | — |
 
 ### T2 Advanced
 
@@ -149,7 +149,7 @@ extreme (the superweapons reach most of the map).
 | Skyguard | Missile anti-air battery | — |
 | Long-range Radar, Jammer Tower | Radar war | — |
 | Deep Extractor, Fusion Plant, Isotope Tap, Synthesizer, big storage | Economy | — |
-| Advanced Bot Yard, Heavy Vehicle Plant | Factories | — |
+| Advanced Bot Yard, Heavy Motor Yard | Factories | — |
 
 ### T3 Experimental (costs Isotope)
 

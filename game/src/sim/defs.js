@@ -41,6 +41,10 @@ export const CLASS_NAMES = Object.keys(MOVE_CLASSES); // fixed iteration order
 //                     full rate and back; heatTime: seconds of full-rate fire
 //                     until it must vent; coolTime: seconds to cool from the
 //                     top when it isn't firing; vent: seconds it goes quiet
+//   power             what it draws, for the guns that need any. A plain gun: Power
+//                     a shot, taken in while it reloads. A rotary: Power a second
+//                     at full spin. A special: Power a shot, taken in while it
+//                     recharges. All of it is a rate, and a stall slows it
 //
 // A gatling version is the single-barrel row, copied, with a `rotary` block and
 // lighter, faster, looser shots.
@@ -62,17 +66,17 @@ const howitzer = {
 const WEAPON_ROWS = {
   rifle,
   chainRifle: {
-    ...rifle, range: 185, damage: 3.5, reload: 0.1, spread: 4.5,
+    ...rifle, range: 185, damage: 3.5, reload: 0.1, spread: 4.5, power: 2,
     rotary: { minRate: 0.2, spinUp: 2.2, spinDown: 1.8, heatTime: 7, coolTime: 6, vent: 2.6 },
   },
   cannon,
   chainCannon: {
-    ...cannon, range: 215, damage: 9, reload: 0.15, spread: 4, splash: 0, look: 'bullet', turn: 110,
+    ...cannon, range: 215, damage: 9, reload: 0.15, spread: 4, splash: 0, look: 'bullet', turn: 110, power: 4,
     rotary: { minRate: 0.2, spinUp: 2.4, spinDown: 2, heatTime: 8, coolTime: 7, vent: 3 },
   },
   howitzer,
   chainMortar: {
-    ...howitzer, range: 760, damage: 30, reload: 0.6, splash: 38,
+    ...howitzer, range: 760, damage: 30, reload: 0.6, splash: 38, power: 8,
     arc: { ...howitzer.arc, scatter: 0.075 }, turn: 40,
     rotary: { minRate: 0.2, spinUp: 4, spinDown: 3, heatTime: 10, coolTime: 9, vent: 4.5 },
   },
@@ -88,16 +92,26 @@ const WEAPON_ROWS = {
     range: 265, damage: 24, reload: 0.6, speed: 660, spread: 0.7,
     turn: 260, swing: 120, muzzle: [19, 22], size: 2, look: 'shell',
   },
-  // The Prime's player-triggered shot. `cooldown` stands in for its Power cost until M3.
+  // Turrets. The Spinner Post is the Pulse Tower's rotary cousin: bullets, not bolts.
+  pulse: {
+    range: 300, damage: 45, reload: 1.5, speed: 1100, spread: 0.4, power: 30,
+    turn: 200, swing: 180, muzzle: [16, 30], size: 2, look: 'pulse',
+  },
+  spinner: {
+    range: 255, damage: 7, reload: 0.1, speed: 680, spread: 3.5, power: 12,
+    turn: 160, swing: 180, muzzle: [16, 28], size: 1.5, look: 'bullet',
+    rotary: { minRate: 0.2, spinUp: 2.4, spinDown: 2, heatTime: 8, coolTime: 7, vent: 3 },
+  },
+  // The Prime's player-triggered shot: 40 Power a second for 15 s to recharge.
   surge: {
-    range: 300, damage: 700, speed: 440, spread: 0, splash: 75, hurtsFriends: true, cooldown: 30,
+    range: 300, damage: 700, speed: 440, spread: 0, splash: 75, hurtsFriends: true, cooldown: 15, power: 600,
     turn: 260, swing: 120, muzzle: [19, 22], size: 5, look: 'surge',
   },
 };
 
 function weapon(key, d) {
   const w = {
-    minRange: 0, splash: 0, spread: 0, steady: false, hurtsFriends: false, vs: null, arc: null, rotary: null,
+    minRange: 0, splash: 0, spread: 0, power: 0, steady: false, hurtsFriends: false, vs: null, arc: null, rotary: null,
     ...d,
     key,
     // Per-tick values the sim uses directly.
@@ -108,6 +122,8 @@ function weapon(key, d) {
     swingT: degrees(d.swing),
     spreadT: degrees(d.spread ?? 0),
   };
+  // Power a tick, loading or spinning at full speed.
+  w.powerT = d.rotary ? w.power / TICK_RATE : w.power / (w.cooldownT || w.reloadT);
   if (d.arc) w.gravityT = d.arc.gravity / (TICK_RATE * TICK_RATE);
   if (d.rotary) {
     const r = d.rotary;
@@ -130,10 +146,12 @@ export const WEAPONS = Object.fromEntries(Object.entries(WEAPON_ROWS).map(([k, d
 //   hp                health
 //   height            how tall it stands, for shots passing over
 //   wreck             Alloy left in the wreck (reclaimed from M3 on)
-//   weapon, special   keys above; `special` fires only when ordered
+//   weapon, special   keys above; `special` fires only when ordered. Builders
+//                     have no weapon (null)
 //   blast             what it does when it dies: { damage, splash }
 //   cost, work        what a factory pays for one, spread over the job; and how
-//                     long the job is, in seconds at work rate 1
+//                     long the job is, in seconds at work rate 1. Repairs go by
+//                     them too, so units no factory makes have them as well
 //   builds            building types it can put up, at `workRate`, from up to
 //                     `buildRange` away from the footprint's edge
 //   makes             { alloy, power } a second, wherever it is
@@ -148,7 +166,7 @@ const unit = (d) => ({
   buildRange: 0,
   makes: null,
   ...d,
-  weapon: WEAPONS[d.weapon],
+  weapon: d.weapon ? WEAPONS[d.weapon] : null,
   ...(d.special ? { special: WEAPONS[d.special] } : {}),
   speedT: d.speed / TICK_RATE,
   accelT: d.accel / (TICK_RATE * TICK_RATE),
@@ -156,13 +174,31 @@ const unit = (d) => ({
   turnT: degrees(d.turn / TICK_RATE),
 });
 
+/** What a builder can put up, in the order the panel shows them. */
+const T1_BUILDINGS = [
+  'extractor', 'solar', 'silo', 'battery', 'botYard', 'motorYard', 'wind', 'geo', 'pulseTower', 'spinnerPost', 'barricade',
+];
+
 export const UNIT_DEFS = {
   prime: unit({
     name: 'Prime', cls: 'bot', radius: 15, height: 34, mass: 6, hp: 3500, wreck: 400,
     speed: 54, accel: 110, brake: 220, turn: 220,
     weapon: 'primeRifle', special: 'surge', blast: { damage: 900, splash: 260 },
-    builds: ['extractor', 'solar', 'silo', 'battery', 'botYard'], workRate: 1, buildRange: 110,
+    cost: { alloy: 1600, power: 12800 }, work: 160,
+    builds: T1_BUILDINGS, workRate: 1, buildRange: 110,
     makes: { alloy: 1, power: 10 }, // a trickle, so nobody can get stuck for good
+  }),
+  builderBot: unit({
+    name: 'Builder Bot', cls: 'bot', radius: 9, height: 20, mass: 1.3, hp: 160, wreck: 22,
+    speed: 66, accel: 210, brake: 340, turn: 460, weapon: null,
+    cost: { alloy: 90, power: 720 }, work: 18,
+    builds: T1_BUILDINGS, workRate: 0.5, buildRange: 100,
+  }),
+  builderRover: unit({
+    name: 'Builder Rover', cls: 'vehicle', radius: 12, height: 18, mass: 2.6, hp: 340, wreck: 32,
+    speed: 88, accel: 130, brake: 230, turn: 190, weapon: null,
+    cost: { alloy: 130, power: 1040 }, work: 24,
+    builds: T1_BUILDINGS, workRate: 0.7, buildRange: 100,
   }),
   trooper: unit({
     name: 'Trooper', cls: 'bot', radius: 8, height: 20, mass: 1, hp: 110, wreck: 12,
@@ -177,26 +213,32 @@ export const UNIT_DEFS = {
   stovepipe: unit({
     name: 'Stovepipe', cls: 'bot', radius: 8, height: 20, mass: 1.2, hp: 105, wreck: 18,
     speed: 62, accel: 200, brake: 340, turn: 420, weapon: 'rockets',
+    cost: { alloy: 75, power: 600 }, work: 15,
   }),
   gadfly: unit({
     name: 'Gadfly', cls: 'vehicle', radius: 10, height: 15, mass: 1.5, hp: 110, wreck: 14,
     speed: 128, accel: 170, brake: 260, turn: 260, weapon: 'autogun',
+    cost: { alloy: 56, power: 450 }, work: 11,
   }),
   anvil: unit({
     name: 'Anvil', cls: 'vehicle', radius: 12, height: 18, mass: 3, hp: 460, wreck: 36,
     speed: 62, accel: 100, brake: 200, turn: 150, weapon: 'cannon',
+    cost: { alloy: 145, power: 1160 }, work: 24,
   }),
   riveter: unit({
     name: 'Riveter', cls: 'vehicle', radius: 12, height: 19, mass: 3.3, hp: 560, wreck: 50,
     speed: 57, accel: 90, brake: 200, turn: 140, weapon: 'chainCannon',
+    cost: { alloy: 200, power: 1600 }, work: 33,
   }),
   howler: unit({
     name: 'Howler', cls: 'vehicle', radius: 13, height: 20, mass: 3.4, hp: 240, wreck: 70,
     speed: 50, accel: 70, brake: 170, turn: 110, weapon: 'howitzer',
+    cost: { alloy: 280, power: 2240 }, work: 46,
   }),
   drumfire: unit({
     name: 'Drumfire', cls: 'vehicle', radius: 14, height: 21, mass: 3.8, hp: 270, wreck: 98,
     speed: 47, accel: 65, brake: 170, turn: 100, weapon: 'chainMortar',
+    cost: { alloy: 392, power: 3136 }, work: 64,
   }),
 };
 export const UNIT_TYPES = Object.keys(UNIT_DEFS);
@@ -206,10 +248,14 @@ export const UNIT_TYPES = Object.keys(UNIT_DEFS);
 //   w, h              footprint, in tiles
 //   height, hp        as for units
 //   cost, work        paid as the work is done; seconds for one Prime
-//   role              extractor, generator, silo, battery or factory: what the
-//                     neighbour rules go by
+//   role              extractor, generator, silo, battery, factory, gun or wall:
+//                     what the neighbour rules go by
+//   on                must cover one of these: 'deposit' or 'vent'. Nothing else
+//                     may cover either
 //   makes             { alloy, power } a second. An extractor's is multiplied by
 //                     the richness of its deposit
+//   wind              Power a second for each unit of wind speed, on top
+//   weapon            guns: a key above
 //   stores            { alloy, power } of room it adds
 //   blast             as for units. An unfinished one goes off in proportion
 //   wreck             Alloy in the rubble: a quarter of what it cost
@@ -223,6 +269,8 @@ const NOTHING = Object.freeze({ alloy: 0, power: 0 });
 
 const building = (d) => ({
   cls: 'building',
+  on: null,
+  wind: 0,
   makes: NOTHING,
   stores: NOTHING,
   blast: null,
@@ -231,11 +279,12 @@ const building = (d) => ({
   exit: null,
   wreck: Math.floor(d.cost.alloy / 4),
   ...d,
+  weapon: d.weapon ? WEAPONS[d.weapon] : null,
 });
 
 export const BUILDING_DEFS = {
   extractor: building({
-    name: 'Extractor', role: 'extractor', w: 2, h: 2, height: 22, hp: 400,
+    name: 'Extractor', role: 'extractor', on: 'deposit', w: 2, h: 2, height: 22, hp: 400,
     cost: { alloy: 60, power: 400 }, work: 10, makes: { alloy: 2, power: 0 },
   }),
   solar: building({
@@ -255,10 +304,43 @@ export const BUILDING_DEFS = {
   botYard: building({
     name: 'Bot Yard', role: 'factory', w: 4, h: 3, height: 36, hp: 1600,
     cost: { alloy: 450, power: 1200 }, work: 30,
-    builds: ['trooper', 'chatter'], workRate: 1, exit: { dx: 0, dy: 3, w: 4, h: 2 },
+    builds: ['trooper', 'chatter', 'stovepipe', 'builderBot'], workRate: 1, exit: { dx: 0, dy: 3, w: 4, h: 2 },
+  }),
+  motorYard: building({
+    name: 'Motor Yard', role: 'factory', w: 4, h: 4, height: 38, hp: 2200,
+    cost: { alloy: 600, power: 2000 }, work: 40,
+    builds: ['gadfly', 'anvil', 'riveter', 'builderRover'], workRate: 1, exit: { dx: 0, dy: 4, w: 4, h: 2 },
+  }),
+  wind: building({
+    name: 'Wind Turbine', role: 'generator', w: 2, h: 2, height: 40, hp: 200,
+    cost: { alloy: 75, power: 0 }, work: 9, wind: 0.6,
+    blast: { damage: 80, splash: 70 },
+  }),
+  geo: building({
+    name: 'Geothermal Tap', role: 'generator', on: 'vent', w: 3, h: 3, height: 26, hp: 700,
+    cost: { alloy: 250, power: 1500 }, work: 30, makes: { alloy: 0, power: 40 },
+    blast: { damage: 700, splash: 140 },
+  }),
+  pulseTower: building({
+    name: 'Pulse Tower', role: 'gun', w: 2, h: 2, height: 34, hp: 650,
+    cost: { alloy: 120, power: 900 }, work: 15, weapon: 'pulse',
+  }),
+  spinnerPost: building({
+    name: 'Spinner Post', role: 'gun', w: 2, h: 2, height: 32, hp: 750,
+    cost: { alloy: 170, power: 1260 }, work: 21, weapon: 'spinner',
+  }),
+  barricade: building({
+    name: 'Barricade', role: 'wall', w: 1, h: 1, height: 22, hp: 600,
+    cost: { alloy: 15, power: 0 }, work: 2,
   }),
 };
 export const BUILDING_TYPES = Object.keys(BUILDING_DEFS);
+
+/** A repair costs, and takes, this share of what making the thing did, for the share of its health put back. */
+export const REPAIR_SHARE = 0.5;
+
+/** Scrapping your own building gives back this share of its Alloy, times how whole it is. */
+export const SCRAP_SHARE = 0.5;
 
 /** The steepest ground a building can stand on (rise over run, as map.slope). */
 export const BUILD_SLOPE = 0.35;
@@ -270,12 +352,12 @@ export const START_ROOM = Object.freeze({ alloy: 1500, power: 1500 });
 /**
  * The neighbour bonus: a finished `giver` sharing a tile of edge with a finished
  * `taker` of the same side helps it by `step`, counting up to `cap` neighbours.
- * Givers and takers are roles; `gun` is any turret that spends Power (none yet).
+ * Givers and takers are roles; `gun` is any turret (they all spend Power).
  * `key` is what the building's `bonus` table calls it.
  */
 export const NEIGHBOUR_RULES = [
   { key: 'factoryPower', giver: 'generator', taker: 'factory', step: 0.1, cap: 3, label: 'less Power' },
-  { key: 'gunPower', giver: 'generator', taker: 'gun', step: 0.1, cap: 3, label: 'less Power a shot' },
+  { key: 'gunPower', giver: 'generator', taker: 'gun', step: 0.1, cap: 3, label: 'less Power to fire' },
   { key: 'factoryAlloy', giver: 'silo', taker: 'factory', step: 0.05, cap: 3, label: 'less Alloy' },
   { key: 'extractorAlloy', giver: 'silo', taker: 'extractor', step: 0.05, cap: 3, label: 'more Alloy' },
   { key: 'generatorPower', giver: 'battery', taker: 'generator', step: 0.05, cap: 3, label: 'more Power' },
