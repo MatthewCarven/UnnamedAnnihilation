@@ -502,7 +502,7 @@ export class Renderer {
     bases.buildingBars(world, v, d, selected, bar, heatBar);
     for (const b of world.buildings) {
       const gun = BUILDING_DEFS[b.type].weapon;
-      if (gun && b.team === team && bases.starved(world, b, gun)) flat.push(b.x, b.y - (b.h * TILE) / 2 - 22 * d);
+      if (gun && b.team === team && bases.starved(world, b, gun)) flat.push(b.x + (b.w * TILE) / 2 - 3 * d, b.y - (b.h * TILE) / 2 + 3 * d); // its own corner: above it may be a neighbour
     }
     for (const u of world.entities) {
       const def = UNIT_DEFS[u.type], on = selected?.has(u.id), mine = u.team === team;

@@ -89,7 +89,7 @@ export class Placing {
       return { ...t, ok: may.ok };
     });
     const bad = tiles.length - good, { name, cost } = BUILDING_DEFS[type];
-    const text = good ? `${good} ${name}${good > 1 ? 's' : ''}: ${whole(good * cost.alloy)} Alloy${bad ? ` (${bad} won't fit)` : ''}` : why;
+    const text = good ? `${good} ${name}${good > 1 ? 's' : ''}: ${whole(good * cost.alloy)} Alloy${bad ? ` (${bad} can't go there)` : ''}` : why;
     this.line = { type, tiles, good, why, text };
     this.ghost = null;
     return this.line;

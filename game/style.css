@@ -123,7 +123,7 @@ html, body {
 .res .in { color: #86e29a; min-width: 38px; }
 .res .out { color: #ffb48c; min-width: 38px; }
 .res .note { flex: 1; text-align: right; color: #6f8093; }
-.res .wind { display: inline-flex; align-items: center; gap: 3px; min-width: 34px; color: #a9dcee; }
+.res .wind { display: inline-flex; flex: none; align-items: center; gap: 3px; min-width: 34px; color: #a9dcee; }
 .res .wind canvas { display: block; }
 
 .meter {
@@ -301,6 +301,12 @@ html, body {
 #panel .queue { margin-top: 6px; padding: 4px 6px; background: rgba(255, 217, 138, 0.09); border-radius: 3px; color: #ffe2a8; }
 #panel .hint { margin-top: 6px; font-size: 11px; color: #7d8da1; }
 #panel .hint:empty { display: none; }
+
+/* A factory's panel has to end above the minimap: two lines of queue at most, and in a short window no hint. */
+#panel .queue { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+@media (max-height: 700px) {
+  #panel .hint.how { display: none; }
+}
 
 #panel .scrap {
   position: relative;

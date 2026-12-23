@@ -44,7 +44,7 @@ const drawOf = (w, bonus = 0) => w.powerT * TICK_RATE * (1 - bonus);
 function blurb(type, world) {
   const b = BUILDING_DEFS[type];
   if (!b) {
-    const u = UNIT_DEFS[type], what = u.weapon ? `${GUNS[u.weapon.key] ?? 'Gun'}${u.weapon.power ? ', uses Power' : ''}` : 'Builds, repairs, helps';
+    const u = UNIT_DEFS[type], what = u.weapon ? `${GUNS[u.weapon.key] ?? 'Gun'}${u.weapon.power ? ', uses Power' : ''}` : 'Builds and repairs';
     return `${what}, ${u.work} s to make`;
   }
   switch (b.role) {
@@ -122,6 +122,7 @@ export class Panel {
     this.aboutName = el('b', '', this.about);
     this.aboutText = el('span', '', this.about);
     this.queue = el('div', 'queue', root);
+    this.helpers = el('div', 'fact good', root);
     this.hint = el('div', 'hint', root);
     this.scrap = el('button', 'scrap', root);
     this.scrap.type = 'button';
@@ -193,8 +194,8 @@ export class Panel {
   showScrap(n, asked, refund) {
     this.scrap.hidden = !n;
     if (!n) return;
-    const back = `${whole(Math.round(refund))} Alloy back`;
-    setText(this.scrapText, asked ? `Press again to scrap: ${back}` : `Scrap${n > 1 ? ` all ${n}` : ''}: ${back}`);
+    const back = `+${whole(Math.round(refund))} Alloy`;
+    setText(this.scrapText, asked ? `Press again to scrap (${back})` : `Scrap${n > 1 ? ` all ${n}` : ''} (${back})`);
     this.scrap.classList.toggle('asked', asked > 0);
     if (!asked) this.scrapFuse.style.width = '0';
   }
@@ -273,7 +274,7 @@ export class Panel {
         off: def.on && !free[def.on] ? `No free ${def.on}` : '',
       });
     }
-    this.queue.hidden = true;
+    this.queue.hidden = this.helpers.hidden = true;
     setText(this.hint, econ.alloy < 1 || econ.power < 1 ? 'Building carries on at the pace of your income' : '');
   }
 
@@ -328,10 +329,25 @@ export class Panel {
       });
     }
     this.showQueue(mode === 'make' && lone && !unfinished ? lone.queue : []);
+    this.showHelpers(world, makers);
     let hint = '';
     if (lone && unfinished) hint = 'With a builder selected, right-click it to carry on';
     else if (mode === 'make') hint = 'Click: one more. Shift: five. Right-click: one less. Right-click the map: rally point';
     setText(this.hint, hint);
+    this.hint.classList.toggle('how', mode === 'make'); // the first thing to go in a short window
+  }
+
+  /** Builders speeding a factory up. Below the buttons, so they don't shift when somebody joins in. */
+  showHelpers(world, makers) {
+    const helpers = world.entities.filter((u) => u.task === 'assist' && makers.some((b) => b.id === u.building));
+    this.helpers.hidden = !helpers.length;
+    if (!helpers.length) return;
+    let text = `${helpers.length} ${plural(helpers.length, 'builder')} helping`;
+    if (makers.length === 1) {
+      const own = BUILDING_DEFS[makers[0].type].workRate;
+      text += `: ${rate(helpers.reduce((n, u) => n + UNIT_DEFS[u.type].workRate, own) / own)} times as fast`;
+    }
+    setText(this.helpers, text);
   }
 
   showMaking(lone, makers) {
@@ -363,10 +379,10 @@ export class Panel {
   factsAbout(world, b, econ) {
     const def = BUILDING_DEFS[b.type], facts = [];
     if (def.makes.alloy) facts.push(`Digs ${rate(def.makes.alloy * (b.richness ?? 1) * (1 + (b.bonus.extractorAlloy ?? 0)))} Alloy a second`);
-    if (def.role === 'generator') facts.push(`Makes ${rate(world.powerOf(b))} Power a second${def.wind ? ' in this wind' : ''}`);
+    if (def.role === 'generator') facts.push(`Makes ${rate(world.powerOf(b))} Power a second${def.wind ? ' now' : ''}`);
     if (def.wind) {
       const { min, max } = world.map.wind, k = def.wind * (1 + (b.bonus.generatorPower ?? 0));
-      facts.push(`From ${rate(min * k)} to ${rate(max * k)} on this map. Wind now: ${rate(world.wind)}`);
+      facts.push(`From ${rate(min * k)} to ${rate(max * k)} in the winds here`);
     }
     if (def.weapon) {
       const w = def.weapon, short = w.power && TopBar.gunsShort(econ), draw = rate(drawOf(w, b.bonus.gunPower));
@@ -375,13 +391,6 @@ export class Panel {
       if (short) facts.push(`! Short of Power: ${w.rotary ? 'firing' : 'loading'} at ${percent(w.rotary ? w.rotary.minRate + (1 - w.rotary.minRate) * econ.gunShare : econ.gunShare)} speed`);
     }
     if (def.role === 'wall') facts.push('Blocks the way and stops enemy shots');
-    if (def.builds) {
-      const helpers = world.entities.filter((u) => u.building === b.id && u.task === 'assist');
-      const pace = helpers.reduce((n, u) => n + UNIT_DEFS[u.type].workRate, def.workRate) / def.workRate;
-      if (helpers.length) facts.push(`+ ${helpers.length} ${plural(helpers.length, 'builder')} helping: ${rate(pace)} times as fast`);
-    }
-    if (def.stores.alloy) facts.push(`Room for ${whole(def.stores.alloy)} Alloy (${share(econ.alloy, econ.alloyMax)} of your store is full)`);
-    if (def.stores.power) facts.push(`Room for ${whole(def.stores.power)} Power (${share(econ.power, econ.powerMax)} of your store is full)`);
     for (const rule in b.bonus) {
       const givers = b.links.filter((l) => l.rule === rule).map((l) => world.byId.get(l.id)?.type).filter(Boolean);
       const kinds = [...new Set(givers)].map((t) => {

@@ -408,9 +408,10 @@ const PROMPTS = {
 function prompt() {
   if (armed !== 'build') return PROMPTS[armed];
   const name = BUILDING_DEFS[placing.type].name.toUpperCase();
-  if (placing.from) return `${name}: let go to order the green ones (right-click or Esc: call it off)`;
+  if (placing.line) return `${placing.line.text}. Let go to order ${placing.line.good > 1 ? 'them' : 'it'} (right-click or Esc: call it off)`;
   if (placing.drawn) return `${name}: click for one, or drag to draw a line (Shift: keep going, right-click or Esc: cancel)`;
-  return `${name}: click a place for it (Shift: place several, right-click or Esc: cancel)`;
+  const on = BUILDING_DEFS[placing.type].on; // 'deposit' or 'vent': the only places it will go
+  return `${name}: click a ${on ?? 'place'} for it (Shift: place several, right-click or Esc: cancel)`;
 }
 
 /** The wind, once the player has a turbine for it to turn. */
