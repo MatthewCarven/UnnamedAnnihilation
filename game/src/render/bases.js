@@ -271,8 +271,9 @@ function corners(ctx, b, colour, px, width) {
  */
 export function drawBeams(ctx, world, v, alpha, now, dpr) {
   const px = dpr / v.z;
-  const pace = [];
+  const pace = [], crowd = new Map(); // wreck id -> how many are reclaiming it
   let any = false;
+  for (const u of world.entities) if (u.wreck && u.task === 'reclaim') crowd.set(u.wreck, (crowd.get(u.wreck) ?? 0) + 1);
   for (const u of world.entities) {
     const k = u.wreck ? world.wreck(u.wreck) : null; // wreck ids are a count of their own
     const b = k ?? (u.building ? world.byId.get(u.building) : null);
@@ -288,7 +289,8 @@ export function drawBeams(ctx, world, v, alpha, now, dpr) {
       x: u.prevX + (u.x - u.prevX) * alpha + Math.cos(a) * reach,
       y: u.prevY + (u.y - u.prevY) * alpha + Math.sin(a) * reach,
     };
-    if (k) (u.task === 'salvage' ? stripSparks : reclaimBeam)(ctx, from, k, t, px, held(u, pace[u.team] ??= reclaimPace(world, u.team)));
+    if (k && u.task === 'salvage') stripSparks(ctx, from, k, t, px);
+    else if (k) reclaimBeam(ctx, from, k, t, px, held(u, pace[u.team] ??= reclaimPace(world, u.team)), 1.5 / ((crowd.get(k.id) ?? 1) + 0.5));
     else if (u.task === 'repair') repairBeam(ctx, from, b, alpha, t, px);
     else if (u.task === 'assist') assistBeam(ctx, from, b, t, px);
     else if (b.kind === 'building') buildBeam(ctx, from, b, palettes[u.team], t, px);
@@ -396,10 +398,10 @@ export function reclaimPace(world, team) {
 export const held = (u, pace) => pace < 0.5 && u.task === 'reclaim' && u.orders[0]?.kind === 'reclaim';
 
 /** Crumbs of the wreck, breaking off all over it and speeding up as they near the builder. */
-function reclaimBeam(ctx, from, k, t, px, waiting) {
+function reclaimBeam(ctx, from, k, t, px, waiting, share) {
   const [hw, hh] = k.kind === 'building' ? halves(k) : [UNIT_DEFS[k.type].radius, UNIT_DEFS[k.type].radius];
   const dx = k.x - from.x, dy = k.y - from.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len, wide = Math.min(hw, hh) * 0.8;
-  ctx.globalAlpha = waiting ? 0.07 : 0.16 + 0.04 * Math.sin(t / 130);
+  ctx.globalAlpha = share * (waiting ? 0.07 : 0.16 + 0.04 * Math.sin(t / 130));
   ctx.fillStyle = TASK_COLORS.reclaim;
   ctx.beginPath();
   ctx.moveTo(from.x, from.y);
@@ -408,7 +410,7 @@ function reclaimBeam(ctx, from, k, t, px, waiting) {
   ctx.closePath();
   ctx.fill();
   if (waiting) return; // the store is full: standing by
-  const n = 5 + Math.round((hw * hh) / 260), pace = 420 + len * 5;
+  const n = 3 + Math.round((2 + (hw * hh) / 260) * share), pace = 420 + len * 5;
   ctx.globalAlpha = 0.9;
   ctx.beginPath();
   for (let i = 0; i < n; i++) {
