@@ -23,6 +23,7 @@ const CELL = 128;       // of the grid the wrecks are filed in, world units
 const BIGGEST = 2;      // no rubble reaches further than this from its middle, in tiles
 const TOUCH = 2;        // a unit this close to a wreck, edge to edge, is touching it...
 const TOUCHING = 5;     // ...and still is this close, if somebody jostles it
+const STAND_BACK = 120; // nobody comes closer than this to a wreck that a friend is stripping already
 const DONE = 1 - 1e-9;  // near enough: many small steps don't add up to exactly 1
 const NOTHING = 1e-9;   // Alloy: what rounding can leave in an empty wreck
 
@@ -267,16 +268,21 @@ export class Wreckage {
    * One tick of a salvage order: is the unit touching its wreck, and standing still? Then
    * it's at work, and from the next tick on it holds its fire and the time counts (combat has
    * had its turn in this one). Returns true once it's done.
+   *
+   * Others sent to the same one wait a little way off while a friend is at it. All crowding
+   * in, they would shove each other off it for ever. If he's killed, they go on.
    */
   strip(u) {
-    const order = u.orders[0], k = this.byId.get(order.target);
+    const order = u.orders[0], k = this.byId.get(order.target), { radius } = UNIT_DEFS[u.type];
     u.building = 0;
     u.task = u.wreck ? 'salvage' : '';
     u.halt = false;
-    const reach = UNIT_DEFS[u.type].radius + (u.wreck ? TOUCHING : TOUCH);
+    const reach = radius + (u.wreck ? TOUCHING : TOUCH), back = radius + STAND_BACK;
     u.wasHalted = !!k && edgeDist2(k, u.x, u.y) <= reach * reach;
     if (!u.wasHalted) {
       letGo(u);
+      u.halt = !!k && edgeDist2(k, u.x, u.y) <= back * back &&
+        this.world.entities.some((o) => o.wreck === k.id && o.task === 'salvage' && o.team === u.team);
       return false;
     }
     u.halt = true;

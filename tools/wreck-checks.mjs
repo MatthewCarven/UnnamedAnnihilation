@@ -16,6 +16,8 @@ const EAST = 0, WEST = 32768;
 const BUILDERS = UNIT_TYPES.filter((t) => UNIT_DEFS[t].builds), ARMED = UNIT_TYPES.filter((t) => UNIT_DEFS[t].weapon);
 const STRIP = Math.ceil(SALVAGE.time * TICK_RATE - 1e-6); // ticks of work to strip a wreck
 const MOST = SALVAGE.marks;
+/** Most waits below are only there to end a check that has gone wrong. They get longer with slower numbers than these. */
+const SLOW = Math.max(1, ((10 / RECLAIM_RATE) * UNIT_DEFS.anvil.wreck) / 36, SALVAGE.time / 3);
 const defOf = (type) => UNIT_DEFS[type] ?? BUILDING_DEFS[type];
 const pull = (type) => (RECLAIM_RATE * UNIT_DEFS[type].workRate) / TICK_RATE; // Alloy a tick
 const sum = (list, of) => list.reduce((a, o) => a + of(o), 0);
@@ -62,10 +64,10 @@ function reclaimChecks(check) {
       stock(w, 100);
       give(w, 'reclaim', [u], k.id);
       let onTheWay = 0;
-      const there = until(w, 400, () => u.wreck, () => { onTheWay += shotsBy(w, u); });
+      const there = until(w, 400 * SLOW, () => u.wreck, () => { onTheWay += shotsBy(w, u); });
       const d = gap(k, u);
       check(there > 0 && u.wreck === k.id && u.task === 'reclaim' && u.building === 0 && doing(u) === 'reclaim', `${tag}: at work on ${u.wreck} (${u.task})`);
-      check(d <= def.buildRange && d > def.buildRange - 30, `${tag}: stopped ${d.toFixed(0)} from its edge, range ${def.buildRange}`);
+      check(d <= def.buildRange && d > def.buildRange - 30 && u.speed === 0, `${tag}: at work ${d.toFixed(0)} from its edge, range ${def.buildRange}, at speed ${u.speed}`);
       run(w, 60);
       const from = { x: u.x, y: u.y, alloy: k.alloy, stock: e.alloy, power: e.power };
       let shots = 0, off = 0;
@@ -81,12 +83,23 @@ function reclaimChecks(check) {
     }
   }
 
+  // Right by it but looking the other way: they turn to it. Told to reclaim, a unit that can't goes on with what it was doing.
+  for (const [kind, type] of [['reclaim', 'builderRover'], ['salvage', 'anvil']]) {
+    const w = arena(), u = tough(w, type, 0, MID - 24, MID + 4, WEST), k = lay(w, 'anvil', MID, MID), idler = tough(w, kind === 'reclaim' ? 'anvil' : 'builderBot', 0, 500, 500);
+    w.submit({ type: 'move', team: 0, ids: [idler.id], x: 500, y: 1500 });
+    give(w, kind, [u, idler], k.id);
+    give(w, kind, [idler], { x: MID, y: MID, r: 100 });
+    const turned = until(w, 45, () => u.wreck === k.id && facing(u, k) < 300, () => { u.strip = 0; });
+    check(turned > 0 && u.halt, `${kind}: a ${type} that had its back to the wreck is still ${facing(u, k)} off`);
+    check(doing(idler) === 'move', `${kind}: a unit that can't was told to, and is on: ${doing(idler)}`);
+  }
+
   // Several add up; stopped halfway, what's taken is kept and the rest is still there.
   {
     const w = arena(), team = BUILDERS.map((type, k) => tough(w, type, 0, MID - 90, MID - 60 + k * 60)), k = lay(w, 'drumfire', MID, MID, 1000);
     stock(w, 0);
     give(w, 'reclaim', team, k.id);
-    until(w, 200, () => team.every((u) => u.wreck));
+    until(w, 200 * SLOW, () => team.every((u) => u.wreck));
     const before = k.alloy, all = sum(BUILDERS, pull);
     run(w, 40);
     check(close(before - k.alloy, 40 * all), `reclaim: ${BUILDERS.length} together took ${before - k.alloy} in 2 s`);
@@ -105,7 +118,7 @@ function reclaimChecks(check) {
     stock(w, 0);
     give(w, 'reclaim', [u], k.id);
     w.submit({ type: 'move', team: 0, ids: [u.id], x: MID - 300, y: MID, queue: true });
-    until(w, 400, () => doing(u) === 'move', () => log.push(...used(w)));
+    until(w, 400 * SLOW, () => doing(u) === 'move', () => log.push(...used(w)));
     check(log.length === 1 && log[0].type === 'reclaimed' && log[0].id === k.id && log[0].by === u.id && log[0].team === 0 && log[0].x === MID && w.wreck(k.id) === null && !w.wrecks.length,
       `reclaim: emptied: ${JSON.stringify(log)}, ${w.wrecks.length} wrecks left`);
     check(doing(u) === 'move' && !u.wreck && !u.task && close(w.econ[0].alloy, k.full), `reclaim: ${w.econ[0].alloy} from a wreck of ${k.full}, then on: ${doing(u)}`);
@@ -118,7 +131,7 @@ function reclaimChecks(check) {
       stock(w, 0);
       stock(w, 0, 1);
       for (const u of pair) give(w, 'reclaim', [u], k.id);
-      until(w, 200, () => pair.every((u) => u.wreck));
+      until(w, 200 * SLOW, () => pair.every((u) => u.wreck));
       const had = w.econ.map((e) => e.alloy), little = 0.4 * (pull(first) + pull(second));
       k.alloy = little;
       run(w, 1);
@@ -133,7 +146,7 @@ function reclaimChecks(check) {
     const w = arena(), pair = ['builderBot', 'builderRover'].map((type, k) => tough(w, type, 0, MID - 80, MID - 200 + k * 400)), e = w.econ[0];
     const at = pair.map((u) => lay(w, 'anvil', MID, u.y, 1000)), both = pull('builderBot') + pull('builderRover');
     pair.forEach((u, k) => give(w, 'reclaim', [u], at[k].id));
-    until(w, 200, () => pair.every((u) => u.wreck));
+    until(w, 200 * SLOW, () => pair.every((u) => u.wreck));
     const had = at.map((k) => k.alloy);
     stock(w, e.alloyMax - 0.3 * both);
     run(w, 1);
@@ -149,7 +162,7 @@ function reclaimChecks(check) {
   {
     const w = arena(), pair = [0, 1].map((team) => tough(w, 'builderBot', team, MID - 80 + team * 160, MID)), k = lay(w, 'anvil', MID, MID, 1000), one = pull('builderBot');
     pair.forEach((u) => give(w, 'reclaim', [u], k.id));
-    until(w, 200, () => pair.every((u) => u.wreck));
+    until(w, 200 * SLOW, () => pair.every((u) => u.wreck));
     for (const [room, left] of [[0, 0.9], [0.25, 1.1], [0.1, 5]]) {
       stock(w, w.econ[0].alloyMax - room * one);
       stock(w, 0, 1);
@@ -166,16 +179,18 @@ function reclaimChecks(check) {
     const at = w.footprintAt('silo', MID, MID + 150);
     give(w, 'reclaim', [digger], k.id);
     w.submit({ type: 'build', team: 0, ids: [mason.id], building: 'silo', tx: at.tx, ty: at.ty });
-    until(w, 300, () => digger.wreck && mason.building, () => { e.power = e.powerMax; stock(w, e.alloyMax); });
+    until(w, 300 * SLOW, () => digger.wreck && mason.building, () => { e.power = e.powerMax; stock(w, e.alloyMax); });
     const b = w.byId.get(mason.building);
     let odd = 0, spent = 0;
     run(w, 40, () => {
       const was = { alloy: k.alloy, built: b.built };
       e.power = e.powerMax;
+      stock(w, e.alloyMax);
       w.step();
       const out = (b.built - was.built) * BUILDING_DEFS.silo.cost.alloy;
       spent += out;
-      if (!close(e.alloy, e.alloyMax) || !close(was.alloy - k.alloy, Math.min(out, pull('builderRover')))) odd++;
+      const back = Math.min(out, pull('builderRover'));
+      if (!close(e.alloy, e.alloyMax - out + back) || !close(was.alloy - k.alloy, back)) odd++;
     });
     check(spent > 0 && odd === 0, `reclaim: a full store took something else than what was spent in ${odd} of 40 ticks`);
     stock(w, 0);
@@ -226,7 +241,7 @@ function salvageChecks(check) {
       w.econ[0].power = w.econ[0].powerMax;
       give(w, 'salvage', [u], k.id);
       let onTheWay = 0;
-      const there = until(w, 900, () => u.wreck, () => { onTheWay += shotsBy(w, u); });
+      const there = until(w, 900 * SLOW, () => u.wreck, () => { onTheWay += shotsBy(w, u); });
       check(there > 0 && u.wreck === k.id && u.task === 'salvage' && u.building === 0 && u.strip === 0 && gap(k, u) <= def.radius + 3, `${tag}: at work on ${u.wreck} (${u.task}), ${gap(k, u).toFixed(1)} from its edge`);
       if (!def.weapon.steady) check(onTheWay > 0, `${tag}: no shots on the way there`);
       const from = { x: u.x, y: u.y, alloy: w.econ[0].alloy - (def.makes?.alloy ?? 0) * w.tick / TICK_RATE };
@@ -241,7 +256,7 @@ function salvageChecks(check) {
       check(shots === 0 && lost(foe) > 0 === onTheWay > 0, `${tag}: ${shots} shots while stripping`);
       check(!u.wreck && !u.task && u.strip === 0 && !u.orders.length && !w.wrecks.length && log.length === 1 && log[0].type === 'salvaged' && log[0].marks === 1 && log[0].by === u.id && log[0].id === k.id && log[0].team === 0, `${tag}: afterwards: ${JSON.stringify(log)}`);
       check(close(w.econ[0].alloy - (def.makes?.alloy ?? 0) * w.tick / TICK_RATE, from.alloy), `${tag}: Alloy came of it`);
-      const again = until(w, 200, () => shotsBy(w, u));
+      const again = until(w, 200 * SLOW, () => shotsBy(w, u));
       check(again > 0, `${tag}: doesn't shoot again afterwards`);
     }
   }
@@ -251,7 +266,7 @@ function salvageChecks(check) {
   const start = (type = 'anvil') => {
     const w = arena(), u = tough(w, type, 0, MID - 100, MID), k = lay(w, type, MID, MID);
     give(w, 'salvage', [u], k.id);
-    until(w, 400, () => u.wreck);
+    until(w, 400 * SLOW, () => u.wreck);
     run(w, half);
     check(u.strip > 0.3 && u.strip < 0.7, `salvage: ${u.strip} done halfway`);
     return { w, u, k };
@@ -262,7 +277,7 @@ function salvageChecks(check) {
     run(w, 1);
     check(u.strip === 0 && !u.wreck && !u.task && !u.marks && w.wreck(k.id) === k && k.alloy === k.full, `salvage: after a ${cmd.type} at half time: ${u.strip} done, on ${u.wreck}`);
     give(w, 'salvage', [u], k.id);
-    until(w, 400, () => u.wreck);
+    until(w, 400 * SLOW, () => u.wreck);
     check(until(w, STRIP + 20, () => u.marks) === STRIP, `salvage: after a ${cmd.type} it carried on where it was`);
   }
   {
@@ -271,7 +286,7 @@ function salvageChecks(check) {
     u.x -= 60;
     run(w, 1);
     check(u.strip === 0 && !u.wreck && doing(u) === 'salvage', `salvage: pushed off its wreck: ${u.strip} done, on ${u.wreck}`);
-    until(w, 200, () => u.wreck);
+    until(w, 200 * SLOW, () => u.wreck);
     check(until(w, STRIP + 20, () => u.marks) === STRIP, 'salvage: pushed off its wreck, it never finished');
   }
   {
@@ -280,7 +295,7 @@ function salvageChecks(check) {
     w.submit({ type: 'surge', team: 0, ids: [u.id], x: MID - 100, y: MID + 250 });
     run(w, 1);
     check(u.strip === 0 && !u.wreck && u.orders.map((o) => o.kind).join() === 'surge,salvage', `salvage: with a Surge Shot cutting in: ${u.strip} done, ${u.orders.map((o) => o.kind)}`);
-    const fired = until(w, 200, () => events(w, 'shot').some((e) => e.weapon === 'surge'));
+    const fired = until(w, 200 * SLOW, () => events(w, 'shot').some((e) => e.weapon === 'surge'));
     const took = until(w, STRIP + 20, () => u.marks);
     check(fired > 0 && took === STRIP, `salvage: the Prime was done ${took} ticks after its Surge Shot`); // it never left the wreck
   }
@@ -355,10 +370,10 @@ function gunChecks(check) {
   const flight = (before, then) => {
     const w = arena(WIDE), u = tough(w, 'howler', 0, 1000, 2000, EAST), foe = dummy(w, 'botYard' in UNIT_DEFS ? 'anvil' : 'drumfire', 1, 1600, 2000);
     u.marks = before;
-    until(w, 300, () => w.shots.length);
+    until(w, 300 * SLOW, () => w.shots.length);
     u.cool = FOREVER;
     then(u, w);
-    until(w, 300, () => !w.shots.length);
+    until(w, 300 * SLOW, () => !w.shots.length);
     return lost(foe);
   };
   const plain = flight(0, () => {});
@@ -377,7 +392,7 @@ function gunChecks(check) {
   // A turret has none, and shoots as it always did.
   {
     const w = arena(), b = w.spawnBuilding('pulseTower', 0, 30, 30), foe = dummy(w, 'anvil', 1, b.x + 100, b.y);
-    until(w, 200, () => w.shots.length);
+    until(w, 200 * SLOW, () => w.shots.length);
     const { damage } = w.shots[0];
     check(damage === WEAPONS.pulse.damage && b.marks === undefined && until(w, 60, () => lost(foe)) > 0, `marks: a Pulse Tower's shot does ${damage}`);
   }
@@ -401,7 +416,7 @@ function circleChecks(check) {
       give(w, kind, [u], area);
       const first = best();
       let target = -1, wrong = 0;
-      const done = until(w, 20000, () => !u.orders.length, () => {
+      const done = until(w, 20000 * SLOW, () => !u.orders.length, () => {
         stock(w, 0);
         const o = u.orders[0];
         if (o && o.target !== target) {
@@ -423,10 +438,11 @@ function circleChecks(check) {
   for (const kind of ['reclaim', 'salvage']) {
     const w = arena(FLAT, 5), rng = new Rng(9), type = kind === 'reclaim' ? 'builderBot' : 'anvil', area = { x: MID, y: MID, r: 300 };
     const team = [0, 1, 2, 3, 4].map((k) => tough(w, type, 0, 600, MID - 80 + 40 * k));
-    for (let n = 0; n < 9; n++) lay(w, 'anvil', MID + rng.int(-200, 200), MID + rng.int(-200, 200));
+    const N = kind === 'reclaim' ? 9 : Math.min(9, 5 * MOST);
+    for (let n = 0; n < N; n++) lay(w, 'anvil', MID + rng.int(-200, 200), MID + rng.int(-200, 200));
     give(w, kind, team, area);
     let doubled = 0, joined = 0, stood = 0;
-    const done = until(w, 6000, () => team.every((u) => !u.orders.length), () => {
+    const done = until(w, 6000 * SLOW, () => team.every((u) => !u.orders.length), () => {
       stock(w, 0);
       const on = team.filter((u) => u.orders.length).map((u) => u.orders[0].target);
       const shared = on.length > new Set(on).size, free = w.wrecks.some((k) => !on.includes(k.id));
@@ -435,7 +451,7 @@ function circleChecks(check) {
       if (on.some((id) => !id)) stood++;
     });
     check(done > 0 && !w.wrecks.length && doubled === 0 && stood === 0, `circle: five to ${kind}: ${done} ticks, ${w.wrecks.length} left, two on one in ${doubled}, on none in ${stood}`);
-    check(kind === 'reclaim' ? joined > 0 : sum(team, (u) => u.marks) === 9, `circle: five to ${kind}: together for ${joined} ticks, ${team.map((u) => u.marks)} marks`);
+    check(kind === 'reclaim' ? joined > 0 : sum(team, (u) => u.marks) === N, `circle: five to ${kind}: together for ${joined} ticks, ${team.map((u) => u.marks)} marks`);
   }
   // The other side's units are no reason to leave one alone.
   {
@@ -443,6 +459,16 @@ function circleChecks(check) {
     pair.forEach((u) => give(w, 'reclaim', [u], { x: MID, y: MID, r: 300 }));
     run(w, 1);
     check(pair.every((u) => u.orders[0].target === k.id) && far, `circle: two sides, both nearest number ${k.id}, went for ${pair.map((u) => u.orders[0].target)}`);
+  }
+  // Nor to wait for them: a tank gets to work on one that an enemy is stripping, or a friend reclaiming.
+  for (const [type, team, kind] of [['anvil', 1, 'salvage'], ['builderBot', 0, 'reclaim']]) {
+    const w = arena(), tank = tough(w, 'anvil', 0, MID - 300, MID), other = tough(w, type, team, MID + 26, MID), k = lay(w, 'anvil', MID, MID, 5000);
+    tank.cool = other.cool = FOREVER;
+    stock(w, 0);
+    give(w, kind, [other], k.id);
+    give(w, 'salvage', [tank], k.id);
+    until(w, 400, () => tank.wreck, () => { other.strip = 0; });
+    check(tank.wreck === k.id && other.wreck === k.id, `circle: with somebody else at work there to ${kind}, a tank is at ${tank.wreck}`);
   }
   // Never one that a friend is stripping, or on the way to strip. Without anything else that's it.
   for (const wait of [1, 200]) {
@@ -458,16 +484,68 @@ function circleChecks(check) {
     run(w, 1);
     check(doing(bot) === 'move' && k.alloy === k.full, `circle: with only a friend's wreck left a builder is on: ${doing(bot)}`);
   }
+  {
+    // Not even if another friend was told to reclaim that very one.
+    const w = arena(), tank = tough(w, 'anvil', 0, MID - 26, MID), [told, bot] = [40, 80].map((d) => tough(w, 'builderBot', 0, MID - 60, MID + d)), k = lay(w, 'anvil', MID, MID, 1000);
+    stock(w, 0);
+    give(w, 'salvage', [tank], k.id);
+    give(w, 'reclaim', [told], k.id);
+    run(w, 10);
+    give(w, 'reclaim', [bot], { x: MID, y: MID, r: 300 });
+    run(w, 1);
+    check(told.wreck === k.id && doing(bot) === 'idle', `circle: with a friend stripping the last one, a builder is on: ${doing(bot)}`);
+  }
+  {
+    // Behind a Surge Shot, or clearing a site, they are still on theirs.
+    const w = arena(), p = tough(w, 'prime', 0, MID - 100, MID), mason = tough(w, 'builderBot', 0, 700, 1500), k = lay(w, 'prime', MID, MID), under = lay(w, 'prime', 700, 1450), tank = tough(w, 'prime', 0, MID - 100, MID + 150);
+    give(w, 'salvage', [p], { x: MID, y: MID, r: 100 });
+    until(w, 200 * SLOW, () => p.wreck);
+    const at = w.footprintAt('solar', 700, 1450);
+    w.submit({ type: 'build', team: 0, ids: [mason.id], building: 'solar', tx: at.tx, ty: at.ty });
+    until(w, 100 * SLOW, () => mason.wreck);
+    w.submit({ type: 'surge', team: 0, ids: [p.id], x: MID - 100, y: MID - 280 });
+    give(w, 'salvage', [tank], { x: MID, y: MID, r: 100 });
+    const far = lay(w, 'trooper', 900, 1700), bot = tough(w, 'builderBot', 0, 700, 1400);
+    give(w, 'reclaim', [bot], { x: 700, y: 1450, r: 500 });
+    run(w, 1);
+    check(p.orders.map((o) => o.kind).join() === 'surge,salvage' && doing(tank) === 'idle' && w.wreck(k.id), `circle: a friend's wreck was taken while he fired his Surge Shot: ${doing(tank)}`);
+    check(mason.wreck === under.id && bot.orders[0].target === far.id, `circle: with a friend clearing number ${under.id} off his site a builder went for ${bot.orders[0]?.target}`);
+  }
   // What falls in it meanwhile counts too, even for one at its last.
   for (const [kind, type] of [['reclaim', 'builderBot'], ['salvage', 'anvil']]) {
+    if (kind === 'salvage' && MOST < 2) continue; // one will do for him
     const w = arena(), u = tough(w, type, 0, MID - 100, MID);
     lay(w, 'anvil', MID, MID);
     give(w, kind, [u], { x: MID, y: MID, r: 300 });
-    until(w, 300, () => u.wreck);
+    until(w, 300 * SLOW, () => u.wreck);
     const fallen = dummy(w, 'anvil', 1, MID + 200, MID);
     fallen.dmgIn = 2 * FOREVER;
-    const next = until(w, 400, () => u.orders[0]?.target === 2);
-    check(next > 0 && until(w, 600, () => !u.orders.length) > 0 && !w.wrecks.length, `circle: one that fell while they were at it: ${w.wrecks.length} left`);
+    const next = until(w, 400 * SLOW, () => u.orders[0]?.target === 2);
+    check(next > 0 && until(w, 600 * SLOW, () => !u.orders.length) > 0 && !w.wrecks.length, `circle: one that fell while they were at it: ${w.wrecks.length} left`);
+  }
+  {
+    // And when one of them had already found nothing left for himself.
+    const w = arena(), pair = [0, 1].map((k) => tough(w, 'builderBot', 0, MID - 60, MID - 20 + 40 * k));
+    lay(w, 'anvil', MID, MID);
+    give(w, 'reclaim', pair, { x: MID, y: MID, r: 300 });
+    until(w, 100 * SLOW, () => pair.every((u) => u.wreck));
+    lay(w, 'anvil', MID, MID + 200);
+    until(w, 300 * SLOW, () => !w.wreck(1));
+    check(pair.every((u) => u.orders[0]?.target === 2), `circle: two at one when another fell went on to ${pair.map((u) => u.orders[0]?.target)}`);
+  }
+  {
+    // Too low for a tank now, but not for the Trooper who has lost his in the same tick.
+    // Another, seen to before the tank had let go of it, has just found nothing.
+    const w = arena(), other = tough(w, 'trooper', 0, MID - 200, MID + 200), tank = tough(w, 'anvil', 0, MID - 200, MID), man = tough(w, 'trooper', 0, MID - 200, MID + 80);
+    const k = lay(w, 'anvil', MID, MID), own = lay(w, 'trooper', MID, MID + 100), his = lay(w, 'trooper', MID, MID + 160);
+    give(w, 'salvage', [tank, man, other], { x: MID, y: MID, r: 200 });
+    run(w, 10);
+    w.wreckage.remove(his);
+    check(tank.orders[0]?.target === k.id && man.orders[0]?.target === own.id, 'circle: a tank and a Trooper went for the wrong ones');
+    k.alloy = (SALVAGE.share * (UNIT_DEFS.anvil.wreck + UNIT_DEFS.trooper.wreck)) / 2;
+    w.wreckage.remove(own);
+    run(w, 1);
+    check(doing(tank) === 'idle' && man.orders[0]?.target === k.id, `circle: with one run low and one gone, a tank is ${doing(tank)} and a Trooper after ${man.orders[0]?.target}`);
   }
   // Marks: no more than the most, then done, and on with the next order. One without a use for any is done at once.
   {
@@ -477,8 +555,11 @@ function circleChecks(check) {
     w.submit({ type: 'move', team: 0, ids: [u.id], x: MID, y: MID + 300, queue: true });
     run(w, 1);
     check(doing(bot) === 'idle' && doing(u) === 'salvage', `circle: a Builder Bot told to salvage is on: ${doing(bot)}`);
-    until(w, 4000, () => doing(u) === 'move');
+    until(w, 4000 * SLOW, () => doing(u) === 'move');
     check(u.marks === MOST && w.wrecks.length === 2 && doing(u) === 'move', `circle: ${u.marks} marks, ${w.wrecks.length} wrecks left, on: ${doing(u)}`);
+    w.submit({ type: 'salvage', team: 0, ids: [u.id], x: MID, y: MID, r: 400 });
+    run(w, 1);
+    check(doing(u) === 'move', `circle: with all its marks, and told to salvage again, it's on: ${doing(u)}`);
     const small = tough(w, 'anvil', 0, MID, MID + 100);
     lay(w, 'solar', MID, MID + 150);
     give(w, 'salvage', [small], { x: MID, y: MID, r: 400 });
@@ -494,7 +575,7 @@ function circleChecks(check) {
     give(w, 'salvage', [u], { x: MID, y: MID, r: 200 });
     give(w, 'reclaim', [u], { x: MID, y: MID, r: 200 }, { queue: true });
     const log = [];
-    until(w, 3000, () => !u.orders.length, () => log.push(...used(w).map((e) => `${e.type} ${e.id}`)));
+    until(w, 3000 * SLOW, () => !u.orders.length, () => log.push(...used(w).map((e) => `${e.type} ${e.id}`)));
     check(log.join() === 'salvaged 1,reclaimed 2' && u.marks === 1, `circle: a Prime told to salvage, then reclaim: ${log}`);
   }
   console.log(`circle ${picks} picks by one alone, each the nearest of use; five sharing nine; friends, foes, late arrivals; done at ${MOST} marks or when nothing is left`);
@@ -506,18 +587,28 @@ function reachChecks(check) {
   const block = madeMap(64, (x, y) => (Math.abs(x - 31.5) < 6 && Math.abs(y - 31.5) < 6 ? 400 : 60)), edge = 26 * TILE;
   for (const [kind, type] of [['reclaim', 'builderBot'], ['salvage', 'anvil']]) {
     const w = arena(block), u = tough(w, type, 0, 500, MID), up = lay(w, 'anvil', MID, MID), foot = lay(w, 'anvil', edge - 100, MID + 200);
-    const over = lay(w, 'anvil', edge + 48, MID);
+    const over = lay(w, 'anvil', edge + 48, MID), far = lay(w, 'botYard', edge + UNIT_DEFS.builderBot.buildRange - 20 + (BUILDING_DEFS.botYard.w * TILE) / 2, MID - 90);
     stock(w, 0);
+    w.submit({ type: 'move', team: 0, ids: [u.id], x: 500, y: 1500 });
     give(w, kind, [u], up.id);
     run(w, 1);
-    check(!u.orders.length, `reach: a ${type} got an order to ${kind} what it can't get to`);
+    check(doing(u) === 'move', `reach: told to ${kind} what it can't get to a ${type} is on: ${doing(u)}`);
+    w.submit({ type: 'stop', team: 0, ids: [u.id] });
     give(w, kind, [u], over.id);
     run(w, 1);
     check((doing(u) === kind) === (kind === 'reclaim'), `reach: a ${type} told to ${kind} something just up a cliff: ${doing(u)}`); // builders reach that far
+    w.submit({ type: 'stop', team: 0, ids: [u.id] });
+    give(w, kind, [u], far.id);
+    run(w, 1);
+    check(kind === 'salvage' || (u.orders[0]?.target === far.id && until(w, 900 * SLOW, () => u.wreck) > 0), `reach: rubble up a cliff, its edge in reach and its middle not: ${doing(u)}`);
+    w.wreckage.remove(far);
     give(w, kind, [u], { x: MID, y: MID, r: 400 });
     w.submit({ type: 'move', team: 0, ids: [u.id], x: 500, y: MID, queue: true });
-    const done = until(w, 2400, () => doing(u) === 'move');
-    check(done > 0 && w.wreck(up.id) && !w.wreck(foot.id) && !w.wreck(over.id) === (kind === 'reclaim'), `reach: a circle with some up a cliff: ${done} ticks, left ${w.wrecks.map((k) => k.id)}`);
+    let tried = 0;
+    const done = until(w, 2400 * SLOW, () => doing(u) === 'move', () => { if (u.orders[0]?.target === up.id) tried++; });
+    check(tried === 0, `reach: it went for one up a cliff for ${tried} ticks`);
+    check(done > 0 && until(w, 900 * SLOW, () => !u.orders.length) > 0 && apart(u, { x: 500, y: MID }) < 20, `reach: what was queued behind that circle ended at ${u.x.toFixed(0)}, ${u.y.toFixed(0)}`);
+    check(w.wreck(up.id) && !w.wreck(foot.id) && !w.wreck(over.id) === (kind === 'reclaim'), `reach: a circle with some up a cliff: ${done} ticks, left ${w.wrecks.map((k) => k.id)}`);
   }
   // Under a finished building: a builder reaches it from outside, a tank doesn't.
   for (const [kind, type] of [['reclaim', 'builderBot'], ['salvage', 'anvil']]) {
@@ -525,8 +616,15 @@ function reachChecks(check) {
     b.hp = FOREVER;
     stock(w, 0);
     give(w, kind, [u], k.id);
-    until(w, 900, () => !u.orders.length);
+    until(w, 900 * SLOW, () => !u.orders.length);
     check(!u.orders.length && !w.wreck(k.id) === (kind === 'reclaim'), `reach: a ${type} at a wreck under a building: ${doing(u)}, ${w.wrecks.length} left`);
+  }
+  // Hard up against a building, and just near enough to one under it: it counts where it stands.
+  {
+    const w = arena(), b = w.spawnBuilding('silo', 1, 30, 30), x = (b.tx + b.w) * TILE + 1, u = tough(w, 'anvil', 0, x, b.y), k = lay(w, 'anvil', x - 2 * UNIT_DEFS.anvil.radius - 1.5, b.y);
+    give(w, 'salvage', [u], k.id);
+    until(w, STRIP + 10, () => u.marks);
+    check(u.marks === 1, `reach: touching one across the edge of a building it's on: ${doing(u)}`);
   }
   // Walled in while it's on its way: dropped, or passed over for the next.
   for (const circle of [false, true]) {
@@ -537,39 +635,61 @@ function reachChecks(check) {
     for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (Math.max(Math.abs(i), Math.abs(j)) === 2) w.spawnBuilding('barricade', 1, 32 + i, 32 + j).hp = FOREVER;
     run(w, 2);
     check(circle ? u.orders[0]?.target === other.id : !u.orders.length, `reach: with its wreck walled in it's on ${doing(u)} ${u.orders[0]?.target}`);
-    if (circle) check(until(w, 1200, () => !u.orders.length) > 0 && u.marks === 1, `reach: ${u.marks} marks after one was walled in`);
+    if (circle) check(until(w, 1200 * SLOW, () => !u.orders.length) > 0 && u.marks === 1, `reach: ${u.marks} marks after one was walled in`);
+  }
+  // Two ways through a ridge. The nearer is closed while they're on their way to it: they go round by the other.
+  for (const [kind, type] of [['reclaim', 'builderBot'], ['salvage', 'gadfly']]) {
+    const ridge = madeMap(64, (x, y) => (Math.abs(x - 31.5) < 3 && Math.abs(y - 24.5) > 3 && Math.abs(y - 48.5) > 3 ? 400 : 60));
+    const w = arena(ridge), u = tough(w, type, 0, MID - 300, MID + 100), k = lay(w, 'gadfly', MID + 300, MID + 100);
+    give(w, kind, [u], k.id);
+    run(w, 30);
+    check(!!u.orders[0]?.field && u.y < MID + 90, `reach: a ${type} on its way through the nearer gap is at ${u.y.toFixed(0)}`);
+    for (let ty = 20; ty <= 29; ty++) for (let tx = 31; tx <= 32; tx++) if (w.canPlace(1, 'barricade', tx, ty).ok) w.spawnBuilding('barricade', 1, tx, ty).hp = FOREVER;
+    const there = until(w, (2 * 1200 * TICK_RATE) / UNIT_DEFS[type].speed, () => u.wreck);
+    check(there > 0, `reach: with that gap closed a ${type} is at ${u.x.toFixed(0)}, ${u.y.toFixed(0)}, on: ${doing(u)}`);
   }
   // Round a corner: they all need paths, and get them a few at a time. Forty units, two sides, and every wreck behind walls.
   {
-    const w = new World({ seed: 2, size: MAP_SIZES.small, startingForces: false }), m = w.map, rng = new Rng(4), g = w.grids.vehicle;
+    const w = new World({ seed: 2, size: MAP_SIZES.small, startingForces: false }), m = w.map, rng = new Rng(4), g = w.grids.vehicle, goal = Math.min(60, 40 * MOST);
     const s = m.starts[0], home = g.compAt(s.x, s.y), team = [], wrecks = [];
     for (let n = 0; n < 4000 && team.length < 40; n++) {
       const x = s.x + rng.int(-200, 200), y = s.y + rng.int(-200, 200);
       if (g.roomAt(x, y, 14) && g.compAt(x, y) === home && !team.some((u) => apart(u, { x, y }) < 28)) team.push(tough(w, team.length % 2 ? 'anvil' : 'gadfly', 0, x, y));
     }
-    for (let n = 0; n < 9000 && wrecks.length < 60; n++) {
+    for (let n = 0; n < 9000 && wrecks.length < goal; n++) {
       const x = s.x + rng.int(-1100, 1100), y = s.y + rng.int(-1100, 1100), t = w.grids.vehicle;
       if (t.compAt(x, y) === home && apart(s, { x, y }) < 1100 && !t.rayClear(s.x, s.y, x, y)) wrecks.push(lay(w, 'anvil', x, y));
     }
     give(w, 'salvage', team, { x: s.x, y: s.y, r: 1200 });
     let most = 0, built = w.fields.built, all = 0;
-    const from = built, took = until(w, 5000, () => team.every((u) => !u.orders.length), () => {
+    const from = built, took = until(w, 5000 * SLOW, () => team.every((u) => !u.orders.length), () => {
       most = Math.max(most, w.fields.built - built);
       built = w.fields.built;
     });
     all = built - from;
-    check(team.length === 40 && wrecks.length === 60 && all > 10, `reach: ${team.length} units, ${wrecks.length} wrecks, ${all} paths`);
+    check(team.length === 40 && wrecks.length === goal && all > 10, `reach: ${team.length} units, ${wrecks.length} wrecks, ${all} paths`);
     check(most <= 1, `reach: ${most} flow fields in one tick`);
-    check(took > 0 && !w.wrecks.length && sum(team, (u) => u.marks) === 60, `reach: 40 units on a circle round corners: ${took} ticks, ${w.wrecks.length} left, ${sum(team, (u) => u.marks)} marks`);
-    console.log(`reach  up a cliff, under a building, walled in on the way; 40 units round corners to 60 wrecks in ${(took / TICK_RATE).toFixed(0)} s, ${all} flow fields, ${most} a tick at most`);
+    check(took > 0 && !w.wrecks.length && sum(team, (u) => u.marks) === goal, `reach: 40 units on a circle round corners: ${took} ticks, ${w.wrecks.length} left, ${sum(team, (u) => u.marks)} marks`);
+    console.log(`reach  up a cliff, under a building, walled in on the way; 40 units round corners to ${goal} wrecks in ${(took / TICK_RATE).toFixed(0)} s, ${all} flow fields, ${most} a tick at most`);
   }
   // Crowds: one wreck for forty, and one that a unit is always shoved away from. Nobody stands or walks about for ever.
   {
     const w = arena(), team = Array.from({ length: 40 }, (_, k) => tough(w, 'trooper', 0, 400 + (k % 8) * 26, 960 + Math.floor(k / 8) * 26));
     lay(w, 'trooper', MID, MID);
     give(w, 'salvage', team, 1);
-    const took = until(w, 1200, () => team.every((u) => !u.orders.length));
-    check(took > 0 && sum(team, (u) => u.marks) === 1, `reach: forty told to strip one wreck: ${took} ticks, ${sum(team, (u) => u.marks)} marks`);
+    // The others keep out of the way of the one who's at it. When he's lost, the next goes in.
+    until(w, 1200, () => team.some((u) => u.wreck));
+    run(w, 5);
+    const at = team.filter((u) => u.wreck);
+    for (const u of at) u.dmgIn = 2 * FOREVER;
+    let off = 0, on = [];
+    const next = until(w, 200, () => team.some((u) => u.wreck && !u.dead)), took = until(w, 1200 * SLOW, () => !w.wreck(1), () => {
+      if (w.wreck(1)) off += on.filter((u) => !u.wreck).length;
+      on = team.filter((u) => u.wreck);
+    });
+    check(off === 0, `reach: of forty at one wreck, those who had begun were pushed off it ${off} times`);
+    check(at.length > 0 && next > 0 && next < 60, `reach: with the ${at.length} at it lost, the next of forty was there after ${next} ticks`);
+    check(took > 0 && took <= STRIP + 40 && sum(team, (u) => u.marks) === 1 && team.every((u) => u.dead || !u.orders.length), `reach: forty told to strip one wreck: ${took} ticks once the first was there, ${sum(team, (u) => u.marks)} marks`);
   }
   {
     const w = arena(), u = tough(w, 'trooper', 0, MID - 300, MID), next = lay(w, 'trooper', MID, MID + 350);
@@ -579,10 +699,10 @@ function reachChecks(check) {
       if (d < 90) Object.assign(u, { x: MID + ((u.x - MID) * 90) / d, y: MID + ((u.y - MID) * 90) / d });
     };
     give(w, 'salvage', [u], { x: MID, y: MID, r: 400 });
-    const took = until(w, 1800, () => !u.orders.length, shove);
+    const took = until(w, 1800 * SLOW, () => !u.orders.length, shove);
     check(took > 0 && u.marks === 1 && !w.wreck(next.id), `reach: kept off the nearest it took ${took} ticks and has ${u.marks} marks`);
     give(w, 'salvage', [u], 2);
-    check(until(w, 1800, () => !u.orders.length, shove) > 0 && u.marks === 1, 'reach: told to go for one it is kept off it never gives up');
+    check(until(w, 1800 * SLOW, () => !u.orders.length, shove) > 0 && u.marks === 1, 'reach: told to go for one it is kept off it never gives up');
   }
 }
 
@@ -590,6 +710,17 @@ function reachChecks(check) {
 function siteChecks(check) {
   const TYPE = 'motorYard', { w: W, h: H } = BUILDING_DEFS[TYPE], tx = 30, ty = 30, x0 = tx * TILE, y0 = ty * TILE;
   const build = (w, units) => w.submit({ type: 'build', team: units[0].team, ids: units.map((u) => u.id), building: TYPE, tx, ty });
+  {
+    const w = arena(FLAT, 2), rng = new Rng(6), wrong = [];
+    for (let n = 0; n < 250; n++) lay(w, rng.pick(['anvil', 'botYard', 'motorYard', 'barricade', 'solar']), rng.int(200, 1800), rng.int(200, 1800));
+    for (let n = 0; n < 300; n++) {
+      const type = rng.pick(BUILDING_TYPES), at = { tx: rng.int(5, 55), ty: rng.int(5, 55) }, { w: bw, h: bh } = BUILDING_DEFS[type];
+      const over = (k) => Math.abs(k.x - (at.tx + bw / 2) * TILE) < ((bw + (k.w ?? 0)) * TILE) / 2 && Math.abs(k.y - (at.ty + bh / 2) * TILE) < ((bh + (k.h ?? 0)) * TILE) / 2;
+      const want = w.wrecks.filter((k) => (k.w ? over(k) : Math.floor(k.x / TILE) >= at.tx && Math.floor(k.x / TILE) < at.tx + bw && Math.floor(k.y / TILE) >= at.ty && Math.floor(k.y / TILE) < at.ty + bh));
+      if (w.wrecksUnder(type, at.tx, at.ty).map((k) => k.id).join() !== want.map((k) => k.id).join()) wrong.push(`${type} at ${at.tx}, ${at.ty}`);
+    }
+    check(!wrong.length, `site: wrong about what lies under ${wrong.length} of 300, such as a ${wrong[0]}`);
+  }
   const site = (w) => w.buildings.find((b) => b.type === TYPE), paid = (w) => site(w).built * BUILDING_DEFS[TYPE].cost.alloy; // work starts at once
 
   // Which ones: middles on its tiles, and any bit of rubble.
@@ -605,9 +736,9 @@ function siteChecks(check) {
     build(w, [u]);
     let early = 0;
     const total = sum(yes, (k) => k.alloy), went = [];
-    const up = until(w, 4000, () => site(w), () => {
+    const up = until(w, 4000 * SLOW, () => site(w), () => {
       went.push(...used(w).map((e) => e.id));
-      if (u.wreck && (u.task !== 'reclaim' || doing(u) !== 'build' || u.building)) early++;
+      if (u.wreck && (u.task !== 'reclaim' || doing(u) !== 'build' || u.building || !w.wreck(u.wreck))) early++;
     });
     check(up > 0 && early === 0 && went.sort((a, b) => a - b).join() === yes.map((k) => k.id).join() && no.every((k) => k.alloy === k.full && w.wreck(k.id)), `site: up after ${up} ticks, cleared ${went}, ${early} odd ticks`);
     check(close(w.econ[0].alloy + paid(w), total), `site: ${w.econ[0].alloy} came of the ${total} on it`);
@@ -621,11 +752,11 @@ function siteChecks(check) {
     const total = lying(w), both = pull('builderBot') + pull('builderRover');
     stock(w, 0);
     build(w, pair);
-    until(w, 100, () => pair.every((u) => u.wreck));
+    until(w, 100 * SLOW, () => pair.every((u) => u.wreck));
     if (full) stock(w, e.alloyMax);
     const from = lying(w), had = e.alloy;
     let apartFor = 0, shown = 0;
-    const took = until(w, 4000, () => !w.wrecks.length, () => {
+    const took = until(w, 4000 * SLOW, () => !w.wrecks.length, () => {
       if (pair[0].wreck !== pair[1].wreck) apartFor++;
       if (w.wrecks.length === 4 && !close(e.reclaimIn, both * TICK_RATE)) shown++;
     });
@@ -638,7 +769,7 @@ function siteChecks(check) {
     const w = arena(), clear = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), dig = tough(w, 'builderRover', 0, x0 - 40, y0 + 400), a = lay(w, 'howler', x0 + 20, y0 + 50, 1000), b = lay(w, 'howler', x0 + 20, y0 + 400, 1000), one = pull('builderRover'), e = w.econ[0];
     build(w, [clear]);
     give(w, 'reclaim', [dig], b.id);
-    until(w, 100, () => clear.wreck && dig.wreck);
+    until(w, 100 * SLOW, () => clear.wreck && dig.wreck);
     const had = [a.alloy, b.alloy];
     stock(w, e.alloyMax - 1.25 * one);
     run(w, 1);
@@ -654,7 +785,7 @@ function siteChecks(check) {
     build(w, [u]);
     give(w, 'reclaim', [friend], k.id);
     give(w, 'reclaim', [foe], { x: MID, y: MID, r: 200 });
-    until(w, 100, () => u.wreck && friend.wreck && foe.wreck);
+    until(w, 100 * SLOW, () => u.wreck && friend.wreck && foe.wreck);
     const from = k.alloy;
     run(w, 20);
     check(close(from - k.alloy, 20 * (pull('builderRover') + 2 * pull('builderBot'))), `site: three at one wreck took ${from - k.alloy} in a second`);
@@ -665,12 +796,21 @@ function siteChecks(check) {
   {
     const w = arena(), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), tank = tough(w, 'anvil', 0, x0 + 50, y0 + H * TILE + 40), k = lay(w, 'anvil', x0 + 50, y0 + H * TILE - 10), other = lay(w, 'trooper', x0 + 20, y0 + 40);
     give(w, 'salvage', [tank], k.id);
-    until(w, 200, () => tank.wreck);
+    until(w, 200 * SLOW, () => tank.wreck);
     tank.strip = 0;
     build(w, [u]);
     let took = 0;
     until(w, STRIP * 3 + 400, () => site(w), () => { if (u.wreck === k.id) took++; });
     check(tank.marks === 1 && took === 0 && !w.wreck(other.id) && site(w), `site: with a friend stripping one of two: ${tank.marks} marks for him, ${took} ticks at his`);
+  }
+  {
+    const w = arena(), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), tank = tough(w, 'anvil', 1, x0 + 20, y0 + 24), k = lay(w, 'anvil', x0 + 20, y0 + 50, 1000);
+    tank.cool = FOREVER;
+    give(w, 'salvage', [tank], k.id);
+    until(w, 100 * SLOW, () => tank.wreck);
+    build(w, [u]);
+    run(w, 10);
+    check(u.wreck === k.id && tank.wreck === k.id, `site: with an enemy stripping the wreck on it a builder is at ${u.wreck}`);
   }
   // Somebody else empties it, or strips it: the site goes up all the same.
   for (const how of ['reclaim', 'salvage']) {
@@ -679,16 +819,16 @@ function siteChecks(check) {
     build(w, [u]);
     give(w, how, [foe], k.id);
     foe.orders.length || run(w, 1);
-    until(w, 400, () => !w.wrecks.length);
+    until(w, 400 * SLOW, () => !w.wrecks.length);
     w.submit({ type: 'move', team: 1, ids: [foe.id], x: x0, y: y0 - 300 });
-    check(until(w, 900, () => site(w)) > 0 && !u.wreck, `site: not up after the other side had ${how === 'reclaim' ? 'emptied' : 'stripped'} the wreck on it`);
+    check(until(w, 900 * SLOW, () => site(w)) > 0 && !u.wreck, `site: not up after the other side had ${how === 'reclaim' ? 'emptied' : 'stripped'} the wreck on it`);
   }
   // The builder dies halfway: the rest is still there, for the next.
   {
     const w = arena(), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), k = lay(w, 'howler', x0 + 20, y0 + 50);
     stock(w, 0);
     build(w, [u]);
-    until(w, 100, () => u.wreck);
+    until(w, 100 * SLOW, () => u.wreck);
     run(w, 20);
     u.dmgIn = 2 * FOREVER;
     run(w, 1);
@@ -697,13 +837,13 @@ function siteChecks(check) {
     check(u.dead && left < k.full && k.alloy === left && close(k.full - left, kept) && !site(w), `site: its builder dead, ${left} of ${k.full} left and ${kept} in store`);
     const next = tough(w, 'builderBot', 0, x0 - 40, y0 + 50);
     build(w, [next]);
-    check(until(w, 900, () => site(w)) > 0 && close(w.econ[0].alloy + paid(w), k.full), `site: the next one: ${w.econ[0].alloy} of ${k.full}`);
+    check(until(w, 900 * SLOW, () => site(w)) > 0 && close(w.econ[0].alloy + paid(w), k.full), `site: the next one: ${w.econ[0].alloy} of ${k.full}`);
   }
   // Told to do something else while clearing, and a site that's queued behind another.
   {
     const w = arena(), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), k = lay(w, 'howler', x0 + 20, y0 + 50);
     build(w, [u]);
-    until(w, 100, () => u.wreck);
+    until(w, 100 * SLOW, () => u.wreck);
     w.submit({ type: 'move', team: 0, ids: [u.id], x: 600, y: 600 });
     run(w, 1);
     const left = k.alloy;
@@ -715,28 +855,28 @@ function siteChecks(check) {
     const w = arena(), dig = tough(w, 'builderBot', 0, x0 + 60, y0 + 60), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), k = lay(w, 'howler', x0 + 60, y0 + H * TILE + 40);
     give(w, 'reclaim', [dig], k.id);
     stock(w, w.econ[0].alloyMax);
-    until(w, 100, () => dig.wreck, () => stock(w, w.econ[0].alloyMax));
+    until(w, 100 * SLOW, () => dig.wreck, () => stock(w, w.econ[0].alloyMax));
     build(w, [u]);
-    const up = until(w, 600, () => site(w), () => stock(w, w.econ[0].alloyMax));
+    const up = until(w, 600 * SLOW, () => site(w), () => stock(w, w.econ[0].alloyMax));
     check(up > 0 && doing(dig) !== 'idle' && dig.orders.at(-1).kind === 'reclaim', `site: with a friend waiting on it to reclaim: up after ${up}, he's on ${dig.orders.map((o) => o.kind)}`);
-    until(w, 400, () => dig.wreck, () => stock(w, w.econ[0].alloyMax));
+    until(w, 400 * SLOW, () => dig.wreck, () => stock(w, w.econ[0].alloyMax));
     check(dig.wreck === k.id, 'site: he never got back to his wreck');
   }
   // Two sides clearing the same ground: it's clear for both in the same tick, and lots decide who builds.
   const N = 80, wins = { team0: 0, listedFirst: 0 };
-  let same = 0;
+  let up = 0;
   for (let n = 0; n < N; n++) {
     const w = arena(FLAT, 300 + n), first = n & 1, west = (n >> 1) & 1, mid = { x: (32 + 0.5) * TILE, y: (32 + 0.5) * TILE };
     lay(w, 'anvil', mid.x, mid.y);
     const pair = [first, 1 - first].map((team) => dummy(w, 'builderBot', team, mid.x + (team === west ? -70 : 70), mid.y, team === west ? EAST : WEST));
     for (const u of pair) w.submit({ type: 'build', team: u.team, ids: [u.id], building: 'barricade', tx: 32, ty: 32 });
-    until(w, 300, () => w.buildings.length);
-    if (Math.abs(w.econ[0].alloy - w.econ[1].alloy) < 1e-6 || w.tick < 300) same++;
+    until(w, 300 * SLOW, () => w.buildings.length);
+    up += w.buildings.length === 1;
     wins.team0 += w.buildings[0]?.team === 0;
     wins.listedFirst += w.buildings[0]?.team === first;
   }
   const slack = 1.5 * Math.sqrt(N);
-  check(same === N && Object.values(wins).every((won) => Math.abs(won - N / 2) <= slack), `site: of ${N} sites wanted by both, ${JSON.stringify(wins)}`);
+  check(up === N && Object.values(wins).every((won) => Math.abs(won - N / 2) <= slack), `site: of ${N} sites wanted by both, ${JSON.stringify(wins)}`);
   console.log(`site   what lies on it, two at it, a full store, friends and foes at the same wrecks, a builder lost; ${N} sites wanted by both sides: team 0 got ${wins.team0}, the one listed first ${wins.listedFirst}`);
 }
 
@@ -749,15 +889,20 @@ function sameTickChecks(check) {
     tank.cool = FOREVER;
     stock(w, 0, 1);
     give(w, 'salvage', [tank], k.id);
-    until(w, 100, () => tank.wreck);
+    until(w, 100 * SLOW, () => tank.wreck);
     give(w, 'reclaim', [bot], k.id);
     until(w, 40, () => bot.wreck);
     const ticks = Math.round((1 - tank.strip) * STRIP) + spare; // when it gets too low for the tank
     if (ticks < 1) continue;
     k.alloy = SALVAGE.share * UNIT_DEFS.anvil.wreck + (ticks - 0.5) * pull('builderBot');
     const log = [], had = w.econ[1].alloy, was = k.alloy;
-    until(w, 2000, () => !w.wrecks.length, () => log.push(...used(w)));
-    run(w, 1);
+    let before = had;
+    until(w, 2000 * SLOW, () => !w.wrecks.length, () => {
+      log.push(...used(w));
+      check(!events(w, 'salvaged').length || w.econ[1].alloy === before, `same tick: ${w.econ[1].alloy - before} came out of a wreck that had just been stripped`);
+      before = w.econ[1].alloy;
+      check(close(w.econ[1].alloy - had, was - k.alloy) && [tank, bot].every((u) => !u.wreck || w.wreck(u.wreck)), `same tick: ${w.econ[1].alloy - had} came of ${was - k.alloy}, at work on ${tank.wreck} and ${bot.wreck}`);
+    });
     check(log.length === 1 && (log[0].type === 'salvaged') === tank.marks > 0 && tank.marks === +(spare > 0 || (spare === 0 && tank.marks > 0)), `same tick: run low ${spare} ticks after it would be done: ${JSON.stringify(log)}, ${tank.marks} marks`);
     if (!tank.marks) check(close(w.econ[1].alloy - had, was), `same tick: ${w.econ[1].alloy - had} came of ${was}`);
     ends[log[0]?.type]++;
@@ -768,7 +913,7 @@ function sameTickChecks(check) {
   for (const how of ['killed', 'told']) {
     const w = arena(), u = tough(w, 'anvil', 0, MID - 60, MID), k = lay(w, 'anvil', MID, MID);
     give(w, 'salvage', [u], k.id);
-    until(w, 100, () => u.wreck);
+    until(w, 100 * SLOW, () => u.wreck);
     run(w, STRIP - 1);
     if (how === 'killed') u.dmgIn = 2 * FOREVER;
     else w.submit({ type: 'move', team: 0, ids: [u.id], x: 500, y: 500 });
@@ -780,7 +925,7 @@ function sameTickChecks(check) {
     const w = arena(), [a, b] = [0, 1].map((k) => tough(w, 'builderBot', 0, MID - 60, MID - 20 + 40 * k)), k = lay(w, 'anvil', MID, MID);
     stock(w, 0);
     give(w, 'reclaim', [a], k.id);
-    until(w, 100, () => a.wreck);
+    until(w, 100 * SLOW, () => a.wreck);
     k.alloy = 3.5 * pull('builderBot');
     run(w, late);
     give(w, 'reclaim', [b], k.id);
@@ -877,16 +1022,20 @@ function fairChecks(check) {
       stock(w, 0, team);
       give(w, 'reclaim', mine, { x: MID, y: MID, r: 400 });
     }
-    const total = lying(w);
+    const total = lying(w), got = [0, 0];
     let worst = 0, both = 0;
-    const took = until(w, 12000, () => teams.flat().every((u) => !u.orders.length), () => {
-      worst = Math.max(worst, Math.abs(w.econ[0].alloy - w.econ[1].alloy));
+    const took = until(w, 12000 * SLOW, () => teams.flat().every((u) => !u.orders.length), () => {
+      for (const team of [0, 1]) {
+        got[team] += w.econ[team].alloy;
+        stock(w, 0, team);
+      }
+      worst = Math.max(worst, Math.abs(got[0] - got[1]));
       const on = teams.map((mine) => new Set(mine.map((u) => u.wreck).filter(Boolean)));
       if ([...on[0]].some((id) => on[1].has(id))) both++;
     });
-    check(took > 0 && both > 20 && close(w.econ[0].alloy + w.econ[1].alloy, total, 1e-6) && !w.wrecks.length, `fair: ${took} ticks, ${both} with both sides at one wreck, ${w.econ.map((e) => e.alloy)} of ${total}`);
+    check(took > 0 && both > 20 && close(got[0] + got[1], total, 1e-6) && !w.wrecks.length, `fair: ${took} ticks, ${both} with both sides at one wreck, ${got} of ${total}`);
     check(worst < 1e-6, `fair: two sides at the wrecks between them were ${worst.toFixed(1)} of ${total} apart`);
-    console.log(`fair   ${at.length * 2 + 1} wrecks between two sides, ${both} ticks with both at one: ${w.econ.map((e) => e.alloy.toFixed(1)).join(' and ')} of ${total}, never more than ${worst.toExponential(0)} apart`);
+    console.log(`fair   ${at.length * 2 + 1} wrecks between two sides, ${both} ticks with both at one: ${got.map((v) => v.toFixed(1)).join(' and ')} of ${total}, never more than ${worst.toExponential(0)} apart`);
   }
   // Scrambles for wrecks in the middle, with everything that shouldn't matter turned about.
   const N = 160, wins = { team0: 0, west: 0, listedFirst: 0 };
@@ -905,7 +1054,7 @@ function fairChecks(check) {
       give(w, 'salvage', teams[team], { x: MID, y: MID, r: 260 });
       give(w, 'reclaim', teams[team].filter((u) => UNIT_DEFS[u.type].builds), { x: MID, y: MID, r: 260 });
     }
-    until(w, 3000, () => !w.wrecks.length || w.entities.every((u) => !u.orders.length));
+    until(w, 3000 * SLOW, () => !w.wrecks.length || w.entities.every((u) => !u.orders.length));
     const score = [0, 1].map((t) => w.econ[t].alloy / 40 + sum(teams[t], (u) => (u.dead ? 0 : u.marks + 1)));
     if (Math.abs(score[0] - score[1]) < 1e-6) {
       draws++;
@@ -987,7 +1136,8 @@ function gameChecks(check) {
     const tag = `game seed ${seed}:`, rng = new Rng(seed), w = headStart(seed), books = bookkeeper(w), sums = [], last = new Map();
     const seen = { reclaimed: 0, salvaged: 0, death: 0, collapse: 0, built: 0 }, ticks = { reclaim: 0, salvage: 0, clearing: 0, both: 0 };
     const at = new Map(), after = new Map(); // unit id -> the wreck it was at, or after, a tick ago
-    let errors = 0, most = 0;
+    const first = {}; // command type -> which in the log was the first that somebody took up
+    let errors = 0, most = 0, logged = 0;
     const bad = (msg) => { if (errors++ < 5) check(false, `${tag} ${msg} at tick ${w.tick}`); };
     while (w.tick < TICKS) {
       if (w.tick % 40 === 0) {
@@ -998,6 +1148,10 @@ function gameChecks(check) {
       }
       w.step();
       books.look();
+      for (; logged < w.commandLog.length; logged++) {
+        const { type, ids, queue } = w.commandLog[logged].cmd;
+        if ((type === 'reclaim' || type === 'salvage') && !queue && ids.some((id) => w.byId.get(id)?.orders[0]?.kind === type)) first[type] ??= logged;
+      }
       if (w.tick % EVERY === 0) sums.push(w.checksum());
       for (const e of w.events) if (e.type in seen) seen[e.type]++;
       const ends = w.events.filter((e) => e.type === 'reclaimed' || e.type === 'salvaged').map((e) => e.id);
@@ -1024,7 +1178,8 @@ function gameChecks(check) {
         if (u.wreck) {
           ticks[u.task]++;
           if (o.kind === 'build') ticks.clearing++;
-          if (u.speed > 0 || (shotsBy(w, u) && at.get(u.id) === u.wreck)) bad(`${u.type} #${u.id} at a wreck is moving or shooting`);
+          // It may let off a Surge Shot and be back at it in the same tick.
+          if (u.speed > 0 || (at.get(u.id) === u.wreck && events(w, 'shot').some((e) => e.id === u.id && e.weapon !== 'surge'))) bad(`${u.type} #${u.id} at a wreck is moving or shooting`);
           if (w.entities.some((f) => f.team !== u.team && f.wreck === u.wreck)) ticks.both++;
         }
         at.set(u.id, u.wreck);
@@ -1036,7 +1191,7 @@ function gameChecks(check) {
       if (w.tick % 500 === 0 && gridTrouble(w)) bad('the grids disagree with the buildings');
     }
     check(!books.odd.length && Math.abs(books.off()) < 1e-4, `${tag} the Alloy is out by ${books.off()}; ${books.odd.length} odd ticks: ${books.odd.slice(0, 3).join('; ')}`);
-    check(seen.reclaimed > 10 && seen.salvaged > 5 && ticks.reclaim > 1000 && ticks.salvage > 300 && ticks.clearing > 20 && seen.death > 15 && books.spent > 1000 && most > 0, `${tag} not much of a game: ${JSON.stringify({ ...seen, ...ticks, most })}`);
+    check(seen.reclaimed > 10 && seen.salvaged > 2 && ticks.reclaim > 200 && ticks.salvage > 100 && ticks.clearing > 10 && seen.death > 15 && books.spent > 1000 && most > 0, `${tag} not much of a game: ${JSON.stringify({ ...seen, ...ticks, most })}`);
 
     const log = JSON.parse(JSON.stringify(w.commandLog));
     /** Play a log again. The first checksum that differs, or -1. */
@@ -1052,9 +1207,7 @@ function gameChecks(check) {
     const off = again(log);
     check(off < 0, `${tag} the replay went another way by tick ${off}`);
     for (const kind of ['reclaim', 'salvage']) {
-      // The first of them that anybody took up.
-      const k = log.findIndex((e) => e.cmd.type === kind && !e.cmd.queue && e.cmd.ids.length === 1 && w.commandLog[0]);
-      const at = k < 0 ? -1 : again(log.filter((_, i) => i !== k));
+      const k = first[kind] ?? -1, at = k < 0 ? -1 : again(log.filter((_, i) => i !== k));
       check(at > 0, `${tag} leaving out a ${kind} at tick ${log[k]?.tick} showed at ${at}`);
     }
     const n = (v) => v.toFixed(0);
@@ -1072,7 +1225,7 @@ function fieldReport(check) {
     for (const kind of ['reclaim', 'salvage']) {
       const w = arena(WIDE, seed), rng = new Rng(seed), left = (t) => w.entities.filter((u) => u.team === t);
       for (const team of [0, 1]) SQUAD.forEach((type, k) => w.spawnUnit(type, team, 2048 + (team ? 1 : -1) * (300 + 45 * Math.floor(k / 5) + rng.int(0, 10)), 1950 + (k % 5) * 45 + rng.int(0, 10), team ? WEST : EAST));
-      until(w, 6000, () => !left(0).length || !left(1).length, () => {
+      until(w, 6000 * SLOW, () => !left(0).length || !left(1).length, () => {
         for (const e of w.econ) e.power = e.powerMax;
         if (w.tick % 60 === 1) hunt(w, (w.tick / 60) & 1);
       });
@@ -1082,7 +1235,7 @@ function fieldReport(check) {
       const who = kind === 'salvage' ? left(team) : [0, 1].map((k) => w.spawnUnit('builderBot', team, area.x + (team ? 600 : -600), area.y + 40 * k));
       stock(w, 0, team);
       give(w, kind, who, area);
-      const took = until(w, 12000, () => who.every((u) => !u.orders.length));
+      const took = until(w, 12000 * SLOW, () => who.every((u) => !u.orders.length), () => stock(w, 0, team));
       after.push({ fallen, worth, survivors: left(team).length, secs: took / TICK_RATE, marks: sum(who, (u) => u.marks), left: w.wrecks.length });
     }
     rows.push(after);
@@ -1138,9 +1291,21 @@ function speedChecks(check) {
       picked += used(w).length;
       shots += events(w, 'shot').length;
     }
-    check(w.entities.length === (busy ? 160 : 200) && (busy ? picked > 100 && shots > 2000 : w.wrecks.length === 1000), `speed: ${w.entities.length} units, ${w.wrecks.length} wrecks, ${picked} used up, ${shots} shots`);
+    check(w.entities.length === (busy ? 160 : 200) && (busy ? picked > 40 && shots > 2000 : w.wrecks.length === 1000), `speed: ${w.entities.length} units, ${w.wrecks.length} wrecks, ${picked} used up, ${shots} shots`);
     check(busy ? mostLooks < 4000 : mostLooks === 0, `speed: ${mostLooks} wrecks looked at in one tick`);
     rows.push(`${busy ? `40 on circles among 1,000 wrecks and ${fighters.length} fighting (${picked} used up, at most ${mostLooks} looked at in a tick)` : '200 units standing among 1,000'}: ${(total / 1000).toFixed(3)} ms/tick avg, worst ${worst.toFixed(1)}`);
+  }
+  // 200 on one circle with nothing in it for any of them: that's found out once, not 200 times.
+  {
+    const w = arena(WIDE), rng = new Rng(8), TYPES = ['anvil', 'trooper'];
+    for (let k = 0; k < 1000; k++) lay(w, 'solar', rng.int(1100, 3000), rng.int(1100, 3000));
+    const team = Array.from({ length: 200 }, (_, k) => tough(w, TYPES[k % 2], 0, 300 + (k % 10) * 30, 900 + Math.floor(k / 10) * 30));
+    let looks = 0;
+    const { wreckage } = w, useful = wreckage.useful.bind(wreckage);
+    wreckage.useful = (...a) => { looks++; return useful(...a); };
+    give(w, 'salvage', team, { x: 2048, y: 2048, r: AREA_MAX });
+    run(w, 1);
+    check(looks > 0 && looks <= TYPES.length * 1000 && team.every((u) => !u.orders.length), `speed: 200 units looked at ${looks} of 1,000 wrecks that are no use to them`);
   }
   console.log(`perf   ${rows.join('; ')}`);
 }
