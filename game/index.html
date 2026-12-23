@@ -3,25 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A real-time strategy game for the browser: build a base, raise an army, and destroy their Prime before they destroy yours.">
 <title>Unnamed Annihilation</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="pages.css">
 </head>
 <body>
 <canvas id="view"></canvas>
 
-<div id="loading">
-  <div class="title">UNNAMED ANNIHILATION</div>
-  <div class="bar"><div id="loading-fill"></div></div>
-  <div id="loading-text">Loading…</div>
+<!-- Round the edges of a game. Hidden while there isn't one. -->
+<div id="game" hidden>
+  <div id="bar"></div>
+  <div id="econ"></div>
+  <div id="notices"></div>
+  <div id="panel" hidden></div>
+  <div id="tip" hidden></div>
+  <div id="finders"></div>
+  <div id="hint">Click to select, right-click to go, attack or build. <b>F1</b> shows every control</div>
+  <canvas id="minimap" title="Minimap: left-click or drag to look, right-click to move"></canvas>
+  <div id="mode" role="status" hidden></div>
+  <div id="verdict" role="status" hidden></div>
+  <pre id="debug" hidden></pre>
 </div>
 
-<pre id="debug"></pre>
-<div id="econ"></div>
-<div id="panel" hidden></div>
-<canvas id="minimap" title="Minimap: left-click or drag to look, right-click to move"></canvas>
-<div id="mode" hidden></div>
-<div id="help"><b>Select</b> left-click or drag &nbsp;·&nbsp; Shift: add &nbsp;·&nbsp; double-click: all of that type &nbsp;·&nbsp; Esc: none &nbsp;·&nbsp; <b>Wrecks</b> R: reclaim &nbsp;·&nbsp; V: salvage, then click or drag<br><b>Build</b> select a builder or a factory, then 1–9, 0, B or the panel &nbsp;·&nbsp; Shift+click: place several &nbsp;·&nbsp; drag for a line of Barricades &nbsp;·&nbsp; Delete twice: scrap a building<br><b>Order</b> right-click: move, attack, build, repair, reclaim, help a factory, or set its rally point &nbsp;·&nbsp; F: attack-move &nbsp;·&nbsp; X: stop and hold &nbsp;·&nbsp; C: Surge Shot &nbsp;·&nbsp; Shift: queue<br><b>View</b> WASD, arrows, edge or middle-drag &nbsp;·&nbsp; wheel: zoom &nbsp;·&nbsp; H: home &nbsp;·&nbsp; G: grid &nbsp;·&nbsp; M: sound &nbsp;·&nbsp; N: new map &nbsp;·&nbsp; K: enemy attacks &nbsp;·&nbsp; F3: debug</div>
+<!-- What lies over it: the start page, the menu, the result (src/ui/pages.js). -->
+<div id="pages" hidden></div>
 
+<div id="loading">
+  <div id="loading-title"></div>
+  <div class="bar"><div id="loading-fill"></div></div>
+  <div id="loading-text" role="status">Loading</div>
+</div>
+
+<noscript><p id="noscript">This game needs JavaScript, and it's switched off in this browser.</p></noscript>
 <script>
   // Browsers refuse to load JavaScript modules from file:// pages.
   if (location.protocol === 'file:') {

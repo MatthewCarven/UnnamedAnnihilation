@@ -11,6 +11,7 @@
 //   while what's armed is drawn (a line of Barricades, a circle round wrecks): press,
 //   drag, release; right click or Esc on the way calls that one off
 //   panels: what they cover, they keep (see `shield`)
+//   while a page is open over the game (`away`): nothing but onKey, and that only to ask what a key means there
 
 const EDGE = 8;          // pixels from the window edge that scroll the view
 const PAN_SPEED = 900;   // screen pixels per second
@@ -38,7 +39,7 @@ export class Input {
    * handlers: { onKey(e), onSelect(sx, sy, shift, double), onSelectBox(box, shift),
    *             onOrder({ x, y } in world units, queue, screen point or null),
    *             armed(): is an order waiting for a click?, onPlace(same as onOrder),
-   *             onDisarm(), onGesture(): any click or key, minimap,
+   *             onDisarm(), onGesture(): any click or key, minimap, away(): is a page open over the game?,
    *             drawn(): is what's armed drawn, by dragging?, onDrawStart({ x, y }),
    *             onDrawEnd({ x, y }, queue, screen point), onDrawCancel() }
    */
@@ -56,20 +57,19 @@ export class Input {
 
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3', 'Space'].includes(e.code)) e.preventDefault();
-      this.keys.add(e.code);
+      if (e.code === 'F1') e.preventDefault(); // ours, not the browser's help
       handlers.onGesture();
+      if (handlers.away()) {
+        if (!e.repeat || e.code.startsWith('Arrow')) handlers.onKey(e);
+        return;
+      }
+      // Tab as well: there's nothing in a game for it to go to, so it would leave the page, and the keys with it.
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
+      this.keys.add(e.code);
       if (!e.repeat) handlers.onKey(e);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => {
-      this.keys.clear();
-      this.mouse.inside = false;
-      this.drag = null;
-      this.press = null;
-      this.box = null;
-      this.dropDrawing();
-    });
+    addEventListener('blur', () => this.letGo());
 
     canvas.addEventListener('pointermove', (e) => {
       this.mouse.x = e.offsetX;
@@ -163,6 +163,16 @@ export class Input {
       mc.addEventListener('contextmenu', (e) => e.preventDefault());
       mc.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
     }
+  }
+
+  /** Forget every key and button held: the window has lost the keyboard, or a page has it. */
+  letGo() {
+    this.keys.clear();
+    this.mouse.inside = false;
+    this.drag = null;
+    this.press = null;
+    this.box = null;
+    this.dropDrawing();
   }
 
   /** The left button has come up: a drawing, a box or a click is done. */

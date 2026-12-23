@@ -1,11 +1,13 @@
-// Boot: build the world, bake the terrain, run the loop.
-// The simulation steps at a fixed TICK_RATE; drawing happens every animation
-// frame and interpolates between the last two ticks.
+// Boot, the loop, and the player's orders. Either the start page is up (ui/menu.js, with
+// ui/demo.js behind it) or a game is on: build the world, bake the terrain, run it.
+// The simulation steps at a fixed TICK_RATE, times the speed the player has picked; drawing
+// happens every animation frame and interpolates between the last two ticks. The opponent
+// thinks once before every step. Pages over the game (ui/pages.js) mostly stop it.
 
+import { Opponent } from './ai/opponent.js';
 import { World } from './sim/world.js';
 import { BUILDING_DEFS, SCRAP_SHARE, UNIT_DEFS } from './sim/defs.js';
 import { MAP_SIZES, TICK_MS, TICK_RATE, HEIGHT_SCALE, SEA_LEVEL } from './sim/constants.js';
-import { hashString } from './sim/rng.js';
 import { heightAt, tileIndexAt } from './sim/map.js';
 import { tableFingerprint } from './sim/fmath.js';
 import { Camera } from './render/camera.js';
@@ -13,12 +15,22 @@ import { Renderer, TEAM_COLORS } from './render/renderer.js';
 import { reclaimPace, soundness } from './render/bases.js';
 import { Minimap } from './render/minimap.js';
 import { bakeTerrain } from './render/terrain.js';
+import { Alerts, SHOW_MS } from './ui/alerts.js';
+import { comingUp, queueOf } from './ui/coming.js';
+import { controlsPage } from './ui/controls.js';
+import { Demo } from './ui/demo.js';
+import { gameMenu, outcome, resultPage } from './ui/gamePages.js';
+import { Hud, army, idleBuilders, primeOf } from './ui/hud.js';
 import { DRAG_PX, Input, shield } from './ui/input.js';
+import { StartPage, fitTitle, titleBlock } from './ui/menu.js';
+import { TITLE, addressOf, choices, randomSeed, readAddress } from './ui/options.js';
+import { Pages, calm } from './ui/pages.js';
 import { Panel, surgeText } from './ui/panel.js';
 import { Placing, plannedBuilds } from './ui/placing.js';
 import { Selection, PLAYER_TEAM } from './ui/selection.js';
 import { Sound } from './ui/sound.js';
 import { Sweep, armedUnit, salvageOf, sweepers, tellWreck } from './ui/sweep.js';
+import { Tips } from './ui/tips.js';
 import { TopBar } from './ui/topbar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -43,29 +55,42 @@ const topbar = new TopBar($('econ'), (what) => {
   say(SHORT[what], 3500);
 });
 const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap, onSweep: armSweep });
-for (const id of ['econ', 'panel']) shield($(id));
+const hud = new Hud({ bar: $('bar'), finders: $('finders'), notices: $('notices') }, TEAM_COLORS[PLAYER_TEAM], {
+  menu: openMenu, pause: togglePause, speed: nextSpeed, prime: findPrime, idle: findIdle, army: findArmy, goThere,
+});
+const tips = new Tips($('tip'));
+for (const id of ['econ', 'panel', 'bar', 'finders', 'notices', 'tip']) shield($(id));
+const pages = new Pages($('pages'), [canvas, $('game')], () => {
+  if (pages.top) input.letGo();
+});
+const demo = new Demo(renderer);
+const startPage = new StartPage({ onStart: startGame, onControls: openControls, sound });
+const alerts = new Alerts((w) => {
+  sound.cue(w.prime ? 'mayday' : 'alarm');
+  pings.push({ x: w.x, y: w.y, prime: w.prime, at: w.at });
+});
+const pings = [];          // where the minimap shows trouble: { x, y, prime, at }
 const markers = [];        // where recent orders landed: { x, y, r, t, queue, kind, id }
 const stats = { fps: 60, simMs: 0, drawMs: 0, genMs: 0, bakeMs: 0 };
 
 let world = null;
-let ready = false;
+let game = null;           // what's being played: { seed, size, foe, start } (ui/options.js), or null on the start page
+let foe = null;            // the computer's side, or null if nobody plays it
+let ready = false;         // there's a game, and it can be drawn
+let loads = 0;             // games begun: an older one still loading gives way to a newer
 let hold = false;          // test harness: freeze the loop and drive it by hand
 let armed = null;          // 'attackMove', 'surge', 'build' (see `placing`), 'reclaim' or 'salvage' (see `sweep`): waiting for a click to place it
 let notice = { text: '', until: 0 };
 let scrapping = null;      // { ids, at }: buildings the player has asked once to scrap, and when
-let showDebug = true;
+let showDebug = false;
+let paused = false;        // by the player. A page over the game can stop it as well: see `still`
+let speed = 1;
+let wasStill = false;
+let clock = 0;             // ms of play so far, as the player lived it: it stops when the game does
+let ended = null;          // once it's over: { shown: has the result been, glide }
 let acc = 0;
 let last = performance.now();
 let lastDebug = 0;
-
-const params = new URLSearchParams(location.search);
-const sizeName = MAP_SIZES[params.get('size')] ? params.get('size') : 'medium';
-
-function parseSeed(v) {
-  if (v == null || v === '') return null;
-  return /^\d+$/.test(v) ? Number(v) >>> 0 : hashString(v);
-}
-const randomSeed = () => Math.floor(Math.random() * 1e9) + 1; // UI-side choice, not sim
 
 // Wait for a paint, but don't hang if the tab is hidden (no animation frames).
 const nextPaint = () => new Promise((resolve) => {
@@ -73,57 +98,251 @@ const nextPaint = () => new Promise((resolve) => {
   setTimeout(resolve, 100);
 });
 
-/** Back to your own base, at a playable zoom. */
-function home() {
-  const s = world.map.starts[0];
+const SPEEDS = [1, 2, 3];
+const STEP_BUDGET_MS = 30; // a frame stops stepping after this long: a slow machine runs slow, it doesn't choke
+const ENDING = 95;         // ticks between the end and the result: long enough to see it happen
+const GLIDE_MS = 700;
+
+/** Is time standing still? */
+const still = () => paused || pages.stops;
+/** Can the player still order anybody about? */
+const inCharge = () => ready && !world.over?.beaten.includes(PLAYER_TEAM);
+/** Would leaving now throw a game away? */
+const atStake = () => ready && game.foe !== 'none' && !world.over;
+
+/** Go and look at a place on the map, near enough to see what's there. */
+function lookAt({ x, y }) {
   if (camera.zoom < 0.5) camera.zoom = 0.55;
-  camera.centreOn(s.x, s.y);
+  camera.centreOn(x, y);
 }
 
-async function newGame(seed) {
-  ready = false;
-  $('loading').hidden = false;
-  $('loading-fill').style.width = '0%';
-  $('loading-text').textContent = 'Generating terrain…';
-  await nextPaint();
+/** Back to your own base, at a playable zoom. */
+const home = () => lookAt(world.map.starts[PLAYER_TEAM]);
 
-  const t0 = performance.now();
-  world = new World({ seed, size: MAP_SIZES[sizeName], bases: [1 - PLAYER_TEAM] });
-  const t1 = performance.now();
-  $('loading-text').textContent = 'Painting terrain…';
-  const terrain = await bakeTerrain(world.map, (p) => {
-    $('loading-fill').style.width = `${Math.round(p * 100)}%`;
+/** Begin a game: { seed, size, foe, start }. */
+async function startGame(want) {
+  const mine = ++loads;
+  demo.hide();
+  pages.clear();
+  ready = false;
+  sound.hold();
+  $('game').hidden = true;
+  $('loading').hidden = false;
+  fitTitle(loadingTitle, 64);
+  $('loading-fill').style.width = '0%';
+  $('loading-text').textContent = want.foe === 'none' ? 'Making the map' : 'Destroy their Prime. Lose yours, and you have lost.';
+  await nextPaint();
+  if (mine !== loads) return;
+
+  const t0 = performance.now(), against = want.foe !== 'none';
+  const next = new World({
+    seed: want.seed, size: MAP_SIZES[want.size], startingForces: want.start, bases: want.start === 'army' ? [0, 1] : [], victory: against ? 'prime' : null,
   });
+  const t1 = performance.now();
+  const terrain = await bakeTerrain(next.map, (p) => {
+    if (mine === loads) $('loading-fill').style.width = `${Math.round(p * 100)}%`;
+  });
+  if (mine !== loads) return;
   stats.genMs = t1 - t0;
   stats.bakeMs = performance.now() - t1;
 
+  world = next;
+  game = { ...want };
+  foe = against ? new Opponent(world, 1 - PLAYER_TEAM, want.foe) : null;
   renderer.setTerrain(terrain, world.map);
   minimap.setTerrain(terrain, world.map);
-  selection.clear();
-  sound.hold();
-  topbar.reset();
+  history.replaceState(null, '', addressOf(game));
+  $('game').hidden = false;
+  begin();
+  $('loading').hidden = true;
+}
+
+/** Everything on screen as it is at the start of a game. */
+function begin() {
+  paused = false;
+  speed = 1;
+  clock = 0;
+  ended = null;
   scrapping = null;
+  notice.until = 0;
+  markers.length = pings.length = 0;
   disarm();
-  markers.length = 0;
+  topbar.reset();
+  alerts.reset();
+  tips.reset();
+  hud.reset();
+  $('verdict').hidden = true;
+  onResize();
   camera.setWorld(world.map.worldW, world.map.worldH);
   camera.zoom = 0.55;
   home();
-  history.replaceState(null, '', `?seed=${seed}&size=${sizeName}`);
-  $('loading').hidden = true;
+  const prime = primeOf(world);
+  selection.ids = new Set(prime ? [prime.id] : []); // so what it can build is there to be seen
   acc = 0;
   last = performance.now();
   ready = true;
+  if (foe) say('Destroy their Prime to win. Keep yours alive', 6000);
+}
+
+/** The start page, with whatever was chosen last. */
+function toStart() {
+  loads++;
+  ready = false;
+  world = game = foe = null;
+  sound.hold();
+  pages.clear();
+  $('game').hidden = true;
+  $('loading').hidden = true;
+  history.replaceState(null, '', location.pathname);
+  pages.open(startPage.el, { stops: true, onEsc: null, focus: startPage.go });
+  startPage.show();
+  startPage.el.classList.remove('ready');
+  demo.show().then((there) => { if (there) startPage.el.classList.add('ready'); });
+}
+
+const newMap = (more = {}) => startGame({ ...game, seed: randomSeed(), ...more });
+const startOver = () => startGame(game);
+
+/** Do something that throws the game away, but ask first if there's anything to lose. */
+function leaving(title, yes, does) {
+  if (!atStake()) does();
+  else pages.ask({ title, text: 'This game will be lost.', yes, no: 'Carry on with this one', onYes: does });
+}
+const askNewMap = () => leaving('Leave for a new map?', 'New map', newMap);
+
+function openControls() {
+  const { el, back } = controlsPage(() => pages.close(el));
+  if (!document.querySelector('.card.controls')) pages.open(el, { focus: back });
+}
+
+/** The game menu; after the end, the result. */
+function openMenu() {
+  if (!ready) return;
+  if (ended?.shown) {
+    openResult(false);
+    return;
+  }
+  const { el, first } = gameMenu(game, {
+    carryOn: () => {
+      pages.clear();
+      paused = false;
+    },
+    controls: openControls,
+    sound: (b, just) => {
+      if (!just) {
+        sound.toggleMute();
+        sound.cue('tick');
+      }
+      b.textContent = sound.muted ? 'Sound: off' : 'Sound: on';
+    },
+    giveUp: atStake() ? () => pages.ask({ title: 'Give up?', text: 'Your Prime goes up, and the game is lost.', yes: 'Give up', no: 'Fight on', onYes: giveUp }) : null,
+    startOver: () => leaving('Start this map over?', 'Start over', startOver),
+    newMap: askNewMap,
+    leave: () => leaving('Leave this game?', 'Leave', toStart),
+  });
+  pages.open(el, { focus: first });
+}
+
+function giveUp() {
+  pages.clear();
+  paused = false; // or it would never happen
+  world.submit({ type: 'resign', team: PLAYER_TEAM });
+}
+
+function openResult(sudden) {
+  const page = resultPage(world, game, {
+    again: startOver, newMap: () => newMap(), versus: (key) => newMap({ foe: key }), leave: toStart, look: () => pages.close(page),
+  });
+  pages.open(page, { stops: false, sudden });
+}
+
+function togglePause() {
+  if (ready) paused = !paused;
+}
+
+function nextSpeed() {
+  if (ready) speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+}
+
+// --- finding things ---
+
+/** Select these units, and nothing in hand that belonged to the others. */
+function pickOut(units) {
+  disarm();
+  selection.ids = new Set(idsOf(units));
+}
+
+function findPrime() {
+  const u = inCharge() && primeOf(world);
+  if (!u) return;
+  pickOut([u]);
+  lookAt(u);
+}
+
+/** The next idle builder after the one selected, round and round. */
+function findIdle() {
+  if (!inCharge()) return;
+  const list = idleBuilders(world), on = selection.sortedIds()[0] ?? 0;
+  const u = list.find((b) => b.id > on) ?? list[0];
+  if (!u) {
+    say('Every builder is busy');
+    return;
+  }
+  pickOut([u]);
+  lookAt(u);
+}
+
+/** Every fighting unit. If they're selected already, go to whoever is nearest the middle of them. */
+function findArmy() {
+  if (!inCharge()) return;
+  const units = army(world);
+  if (!units.length) {
+    say('No fighting units yet: a yard makes them');
+    return;
+  }
+  if (units.length === selection.ids.size && units.every((u) => selection.ids.has(u.id))) {
+    const mx = units.reduce((n, u) => n + u.x, 0) / units.length, my = units.reduce((n, u) => n + u.y, 0) / units.length;
+    lookAt(units.reduce((a, b) => (Math.hypot(b.x - mx, b.y - my) < Math.hypot(a.x - mx, a.y - my) ? b : a)));
+  }
+  pickOut(units);
+}
+
+/** Where the last warning was. */
+function goThere() {
+  const at = ready && alerts.place(world);
+  if (!at) {
+    if (ready) say('Nothing of yours has been attacked');
+    return;
+  }
+  lookAt(at);
+  alerts.last.seen = true;
 }
 
 function onKey(e) {
+  if (e.code === 'F1') {
+    e.preventDefault();
+    if ($('loading').hidden) openControls();
+    return;
+  }
+  if (pages.top) {
+    pages.key(e);
+    return;
+  }
   if (!ready) return;
   if (e.code === 'KeyH') home();
-  else if (e.code === 'KeyN') newGame(randomSeed());
+  else if (e.code === 'KeyN') askNewMap();
+  else if (e.code === 'KeyP') togglePause();
+  else if (e.code === 'KeyT') nextSpeed();
+  else if (e.code === 'KeyQ') findPrime();
+  else if (e.code === 'KeyE') findIdle();
+  else if (e.code === 'KeyZ') findArmy();
+  else if (e.code === 'Space') goThere();
   else if (e.code === 'KeyG') renderer.showGrid = !renderer.showGrid;
   else if (e.code === 'Escape') {
     if (input.dropDrawing()) return; // the line or the circle, not the tool
     if (armed) disarm();
-    else selection.clear();
+    else if (selection.ids.size) selection.clear();
+    else openMenu();
   } else if (/^(Digit|Numpad)\d$/.test(e.code)) pressNumber(Number(e.code.at(-1)) || 10, e.shiftKey);
   else if (e.code === 'KeyB') pressNumber(11, e.shiftKey);
   else if (e.code === 'Delete') askScrap();
@@ -133,14 +352,14 @@ function onKey(e) {
   else if (e.code === 'KeyR') armSweep('reclaim');
   else if (e.code === 'KeyV') armSweep('salvage');
   else if (e.code === 'KeyM') say(sound.toggleMute() ? 'Sound off' : 'Sound on');
-  else if (e.code === 'KeyK') enemyAttack();
+  else if (e.code === 'KeyK' && !foe) enemyAttack(); // against somebody, that's for them to decide
   else if (e.code === 'F3' || e.code === 'Backquote') {
     showDebug = !showDebug;
     debugEl.hidden = !showDebug;
   }
 }
 
-/** A short message above the help bar. */
+/** A short message at the bottom of the view. */
 function say(text, ms = 1600) {
   notice = { text, until: performance.now() + ms };
 }
@@ -154,11 +373,12 @@ const idsOf = (list) => list.map((x) => x.id);
  * as `look`. wreck: the one it's about. Its id is no unit's, so it says itself where it is.
  */
 function issue(type, queue, { look = type, wreck = null, ...extra }, ids = idsOf(selection.units(world))) {
-  if (!ready || !ids.length) return false;
+  if (!inCharge() || !ids.length) return false;
   if (wreck) extra.target = wreck.id;
   const ok = world.submit({ type, team: PLAYER_TEAM, ids, queue: !!queue, ...extra });
   if (ok && type !== 'stop') {
     const on = wreck ?? world.byId.get(extra.target);
+    tips.note(type);
     markers.push({ x: on ? on.x : extra.x, y: on ? on.y : extra.y, r: extra.r, t: performance.now(), queue: !!queue, kind: look, id: on && !wreck ? on.id : 0 });
   }
   return ok;
@@ -205,7 +425,7 @@ function underPointer(at) {
 
 /** Right click: attack the enemy there, help with what's there, reclaim a wreck, or move. With factories selected, set the rally point. */
 function onOrder(p, queue, at) {
-  if (!ready) return;
+  if (!inCharge()) return;
   if (!selection.units(world).length) {
     issue('rally', false, { x: p.x, y: p.y }, idsOf(selection.factories(world)));
     return;
@@ -228,6 +448,7 @@ function disarm() {
 }
 
 function armAttackMove() {
+  if (!inCharge()) return;
   const was = armed;
   disarm();
   if (!selection.units(world).length) say('Attack-move: select some units first');
@@ -259,7 +480,7 @@ const refundFor = (list) => list.reduce((n, b) => n + SCRAP_SHARE * BUILDING_DEF
 
 /** The Scrap button or the Delete key: the first press asks, a second soon after does it. */
 function askScrap() {
-  if (!ready) return;
+  if (!inCharge()) return;
   const now = performance.now(), ids = scrapIds();
   if (!ids) {
     say('Select one of your own buildings to scrap it');
@@ -279,7 +500,7 @@ function askScrap() {
 
 /** Start placing a building; the same one again puts it away. */
 function armBuild(type) {
-  if (!ready) return;
+  if (!inCharge()) return;
   const same = armed === 'build' && placing.type === type;
   disarm();
   if (same) return;
@@ -311,7 +532,7 @@ function placeBuilding(p, queue) {
 
 /** Reclaim (R) or Salvage (V): wait for a click on a wreck, or a circle dragged round some; the same again puts it away. */
 function armSweep(kind) {
-  if (!ready) return;
+  if (!inCharge()) return;
   const was = armed, units = selection.units(world);
   disarm();
   if (was === kind) return;
@@ -378,9 +599,11 @@ function endLine(p, queue) {
 
 /** Add units to the selected factories' queues, one at a time to whichever has least to do; or take the last ones off. */
 function make(type, count) {
-  if (!ready) return;
+  if (!inCharge()) return;
+  const coming = comingUp(world, PLAYER_TEAM);
   const yards = selection.factories(world).filter((b) => b.built >= 1 && BUILDING_DEFS[b.type].builds.includes(type))
-    .map((b) => ({ id: b.id, has: b.queue.filter((t) => t === type).length, length: b.queue.length, add: 0 }));
+    .map((b) => ({ id: b.id, queue: queueOf(coming, b) }))
+    .map(({ id, queue }) => ({ id, has: queue.filter((t) => t === type).length, length: queue.length, add: 0 }));
   if (!yards.length) return;
   for (let k = 0; k < Math.abs(count); k++) {
     if (count > 0) {
@@ -408,6 +631,7 @@ function surgers() {
 }
 
 function armSurge() {
+  if (!inCharge()) return;
   const primes = surgers(), was = armed;
   disarm();
   if (was === 'surge') return;
@@ -440,19 +664,20 @@ function onPlace(p, queue, at) {
   if (!queue) disarm();
 }
 
-/** Until there's an AI (M4): send everything the enemy has at the player's base. */
+/** With nobody on the other side, for trying things out: send everything they have at the player's base. */
 function enemyAttack() {
   const s = world.map.starts[PLAYER_TEAM], team = 1 - PLAYER_TEAM;
   const ids = world.entities.filter((u) => u.team === team).map((u) => u.id);
-  if (world.submit({ type: 'attackMove', team, ids, x: s.x, y: s.y })) say('Enemy squad sent at your base');
+  if (world.submit({ type: 'attackMove', team, ids, x: s.x, y: s.y })) say('The other side is on its way to your base', 2500);
 }
 
 const input = new Input(canvas, camera, {
   onKey,
-  onSelect: (sx, sy, shift, double) => ready && selection.click(world, camera, sx, sy, shift, double),
-  onSelectBox: (box, shift) => ready && selection.box(world, camera, box, shift),
+  onSelect: (sx, sy, shift, double) => inCharge() && selection.click(world, camera, sx, sy, shift, double),
+  onSelectBox: (box, shift) => inCharge() && selection.box(world, camera, box, shift),
   onOrder,
   armed: () => armed !== null,
+  away: () => pages.top !== null,
   onPlace,
   onDisarm: disarm,
   onGesture: () => sound.unlock(),
@@ -470,11 +695,12 @@ const input = new Input(canvas, camera, {
   },
 });
 
+const loadingTitle = titleBlock($('loading-title'));
 function onResize() {
   renderer.resize(innerWidth, innerHeight);
   camera.setView(innerWidth, innerHeight);
   minimap.resize(Math.round(Math.min(220, Math.max(140, Math.min(innerWidth, innerHeight) * 0.24))));
-  modeEl.style.bottom = `${$('help').offsetHeight + 18}px`;
+  if (pages.has(startPage.el)) startPage.resize();
 }
 
 const PROMPTS = {
@@ -524,13 +750,20 @@ function drawAll(alpha, now) {
   const under = pointing ? underPointer(input.mouse) : null;
   const wreck = pointing && !sweep.circle ? wreckUnder(input.mouse, under) : null;
   const plans = armed === 'build' || selection.builders(world).length ? plannedBuilds(world, PLAYER_TEAM) : [];
+  const lived = clock + acc / speed; // between ticks as well, or what goes by it would jerk
+  while (pings.length && lived - pings[0].at > SHOW_MS) pings.shift();
   renderer.draw(world, camera, alpha, now, {
     selected: selection.ids, markers, box: input.box, hover: under?.wreck ? null : under, armed, ghost: placing.ghost, line: placing.line, plans, team: PLAYER_TEAM,
-    wreck, circle: sweep.circle, panel: panel.corner,
+    wreck, circle: sweep.circle, panel: panel.corner, coming: comingUp(world, PLAYER_TEAM)?.orders,
   });
-  minimap.draw(world, camera, selection.ids);
-  topbar.update(world.econ[PLAYER_TEAM], windNow(), now, reclaimPace(world, PLAYER_TEAM));
+  minimap.draw(world, camera, selection.ids, pings.map((p) => ({ ...p, age: lived - p.at })), calm());
+  topbar.update(world.econ[PLAYER_TEAM], windNow(), lived, reclaimPace(world, PLAYER_TEAM));
   updatePanel(now);
+  const { last: warned } = alerts;
+  hud.update(world, {
+    paused, speed, over: world.over, beaten: !inCharge(), underFire: alerts.primeUnderFire(clock),
+    warning: warned && !warned.seen && !world.over && lived - warned.at < SHOW_MS ? warned : null,
+  });
   // A place it can't go says so there and then; that matters more than how to cancel.
   const text = now < notice.until ? notice.text : armed ? prompt() : '';
   if (modeEl.textContent !== text) modeEl.textContent = text;
@@ -539,10 +772,69 @@ function drawAll(alpha, now) {
 
 /** One tick of the game, and everything that follows from it on screen. */
 function stepWorld(quiet = false) {
+  if (foe && !world.over?.beaten.includes(foe.team)) think();
   world.step();
+  clock += TICK_MS / speed;
   renderer.effects.consume(world);
   selection.prune(world);
+  alerts.look(world, camera, clock);
+  tips.step(world, selection, clock);
   if (!quiet) sound.play(world, camera);
+  if (world.over) afterEnd();
+}
+
+/** The opponent's turn. If it trips up, say so for whoever is looking, and go on: a frozen game is worse than a slow-witted foe. */
+function think() {
+  try {
+    foe.think();
+  } catch (e) {
+    const what = String(e?.message ?? e);
+    if (!tripped.has(what)) console.error('The opponent tripped up:', e);
+    tripped.add(what);
+  }
+}
+const tripped = new Set();
+
+const VERDICTS = {
+  win: { prime: 'Their Prime has fallen', resigned: 'They have given up' },
+  loss: { prime: 'Your Prime has fallen', resigned: 'You have given up' },
+  draw: { prime: 'Both Primes have fallen', resigned: 'Both sides have given up' },
+};
+
+/** It's over. First a moment to see it: at normal speed, looking at the Prime that fell. Then the result. */
+function afterEnd() {
+  const { over } = world;
+  if (!ended) {
+    ended = { shown: false, glide: null };
+    speed = 1;
+    disarm();
+    if (!inCharge()) selection.clear();
+    $('verdict').textContent = VERDICTS[outcome(over)][over.why];
+    $('verdict').hidden = false;
+    const fell = world.events.filter((e) => e.type === 'death' && e.unit === 'prime' && over.beaten.includes(e.team)).sort((a, b) => a.team - b.team)[0];
+    if (fell && !nearMiddle(fell)) ended.glide = { x0: camera.x, y0: camera.y, x: fell.x, y: fell.y, t: 0 };
+  }
+  if (ended.shown || world.tick < over.tick + ENDING) return;
+  ended.shown = true;
+  $('verdict').hidden = true;
+  sound.cue({ win: 'victory', loss: 'defeat', draw: 'standoff' }[outcome(over)]);
+  openResult(true);
+}
+
+/** Is a place well inside the view? */
+function nearMiddle({ x, y }) {
+  const p = camera.worldToScreen(x, y);
+  return Math.abs(p.x / camera.viewW - 0.5) < 0.35 && Math.abs(p.y / camera.viewH - 0.5) < 0.32;
+}
+
+/** Carry the view over to where the Prime fell. */
+function glide(dt) {
+  const g = ended?.glide;
+  if (!g) return;
+  g.t = calm() ? 1 : Math.min(1, g.t + dt / GLIDE_MS);
+  const k = g.t * g.t * (3 - 2 * g.t);
+  camera.centreOn(g.x0 + (g.x - g.x0) * k, g.y0 + (g.y - g.y0) * k);
+  if (g.t >= 1) ended.glide = null;
 }
 addEventListener('resize', onResize);
 onResize();
@@ -554,7 +846,7 @@ function updateDebug(now) {
   const lines = [
     `${stats.fps.toFixed(0)} fps   sim ${stats.simMs.toFixed(2)} ms   draw ${stats.drawMs.toFixed(2)} ms`,
     `tick ${world.tick} (${TICK_RATE}/s)   checksum ${world.checksum().toString(16)}`,
-    `seed ${world.seed}   ${sizeName} ${m.W}×${m.H}   gen ${stats.genMs.toFixed(0)} ms   bake ${stats.bakeMs.toFixed(0)} ms`,
+    `seed ${world.seed}   ${game.size} ${m.W}×${m.H}   gen ${stats.genMs.toFixed(0)} ms   bake ${stats.bakeMs.toFixed(0)} ms`,
     `zoom ${camera.zoom.toFixed(2)}   wind ${(world.wind ?? 0).toFixed(1)} (${m.wind.min}–${m.wind.max})   water ${(m.waterFraction * 100).toFixed(0)}%`,
     `units ${world.entities.length}   buildings ${world.buildings.length}   selected ${selection.ids.size}   flow fields ${world.fields.built}`,
     `shots ${world.shots.length}   wrecks ${world.wrecks.length}   effects ${renderer.effects.bits.length}   sound ${sound.muted ? 'off' : sound.ctx ? 'on' : 'waiting for a click'}`,
@@ -577,18 +869,27 @@ function runFrame(now) {
   let dt = now - last;
   last = now;
   if (dt > 250) dt = 250; // after a stall, don't try to catch up for seconds
+  if (demo.on) demo.frame(dt, now, innerWidth, innerHeight, startPage.form.getBoundingClientRect().right);
   if (!ready) return;
 
-  input.update(dt / 1000);
-  const s0 = performance.now();
-  acc += dt;
-  let steps = 0;
-  while (acc >= TICK_MS && steps < 5) {
-    stepWorld();
-    acc -= TICK_MS;
-    steps++;
+  if (!pages.top) input.update(dt / 1000);
+  const s0 = performance.now(), stop = still();
+  if (stop !== wasStill) {
+    wasStill = stop;
+    if (stop) sound.hold();
+    document.body.classList.toggle('still', stop);
   }
-  if (acc >= TICK_MS) acc = 0;
+  if (!stop) {
+    acc += dt * speed;
+    let steps = 0;
+    while (acc >= TICK_MS && (!steps || performance.now() - s0 < STEP_BUDGET_MS)) {
+      stepWorld();
+      acc -= TICK_MS;
+      steps++;
+    }
+    if (acc >= TICK_MS) acc %= TICK_MS; // it can't keep up: let the time go
+    glide(dt);
+  }
   const s1 = performance.now();
   renderer.hoverTile = -1;
   if (showDebug && input.mouse.inside) {
@@ -597,7 +898,7 @@ function runFrame(now) {
   }
   updateDebug(now);
   drawAll(acc / TICK_MS, now);
-  sound.whine(world, camera);
+  if (!stop) sound.whine(world, camera);
   const s2 = performance.now();
 
   if (dt > 0) stats.fps += (1000 / dt - stats.fps) * 0.05;
@@ -622,15 +923,50 @@ window.UA = {
   input,
   stats,
   sound,
-  newGame,
+  /** Begin a game: { seed (a number), size, foe, start }, as in the address. What's left out is as usual. Resolves once it's on. */
+  start: (want = {}) => startGame({ seed: want.seed ?? randomSeed(), ...choices(want) }),
+  /** The same game on another map. */
+  newGame: (seed) => newMap({ seed }),
+  /** The start page. */
+  toStart,
+  /** What's being played, { seed, size, foe, start }, or null. */
+  get game() { return game; },
+  /** The computer's side, or null. */
+  get foe() { return foe; },
+  /** Stop time, or let it go on; without an argument, say which. */
+  pause(on) { if (on !== undefined) paused = on; return paused; },
+  /** Set the speed, 1 to 3; without an argument, say which. */
+  speed(n) { if (SPEEDS.includes(n)) speed = n; return speed; },
+  /** ms of play so far, as the player lived it. */
+  get clock() { return clock; },
+  alerts,
+  tips,
+  pages,
+  demo,
+  startPage,
   placing,
   sweep,
   topbar,
   panel,
   get armed() { return armed; },
   hold(on) { hold = on; last = performance.now(); if (on) sound.hold(); },
-  step(n = 1) { for (let i = 0; i < n; i++) stepWorld(true); },
+  /** One frame of the real loop, dt ms after the last: input, steps, drawing. */
+  frame(dt = 16) {
+    last = performance.now() - dt;
+    runFrame(last + dt);
+  },
+  /** Steps whatever is on, the opponent's thinking included; paused or not. On the start page, what's behind it. */
+  step(n = 1) {
+    for (let i = 0; i < n; i++) {
+      if (ready) stepWorld(true);
+      else if (demo.world) demo.step();
+    }
+  },
   draw(alpha = 0) {
+    if (!ready) {
+      demo.frame(0, performance.now(), innerWidth, innerHeight, startPage.form.getBoundingClientRect().right);
+      return;
+    }
     lastDebug = 0;
     topbar.next = 0;
     panel.refresh();
@@ -694,5 +1030,8 @@ window.UA = {
   fmathFingerprint: tableFingerprint,
 };
 
-newGame(parseSeed(params.get('seed')) ?? randomSeed());
+document.title = TITLE;
+const asked = readAddress(location.search);
+if (asked) startGame(asked);
+else toStart();
 requestAnimationFrame(frame);

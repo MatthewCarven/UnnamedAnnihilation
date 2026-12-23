@@ -1,3 +1,5 @@
+/* The game itself: the map, and what's round its edges. Pages that lie over it are in pages.css. */
+
 html, body {
   margin: 0;
   height: 100%;
@@ -16,7 +18,7 @@ html, body {
 
 #debug {
   position: fixed;
-  top: 8px;
+  bottom: 96px;
   left: 8px;
   margin: 0;
   padding: 6px 9px;
@@ -29,44 +31,204 @@ html, body {
   pointer-events: none;
 }
 
-#help {
-  position: fixed;
-  bottom: 8px;
-  left: 8px;
-  max-width: calc(100vw - 240px);
-  box-sizing: border-box;
-  padding: 4px 10px;
-  background: rgba(6, 9, 14, 0.6);
-  border-radius: 4px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #8fa0b4;
-  pointer-events: none;
-}
-
-#help b {
-  display: inline-block;
-  min-width: 42px;
-  font-weight: 600;
-  color: #c3d0df;
-}
-
-/* Its height above the help bar is set in main.js: the help wraps on narrow windows. */
 #mode {
   position: fixed;
-  bottom: 98px;
+  bottom: 88px;
   left: 50%;
-  max-width: calc(100vw - 480px);
+  width: max-content;
+  max-width: calc(100vw - 420px);
+  box-sizing: border-box;
   text-align: center;
   transform: translateX(-50%);
   padding: 5px 14px;
-  background: rgba(6, 9, 14, 0.8);
+  background: rgba(6, 9, 14, 0.86);
   border: 1px solid rgba(255, 196, 107, 0.45);
   border-radius: 4px;
   font-size: 13px;
   letter-spacing: 0.02em;
   color: #ffd9a0;
   pointer-events: none;
+}
+
+/* Said across the map when it's over, until the result is up. */
+#verdict {
+  position: fixed;
+  top: 24%;
+  left: 0;
+  right: 0;
+  padding: 14px 0 16px;
+  background: linear-gradient(90deg, transparent, rgba(6, 9, 14, 0.85) 25% 75%, transparent);
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  line-height: 1.1;
+  text-align: center;
+  text-transform: uppercase;
+  color: #ffffff;
+  pointer-events: none;
+}
+
+/* --- the menu, pause, speed and clock, top left --- */
+
+#bar { position: fixed; top: 8px; left: 8px; display: flex; align-items: center; gap: 4px; user-select: none; }
+
+#bar button, #finders .finder, #notices .warning, #tip button {
+  box-sizing: border-box;
+  background: rgba(6, 9, 14, 0.84);
+  border: 1px solid rgba(120, 150, 190, 0.38);
+  border-radius: 4px;
+  font: 600 12px/1.2 system-ui, sans-serif;
+  color: #d5dfea;
+  cursor: pointer;
+}
+
+#bar button { height: 30px; padding: 0 10px; }
+#bar button:hover, #finders .finder:hover, #tip button:hover { background: rgba(46, 62, 86, 0.95); border-color: rgba(160, 190, 230, 0.7); }
+#bar button:active, #finders .finder:active, #tip button:active { background: rgba(80, 108, 146, 0.95); }
+#bar .speedButton { min-width: 38px; padding: 0 6px; font-variant-numeric: tabular-nums; }
+#bar button.on { border-color: #ffc46b; color: #ffd9a0; }
+#bar .pauseButton { width: 34px; padding: 0; display: grid; place-items: center; }
+#bar .sign { width: 11px; height: 12px; box-sizing: border-box; border: solid #d5dfea; border-width: 0 4px; }
+#bar .on .sign { width: 0; height: 0; border-color: transparent transparent transparent #ffd9a0; border-width: 7px 0 7px 12px; }
+
+#bar .clock {
+  height: 30px;
+  min-width: 52px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  background: rgba(6, 9, 14, 0.84);
+  border: 1px solid rgba(120, 150, 190, 0.2);
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 28px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: #d5dfea;
+}
+
+/* --- finding things, bottom left --- */
+
+#finders { position: fixed; left: 8px; bottom: 30px; display: flex; gap: 5px; user-select: none; }
+#finders .finder { position: relative; display: flex; align-items: center; gap: 7px; height: 44px; padding: 0 28px 0 5px; text-align: left; }
+#finders .pic { flex: none; width: 32px; height: 32px; background: rgba(120, 124, 96, 0.32); border-radius: 3px; }
+#finders .pic canvas { display: block; }
+#finders .text { display: block; }
+#finders .name, #finders .more { display: block; line-height: 15px; white-space: nowrap; }
+#finders .more { font-weight: 400; font-variant-numeric: tabular-nums; color: #aebccc; }
+#finders .prime .text { width: 126px; }
+#finders .prime .more { font-size: 11px; line-height: 13px; }
+#finders .prime .meter { display: block; height: 5px; margin: 1px 0; }
+#finders .prime .meter span { display: block; width: 0; height: 100%; border-radius: 2px; background: #6fe07f; }
+#finders .idle .text { min-width: 74px; }
+#finders .army .text { min-width: 34px; }
+#finders .some .more { font-weight: 700; color: #ffd98a; }
+#finders .off { color: #9fb0c4; }
+#finders .off .pic { opacity: 0.45; }
+
+/* Being hit: amber, a heavier edge, and it says so. Badly hurt: striped as well. */
+#finders .prime.hit { border-color: #ffc46b; box-shadow: 0 0 0 2px rgba(255, 196, 107, 0.55); color: #ffe2b4; }
+#finders .prime.hit .meter span { background: #ffc46b; }
+#finders .prime.bad { background: repeating-linear-gradient(-55deg, #55170f 0 9px, #3a0f0a 9px 18px); border-color: #ff6a55; color: #ffe0d8; }
+#finders .prime.bad .meter span { background: #ff8a74; }
+#finders .prime.bad .more { color: #ffd2c8; }
+
+#finders kbd, #notices kbd {
+  min-width: 15px;
+  box-sizing: border-box;
+  padding: 0 4px;
+  border: 1px solid rgba(160, 185, 215, 0.55);
+  border-radius: 3px;
+  font: 600 11px/14px system-ui, sans-serif;
+  text-align: center;
+  color: #dbe5ee;
+}
+#finders kbd { position: absolute; top: 5px; right: 5px; }
+
+#hint {
+  position: fixed;
+  left: 8px;
+  bottom: 6px;
+  padding: 1px 8px;
+  background: rgba(6, 9, 14, 0.66);
+  border-radius: 3px;
+  font-size: 12px;
+  color: #b4c2d2;
+  pointer-events: none;
+}
+#hint b { font-weight: 600; color: #e6edf5; }
+
+/* --- under the top bar: "Paused", and warnings --- */
+
+#notices {
+  position: fixed;
+  top: 104px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 12px;
+  background: rgba(6, 9, 14, 0.88);
+  border: 1px solid rgba(160, 190, 230, 0.6);
+  border-radius: 4px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: #d5dfea;
+}
+.notice.paused b { letter-spacing: 0.14em; text-transform: uppercase; color: #ffffff; }
+
+#notices .warning { height: 34px; background: rgba(44, 26, 4, 0.94); border: 1px solid #ffc46b; border-left-width: 5px; font-size: 14px; color: #ffe7c2; pointer-events: auto; }
+#notices .warning::before { content: '!'; width: 17px; border: 1.5px solid; border-radius: 50%; font-weight: 800; line-height: 16px; text-align: center; }
+#notices .warning:hover { background: rgba(84, 52, 10, 0.96); }
+#notices .warning .goThere { margin-left: 6px; font-size: 12px; font-weight: 400; color: #ffd9a0; }
+#notices .warning.grave { background: rgba(84, 16, 10, 0.95); border-color: #ff8a74; color: #ffe6e0; }
+#notices .warning.grave .goThere { color: #ffd2c8; }
+.aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* --- hints for a first game --- */
+
+#tip {
+  position: fixed;
+  top: 46px;
+  left: 8px;
+  width: 210px;
+  box-sizing: border-box;
+  padding: 8px 10px 9px;
+  background: rgba(8, 20, 40, 0.92);
+  border: 1px solid #5f93dc;
+  border-left-width: 4px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #e3ecf7;
+}
+#tip p { margin: 0; }
+#tip .go { display: flex; gap: 5px; margin-top: 7px; }
+#tip button { height: 24px; padding: 0 8px; font-weight: 400; }
+
+/* The window edge says it too while the game is paused, and nothing throbs. */
+.still #view { box-shadow: none; }
+.still #econ * , .still #econ { animation-play-state: paused; }
+
+@media (prefers-reduced-motion: no-preference) {
+  #notices .warning { animation: drop 0.18s ease-out; }
+  #tip { animation: slide 0.2s ease-out; }
+}
+
+@keyframes drop {
+  from { opacity: 0; transform: translateY(-8px); }
+}
+
+@keyframes slide {
+  from { opacity: 0; transform: translateX(-10px); }
 }
 
 #minimap {
@@ -215,15 +377,13 @@ html, body {
   .guns.short { animation: none; }
 }
 
-/* No room for the debug box beside the top bar: put it underneath. */
-@media (max-width: 1420px) {
-  #debug { top: 78px; }
-}
-
-/* Nor for the wide build panel: the bar moves over, to the middle of what the panel leaves. */
+/*
+ * Room for the wide build panel on the right, and the menu and clock on the left: the bar moves over in
+ * a window too narrow for all three round the middle, and what hangs under it moves too.
+ */
 @media (max-width: 1110px) {
-  #econ { left: calc((100vw - 316px) / 2); }
-  #debug { top: 98px; } /* below the guns' strip, which now hangs above it */
+  #econ { left: auto; right: 316px; transform: none; }
+  #notices { left: calc(100vw - 316px - 239px); }
 }
 
 /* --- the build panel --- */
@@ -380,40 +540,4 @@ html, body {
 #panel .scrap .fuse { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(255, 120, 70, 0.38); }
 #panel .scrap.asked { background: rgba(92, 36, 14, 0.8); border-color: #ff9a62; font-weight: 600; color: #ffe6d4; }
 
-#loading {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  z-index: 10;
-  background: #080b10;
-}
-
 [hidden] { display: none !important; }
-
-#loading .title {
-  font: 600 26px/1 system-ui, sans-serif;
-  letter-spacing: 0.32em;
-  color: #dfe7f1;
-}
-
-#loading .bar {
-  width: 320px;
-  height: 6px;
-  background: #1a2230;
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-#loading-fill {
-  width: 0;
-  height: 100%;
-  background: linear-gradient(90deg, #3d8bff, #8ab8ff);
-}
-
-#loading-text {
-  color: #7d8da1;
-}

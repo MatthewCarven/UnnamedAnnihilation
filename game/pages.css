@@ -1,0 +1,329 @@
+/* The pages that lie over the game: start, menu, Controls, questions, result, and
+   the loading screen. What's round the edges of a game is in style.css. */
+
+:root {
+  --line: rgba(120, 150, 190, 0.32);
+  --line-strong: #7f9cc4;
+  --steel: #cfd8e3;
+  --bright: #f2f6fb;
+  --quiet: #9fb0c4;
+  --amber: #ffc46b;
+  --blue: #3d8bff;
+}
+
+#pages { position: fixed; inset: 0; z-index: 20; }
+
+.page {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  outline: none;
+  user-select: none;
+}
+
+.page.over { display: flex; background: rgba(5, 8, 12, 0.62); }
+.page p { margin: 0; }
+
+/* It opened by itself, over a game somebody is clicking in: what they click next wasn't meant for it. */
+.page.sudden * { pointer-events: none; }
+
+.page h2, .page h3, .page legend {
+  margin: 0;
+  padding: 0;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--bright);
+}
+
+.page h2 { font-size: 20px; }
+.page h3, .page legend { font-size: 0.92em; color: #b9c9dd; }
+.page fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+
+/* --- buttons --- */
+
+.page button {
+  min-height: 32px;
+  padding: 0 14px;
+  background: rgba(40, 54, 74, 0.75);
+  border: 1px solid rgba(140, 170, 210, 0.45);
+  border-radius: 4px;
+  font: 600 1em/1.2 system-ui, sans-serif;
+  color: #e3ebf4;
+  cursor: pointer;
+}
+
+.page button:hover { background: rgba(62, 84, 114, 0.95); border-color: #a9c2e2; }
+.page button:active { background: rgba(80, 108, 146, 1); }
+.page button.main { background: #1c57b4; border-color: #8ab8ff; color: #ffffff; }
+.page button.main:hover { background: #2566ca; }
+.page button.danger { border-color: rgba(255, 154, 98, 0.75); color: #ffd3b8; }
+.page button.danger:hover { background: rgba(110, 44, 18, 0.9); border-color: #ff9a62; }
+
+.page button:focus-visible, .page input:focus-visible, .page .pick:has(input:focus-visible) {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.page .go { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* --- the title: heavy letters with a cut through them, like a stencil on a hull --- */
+
+.gameTitle { margin: 0; font-weight: 400; line-height: 1; color: var(--steel); text-transform: uppercase; }
+
+.gameTitle .small {
+  display: block;
+  margin: 0 0 0.35em 0.15em;
+  font-size: 1.15em;
+  font-weight: 600;
+  letter-spacing: 0.62em;
+  color: #a9c2e2;
+}
+
+.gameTitle .big {
+  display: inline-block;
+  font-weight: 800;
+  line-height: 0.86;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: transparent;
+  background: linear-gradient(#ffffff 0 52%, transparent 52% 56.5%, #7ea6de 56.5%, #4d7fca);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+@media (forced-colors: active) {
+  .gameTitle .big { color: CanvasText; background: none; }
+}
+
+/* --- the start page --- */
+
+.start { background: linear-gradient(90deg, rgba(5, 8, 12, 0.72), rgba(5, 8, 12, 0.28) 62%, rgba(5, 8, 12, 0.1)); }
+
+/* Until there's something to see behind it, and then it fades in. */
+.start::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: #080b10;
+  transition: opacity 1.2s;
+}
+.start.ready::before { opacity: 0; }
+
+.start .sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1.05em;
+  width: 35.5em;
+  max-width: 100vw;
+  min-height: 100%;
+  margin-left: clamp(0px, 4vw, 90px);
+  padding: 1.5em 1.8em 1.3em;
+  box-sizing: border-box;
+  justify-content: center;
+  background: rgba(7, 10, 15, 0.86);
+  border: solid var(--line);
+  border-width: 0 1px;
+  font-size: clamp(13px, min(0.84vw, 1.52vh), 19px);
+}
+
+/* A stripe down the edge, as on the machines: it's a hazard, this side of the page. */
+.start .sheet::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -7px;
+  width: 6px;
+  background: repeating-linear-gradient(-45deg, var(--amber) 0 7px, #14181f 7px 14px);
+  opacity: 0.75;
+}
+
+.start .pitch { font-size: 1.05em; line-height: 1.45; color: var(--steel); }
+
+.mapChoice { display: grid; grid-template-columns: 13em 1fr; gap: 0 1.2em; }
+.mapChoice legend { margin-bottom: 0.45em; }
+.mapChoice canvas {
+  display: block;
+  width: 13em;
+  height: 13em;
+  box-sizing: border-box;
+  background: #0d131b;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  transition: opacity 0.2s;
+}
+.mapChoice canvas.stale { opacity: 0.45; }
+.mapChoice .side { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+.mapChoice .side legend { margin: 0 0 0.3em; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--quiet); }
+
+.picks legend { margin-bottom: 0.45em; }
+.picks .row { display: flex; gap: 0.4em; }
+.picks .about, .start .facts { margin-top: 0.4em; font-size: 0.95em; line-height: 1.35; color: var(--quiet); }
+.mapChoice .picks .about { min-height: 2.7em; }
+
+.pick { position: relative; flex: 1; min-width: 0; border-radius: 4px; cursor: pointer; }
+.pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+
+.pick span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: 2.35em;
+  padding: 0 0.3em;
+  box-sizing: border-box;
+  background: rgba(40, 54, 74, 0.5);
+  border: 1px solid rgba(140, 170, 210, 0.35);
+  border-radius: 4px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #c6d2e0;
+}
+
+/* The one that's on has its lamp lit, a bar under it and brighter words, not only another colour. */
+.pick span::before {
+  content: '';
+  flex: none;
+  width: 0.5em;
+  height: 0.5em;
+  box-sizing: border-box;
+  border: 1px solid #8fa5c0;
+  transform: rotate(45deg);
+}
+.pick:hover span { background: rgba(62, 84, 114, 0.8); }
+.pick input:checked + span { background: rgba(28, 74, 148, 0.75); border-color: #8ab8ff; box-shadow: inset 0 -3px 0 #8ab8ff; color: #ffffff; }
+.pick input:checked + span::before { background: #ffffff; border-color: #ffffff; }
+
+.seed label { display: block; margin-bottom: 0.3em; color: var(--quiet); }
+.seed .line { display: flex; gap: 0.4em; }
+.seed input {
+  flex: 1;
+  min-width: 0;
+  height: 2.35em;
+  padding: 0 0.6em;
+  box-sizing: border-box;
+  background: #0b1017;
+  border: 1px solid rgba(140, 170, 210, 0.45);
+  border-radius: 4px;
+  font: 600 1em/1 ui-monospace, Consolas, monospace;
+  color: var(--bright);
+  user-select: text;
+}
+.seed button { min-height: 0; height: 2.35em; padding: 0 0.8em; }
+
+.start .go { margin-top: 0.2em; }
+.start .go button { min-height: 2.9em; }
+.start .go .main { flex: 1; font-size: 1.15em; letter-spacing: 0.1em; text-transform: uppercase; }
+.start .go .mute { min-width: 7.6em; }
+
+/* --- cards over a game --- */
+
+.card {
+  margin: auto;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  padding: 18px 20px 20px;
+  background: rgba(8, 12, 18, 0.95);
+  border: 1px solid var(--line-strong);
+  border-top: 3px solid var(--line-strong);
+  border-radius: 4px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.card .what { margin-top: 3px; font-size: 13px; color: var(--quiet); }
+.card.menu { width: 356px; }
+.list-of-buttons { display: flex; flex-direction: column; gap: 7px; margin-top: 14px; }
+.list-of-buttons button { min-height: 38px; }
+.list-of-buttons .danger { margin-top: 8px; }
+.card.ask { width: 380px; border-top-color: var(--amber); }
+.card.ask p { margin: 8px 0 16px; }
+
+/* --- Controls --- */
+
+.card.controls { width: 1000px; padding: 14px 18px 16px; font-size: 12.5px; line-height: 1.36; }
+.controls .head { display: flex; align-items: center; justify-content: space-between; }
+.controls dl { margin: 0; }
+.controls dt { font-weight: 600; color: var(--bright); }
+.controls dd { margin: 0; color: #c0cddc; }
+.controls .how { display: grid; grid-template-columns: 1fr 1.9fr 1.3fr; gap: 16px; margin: 8px 0 12px; padding: 8px 12px; background: rgba(61, 139, 255, 0.1); border-left: 3px solid var(--blue); }
+.controls .groups { columns: 3; column-gap: 24px; }
+.controls section { break-inside: avoid; margin-bottom: 12px; }
+.controls h3 { margin-bottom: 4px; padding-bottom: 2px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--amber); }
+.controls section dl > div { display: grid; grid-template-columns: 98px 1fr; gap: 8px; padding: 1.5px 0; }
+
+@media (max-width: 860px) {
+  .controls .how { grid-template-columns: 1fr; gap: 6px; }
+  .controls .groups { columns: 2; }
+}
+
+@media (max-width: 600px) {
+  .controls .groups { columns: 1; }
+}
+
+/* --- the result --- */
+
+.result .card { width: 640px; padding: 20px 26px 24px; text-align: center; }
+.verdict { line-height: 1.05; }
+.page .verdict { font-size: 52px; font-weight: 800; letter-spacing: 0.16em; margin-right: -0.16em; }
+.result .why { margin-top: 6px; font-size: 16px; color: var(--steel); }
+.result.win .card { border-top-color: #7dff9a; }
+.result.win .verdict { color: #a9ffbd; }
+.result.loss .card { border-top-color: #ff8a5c; }
+.result.loss .verdict { color: #ffb08e; }
+.result .go { justify-content: center; margin-top: 18px; }
+.result .go button { min-height: 36px; }
+
+.tally { width: 100%; margin-top: 14px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tally th { font-weight: 400; color: var(--steel); }
+.tally thead th { padding-bottom: 4px; font-weight: 700; color: var(--bright); }
+.tally tbody th { width: 178px; }
+.tally td { position: relative; width: 33%; height: 25px; padding: 0; font-weight: 600; color: var(--bright); }
+.tally .mine { text-align: right; }
+.tally .theirs { text-align: left; }
+.tally td.mine .n { position: relative; margin-right: 8px; }
+.tally td.theirs .n { position: relative; margin-left: 8px; }
+.tally .bar { position: absolute; top: 3px; bottom: 3px; min-width: 2px; }
+.tally .mine .bar { right: 0; background: linear-gradient(90deg, #15407f, #2563bd); }
+.tally .theirs .bar { left: 0; background: linear-gradient(90deg, #a34a14, #73300a); }
+
+/* --- loading --- */
+
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: radial-gradient(circle at 50% 42%, #131b27, #080b10 62%);
+}
+
+#loading-title { width: min(560px, 90vw); font-size: 15px; text-align: center; }
+#loading .bar { width: 320px; height: 6px; background: #1a2230; border-radius: 3px; overflow: hidden; }
+#loading-fill { width: 0; height: 100%; background: linear-gradient(90deg, #3d8bff, #8ab8ff); }
+#loading-text { font-size: 14px; color: var(--quiet); }
+#noscript { position: fixed; inset: auto 0 30% 0; z-index: 40; text-align: center; font-size: 16px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .page.over:not(.sudden) .card { animation: arrive 0.14s ease-out; }
+  .page.sudden { animation: fade 0.6s ease-out; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .start::before, .mapChoice canvas { transition: none; }
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@keyframes fade {
+  from { opacity: 0; }
+}
