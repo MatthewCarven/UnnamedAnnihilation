@@ -1,12 +1,13 @@
 // Headless checks: runs the simulation in Node, no browser.
-//   node tools/headless.mjs            everything
+//   node tools/headless.mjs            everything but the opponent
 //   node tools/headless.mjs combat     only the combat checks (combat-checks.mjs)
 //   node tools/headless.mjs base       only the base-building checks (base-checks.mjs)
 //   node tools/headless.mjs t1         only the rest of T1: answering fire, guns on Power, builders and so on (t1-checks.mjs)
 //   node tools/headless.mjs wrecks     only wrecks: reclaim and salvage (wreck-checks.mjs)
 //   node tools/headless.mjs end        only how a game ends, and what it starts with (end-checks.mjs)
 //   node tools/headless.mjs move       only the rest: maps, trig, movement, the idle world
-// The six parts share nothing, so they can run side by side.
+//   node tools/headless.mjs ai         only the computer opponent (ai-checks.mjs): whole games, about a minute with six workers
+// The parts share nothing, so they can run side by side; `ai` is best left to itself.
 // Exits 1 if any check fails.
 
 import fs from 'node:fs';
@@ -39,6 +40,11 @@ const finish = () => {
   process.exit(failures ? 1 : 0);
 };
 const PARTS = { combat: combatChecks, base: baseChecks, t1: t1Checks, wrecks: wreckChecks, end: endChecks };
+if (process.argv[2] === 'ai') {
+  const { aiChecks } = await import('./ai-checks.mjs');
+  await aiChecks(check);
+  finish();
+}
 if (PARTS[process.argv[2]]) {
   PARTS[process.argv[2]](check);
   finish();

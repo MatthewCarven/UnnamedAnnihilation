@@ -16,6 +16,7 @@ import { Opponent } from '../game/src/ai/opponent.js';
 import { TEMPERS } from '../game/src/ai/levels.js';
 
 const MINUTE = 60 * TICK_RATE;
+const BIG = 40; // an army of this many has no business staying at home
 
 /** The world a game is played in. `start`: 'prime', or 'army' with a base each, as on the start page. */
 export const arenaFor = ({ seed, size = 'small', start = 'prime', map = null }) =>
@@ -27,7 +28,9 @@ class Observer {
     Object.assign(this, { world, team, foe, attacks: [], open: new Map(), army: 0 });
     this.first = -1;                                           // tick of the first attack
     this.full = this.fullRun = this.idle = this.idleRun = 0;   // longest stretch, in seconds: a full store, a builder with nothing to do
-    this.asleep = this.asleepRun = 0;                          // and a factory with nothing to make while there's Alloy
+    this.asleep = this.asleepRun = 0;                          // a factory with nothing to make while there's Alloy
+    this.home = this.homeRun = 0;                              // a big army and no attack
+    this.shut = this.shutRun = 0;                              // and somebody of ours who can't walk home
   }
 
   second() {
@@ -42,13 +45,18 @@ class Observer {
     stretch('idle', mine.some((u) => UNIT_DEFS[u.type].builds && !u.orders.length));
     stretch('asleep', e.alloy > 0.5 * e.alloyMax && w.buildings.some((b) => b.team === team && finished(b) && BUILDING_DEFS[b.type].builds && !b.queue.length));
     if (!foe?.army) return;
+    stretch('home', army.length >= BIG && !foe.army.groups.some((g) => g.kind === 'attack'));
+    if (w.tick % 200 === 0) this.shutIn = this.anyShutIn(mine);
+    stretch('shut', this.shutIn);
     for (const g of foe.army.groups) {
       if (!this.open.has(g)) {
-        this.open.set(g, { kind: g.kind, at: w.tick, n: g.ids.length, worth: Math.round(g.worth()), to: g.target.prime ? 'Prime' : 'base', homeward: 0 });
+        this.open.set(g, { kind: g.kind, at: w.tick, n: g.ids.length, worth: Math.round(g.worth()), to: g.target.prime ? 'Prime' : 'base', homeward: 0, close: -1 });
         if (g.kind === 'attack' && this.first < 0) this.first = w.tick;
       }
       const a = this.open.get(g);
       if (g.state === 'back' && !a.homeward) a.homeward = w.tick;
+      // How many of them are together when the fighting starts.
+      if (g.fighting && a.close < 0 && g.kind === 'attack') a.close = g.units().filter((u) => (u.x - g.at.x) * (u.x - g.at.x) + (u.y - g.at.y) * (u.y - g.at.y) < 640 * 640).length / g.units().length;
     }
     for (const [g, a] of this.open) {
       if (foe.army.groups.includes(g)) continue;
@@ -56,12 +64,22 @@ class Observer {
       this.attacks.push({ ...a, end: w.tick, left: g.ids.filter((id) => w.byId.has(id)).length });
     }
   }
+
+  /** Is there anybody who can't walk to the middle of the base, though the ground would let him? */
+  anyShutIn(mine) {
+    const { ways } = this.foe.land, { grids } = this.world;
+    return mine.some((u) => {
+      const { cls } = UNIT_DEFS[u.type], { home } = ways[cls], { comp } = grids[cls], i = this.foe.land.tileAt(u.x, u.y);
+      return home.goal >= 0 && comp[home.goal] >= 0 && home.reachable(i) && comp[i] >= 0 && comp[i] !== comp[home.goal];
+    });
+  }
 }
 
-/** Play one game. `levels` by team, null for a side that does nothing. `each(world, foes, observers)` once a second. */
-export function playGame({ levels, minutes = 40, temper = '', each = () => {}, ...where }) {
+/** Play one game. `ready(world, foes)` before it starts. `levels` by team, null for a side that does nothing. `each(world, foes, observers)` once a second. */
+export function playGame({ levels, minutes = 40, temper = '', ready = () => {}, each = () => {}, ...where }) {
   const w = arenaFor(where), foes = levels.map((level, team) => (level && level !== 'nobody' ? new Opponent(w, team, level) : null));
   if (temper) for (const f of foes) if (f) f.temper = TEMPERS.find((t) => t.key === temper);
+  ready(w, foes);
   const watch = foes.map((f, team) => new Observer(w, team, f));
   const spent = { think: 0, worstThink: 0, tick: 0, worstTick: 0 };
   while (!w.over && w.tick < minutes * MINUTE) {
@@ -82,7 +100,7 @@ export function playGame({ levels, minutes = 40, temper = '', each = () => {}, .
   return {
     ...where, levels, tick: w.tick, winner: w.over ? w.over.winner : -1, over: !!w.over, tally: w.tally,
     tempers: foes.map((f) => f?.temper.key), spent: { ...spent, think: spent.think / w.tick, tick: spent.tick / w.tick },
-    sides: watch.map(({ first, full, idle, asleep, army, attacks }) => ({ first, full, idle, asleep, army, attacks })),
+    sides: watch.map(({ first, full, idle, asleep, home, shut, army, attacks }) => ({ first, full, idle, asleep, home, shut, army, attacks })),
   };
 }
 
@@ -148,7 +166,7 @@ function report(options) {
     },
   });
   console.log(`${r.over ? `${r.winner < 0 ? 'a draw' : `${'AB'[r.winner]} (${r.levels[r.winner]}) won`}` : 'no end'} at ${clock(r.tick)}; tempers ${r.tempers.join(' and ')}`);
-  r.sides.forEach((s, t) => console.log(`  ${'AB'[t]} first attack ${clock(s.first)}, longest full store ${s.full} s, idle builder ${s.idle} s, idle factory ${s.asleep} s; ${JSON.stringify(r.tally[t], (k, v) => (typeof v === 'number' ? Math.round(v) : v))}`));
+  r.sides.forEach((s, t) => console.log(`  ${'AB'[t]} first attack ${clock(s.first)}, longest full store ${s.full} s, idle builder ${s.idle} s, idle factory ${s.asleep} s, big army at home ${s.home} s, shut in ${s.shut} s; ${JSON.stringify(r.tally[t], (k, v) => (typeof v === 'number' ? Math.round(v) : v))}`));
   console.log(`  think ${r.spent.think.toFixed(3)} ms a tick, worst ${r.spent.worstThink.toFixed(1)}; with the step ${r.spent.tick.toFixed(3)}, worst ${r.spent.worstTick.toFixed(1)}`);
 }
 
@@ -169,7 +187,7 @@ async function main(args) {
     for (const r of results) {
       const who = (t) => `${r.levels[t]}/${r.tempers[t] ?? '-'}`;
       console.log(`seed ${String(r.seed).padStart(3)}  ${who(0).padEnd(15)} ${who(1).padEnd(15)} ${(r.over ? (r.winner < 0 ? 'draw' : `${'AB'[r.winner]} ${r.levels[r.winner]}`) : 'no end').padEnd(9)} ${clock(r.tick).padStart(5)}  ` +
-        r.sides.map((s, t) => `${'AB'[t]}: attack ${clock(s.first)}, army ${s.army}, made ${r.tally[t].made}, full ${s.full}, idle ${s.idle}/${s.asleep}`).join('  '));
+        r.sides.map((s, t) => `${'AB'[t]}: attack ${clock(s.first)}, army ${s.army}, made ${r.tally[t].made}, full ${s.full}, idle ${s.idle}/${s.asleep}, home ${s.home}${s.shut ? `, SHUT IN ${s.shut}` : ''}`).join('  '));
     }
   }
   const won = (level) => results.filter((r) => r.winner >= 0 && r.levels[r.winner] === level).length;

@@ -1,0 +1,564 @@
+// Checks for the computer opponent, run by headless.mjs: does it play by the rules, does
+// it win what it should, does it ever stop, and what does it cost.
+//
+// Most of this is whole games, so it runs in up to six processes, a job each: about a
+// minute. A job returns what it found; the main thread does the judging and the printing.
+
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { fileURLToPath } from 'node:url';
+import { World } from '../game/src/sim/world.js';
+import { TICK_RATE, TILE } from '../game/src/sim/constants.js';
+import { BUILDING_DEFS, UNIT_DEFS } from '../game/src/sim/defs.js';
+import { finished } from '../game/src/sim/common.js';
+import { Opponent, LEVELS } from '../game/src/ai/opponent.js';
+import { TEMPERS } from '../game/src/ai/levels.js';
+import { arenaFor, clock, median, playGame } from './match.mjs';
+import { madeMap } from './combat-checks.mjs';
+import { apart, spot } from './t1-checks.mjs';
+
+const WORKERS = 6;
+const MINUTE = 60 * TICK_RATE;
+const KEYS = LEVELS.map((l) => l.key);
+
+export async function aiChecks(check) {
+  const jobs = [];
+  const add = (what, job) => jobs.push({ what, ...job });
+  // Long ones first, so that no process is left with one at the end.
+  for (const size of ['large', 'medium', 'small']) {
+    for (const level of KEYS) {
+      for (const start of ['prime', 'army']) {
+        for (const side of [0, 1]) add('game', { set: 'nobody', seed: 3 + side, size, start, levels: side ? [null, level] : [level, null], minutes: 40 });
+      }
+    }
+  }
+  for (let k = 0; k < LIKE; k++) add('game', { set: 'like', seed: 20 + k, size: 'small', start: k % 4 === 3 ? 'army' : 'prime', levels: ['normal', 'normal'], minutes: 40 });
+  for (const [set, high, low] of STEPS) {
+    for (let k = 0; k < PER_STEP; k++) add('game', { set, seed: 40 + k, size: 'small', start: k % 4 === 3 ? 'army' : 'prime', levels: k % 2 ? [low, high] : [high, low], minutes: 40 });
+  }
+  for (const seed of [1, 2]) add('replay', { seed, levels: seed % 2 ? ['hard', 'normal'] : ['easy', 'hard'], start: seed % 2 ? 'prime' : 'army' });
+  for (const k of Object.keys(STUCK)) add('stuck', { k, level: 'normal' });
+  for (const k of ['ourWall', 'penned', 'nothing', 'noDeposits']) for (const level of ['easy', 'hard']) add('stuck', { k, level });
+  for (const k of Object.keys(SCENES)) add('scene', { k });
+
+  const results = await share(jobs);
+  const of = (what, set) => results.filter((r) => r.what === what && (!set || r.set === set));
+  rulesChecks(check, of('replay'));
+  nobodyChecks(check, of('game', 'nobody'));
+  stepChecks(check, of);
+  likeChecks(check, of('game', 'like'));
+  idleChecks(check, of('game'));
+  stuckChecks(check, of('stuck'));
+  sceneChecks(check, of('scene'));
+  varietyChecks(check);
+  timeChecks(check); // last, when nothing else is running
+}
+
+// --- It plays by the rules. ---
+
+function replayJob({ seed, levels, start }) {
+  const TICKS = 13 * MINUTE, w = arenaFor({ seed, start }), foes = levels.map((level, team) => new Opponent(w, team, level));
+  const sums = [], bad = [], idle = {}, given = {};
+  // Every command, as it's applied: whose is it, does everybody it names exist and belong to him, and does it change anything?
+  const apply = w.applyCommand.bind(w);
+  let from = -1;
+  const submit = w.submit.bind(w);
+  w.submit = (cmd) => {
+    if (cmd.team !== from) bad.push(`team ${from} gave team ${cmd.team} an order`);
+    return submit(cmd);
+  };
+  const stateOf = (o) => (o.kind === 'unit' ? [...o.orders, o.hold] : [...o.queue, o.rally?.x, o.rally?.y]);
+  w.applyCommand = (cmd) => {
+    const who = cmd.ids.map((id) => w.byId.get(id)).filter(Boolean);
+    if (who.some((o) => o.team !== cmd.team)) bad.push(`an order for somebody else's ${cmd.type}`);
+    const was = who.map(stateOf), falling = w.scrapping.length;
+    apply(cmd);
+    const changed = who.some((o, k) => {
+      const now = stateOf(o);
+      return now.length !== was[k].length || now.some((v, j) => v !== was[k][j]);
+    });
+    given[cmd.type] = (given[cmd.type] ?? 0) + 1;
+    if (!changed && w.scrapping.length === falling) idle[cmd.type] = (idle[cmd.type] ?? 0) + 1;
+  };
+  while (w.tick < TICKS && !w.over) {
+    for (const f of foes) {
+      from = f.team;
+      f.think();
+    }
+    w.step();
+    if (w.tick % 500 === 0) sums.push(w.checksum());
+  }
+  // The same without it, from the log.
+  const v = arenaFor({ seed, start });
+  for (const { tick, cmd } of w.commandLog) v.schedule(tick, cmd);
+  let apartAt = -1;
+  while (v.tick < w.tick) {
+    v.step();
+    if (v.tick % 500 === 0 && apartAt < 0 && v.checksum() !== sums[v.tick / 500 - 1]) apartAt = v.tick;
+  }
+  if (apartAt < 0 && v.checksum() !== w.checksum()) apartAt = v.tick;
+  // And the same with it, again.
+  const again = arenaFor({ seed, start }), twins = levels.map((level, team) => new Opponent(again, team, level));
+  while (again.tick < 5 * MINUTE) {
+    for (const f of twins) f.think();
+    again.step();
+  }
+  return { seed, levels, bad: [...new Set(bad)], given, idle, ticks: w.tick, apartAt, twice: again.checksum() === sums[(5 * MINUTE) / 500 - 1], log: w.commandLog.length };
+}
+
+function rulesChecks(check, games) {
+  const given = {}, idle = {};
+  for (const g of games) {
+    const tag = `seed ${g.seed}, ${g.levels.join(' against ')}:`;
+    check(!g.bad.length, `${tag} ${g.bad.slice(0, 3).join('; ')}`);
+    check(g.apartAt < 0, `${tag} the log without the opponents is another game by tick ${g.apartAt}`);
+    check(g.twice, `${tag} the same game twice wasn't the same`);
+    for (const [k, n] of Object.entries(g.given)) given[k] = (given[k] ?? 0) + n;
+    for (const [k, n] of Object.entries(g.idle)) idle[k] = (idle[k] ?? 0) + n;
+  }
+  const all = sum(Object.values(given)), none = sum(Object.values(idle));
+  check(none < 0.04 * all, `${none} of ${all} orders did nothing: ${JSON.stringify(idle)}`);
+  for (const type of ['build', 'help', 'produce', 'rally', 'move', 'attackMove', 'attack', 'reclaim', 'salvage', 'surge']) check(given[type] > 0, `nobody ever gave the order ${type}`);
+  console.log(`rules  ${games.length} games of ${games.map((g) => clock(g.ticks)).join(' and ')} replayed without the opponents, and played twice: the same; ${all} orders, all to their own, ${none} did nothing`);
+}
+
+// --- Winning. ---
+
+const LIKE = 12;           // games between two alike
+const PER_STEP = 12;       // and between a level and the one below
+const STEPS = [['step1', 'normal', 'easy'], ['step2', 'hard', 'normal']];
+const SOON = { small: 17, medium: 21, large: 27 }; // minutes in which somebody who does nothing has lost
+
+function gameJob({ set, ...game }) {
+  const seen = { repaired: 0, scrapped: 0 };
+  const r = playGame({
+    ...game,
+    each(w) {
+      for (const e of w.events) if (e.type in seen) seen[e.type]++;
+    },
+  });
+  return { set, ...r, seen };
+}
+
+function nobodyChecks(check, games) {
+  const lengths = {};
+  for (const g of games) {
+    const side = g.levels[0] ? 0 : 1, tag = `${g.levels[side]} as side ${'AB'[side]}, ${g.size}, ${g.start}, against nobody:`;
+    check(g.winner === side, `${tag} ${g.over ? 'lost' : `not won in ${clock(g.tick)}`}`);
+    check(g.tick <= SOON[g.size] * MINUTE, `${tag} took ${clock(g.tick)}`);
+    (lengths[g.levels[side]] ??= []).push(g.tick);
+  }
+  console.log(`nobody ${games.length} games against a side that does nothing, on every size, with both starts, from both sides: all won, in ` +
+    KEYS.map((k) => `${clock(median(lengths[k]))} (${k}, longest ${clock(Math.max(...lengths[k]))})`).join(', '));
+}
+
+function stepChecks(check, of) {
+  const told = [];
+  for (const [set, high, low] of STEPS) {
+    const games = of('game', set), won = (level) => games.filter((g) => g.winner >= 0 && g.levels[g.winner] === level).length;
+    check(won(high) >= 0.75 * games.length, `${high} won only ${won(high)} of ${games.length} against ${low}, who won ${won(low)}`);
+    // The gentler one attacks later, too. Normal and Hard are close: Hard starts sooner, but with more.
+    const first = (level) => median(games.map((g) => g.sides[g.levels.indexOf(level)].first).filter((t) => t >= 0));
+    check(first(low) + 60 * TICK_RATE >= first(high) || !(first(low) >= 0), `${low} attacks first at ${clock(first(low))}, ${high} at ${clock(first(high))}`);
+    told.push(`${high} beat ${low} in ${won(high)} of ${games.length} (first attacks ${clock(first(high))} and ${clock(first(low))}, median length ${clock(median(games.map((g) => g.tick)))})`);
+  }
+  console.log(`levels ${told.join('; ')}`);
+}
+
+function likeChecks(check, games) {
+  const side = (t) => games.filter((g) => g.winner === t).length, ended = games.filter((g) => g.over).length, n = games.length;
+  // Twelve games can only show a gross difference; tools/match.mjs over hundreds is for the rest.
+  check(Math.max(side(0), side(1)) <= n * 0.84, `alike, and side A won ${side(0)}, side B ${side(1)} of ${n}`);
+  check(ended >= 0.9 * n, `only ${ended} of ${n} games between two alike ended`);
+  console.log(`alike  ${n} games of normal against normal: ${ended} ended in 40 minutes, side A won ${side(0)}, side B ${side(1)}, median length ${clock(median(games.map((g) => g.tick)))}`);
+}
+
+// --- Never idle, in any of those games. ---
+
+const MOST = { full: 100, idle: 75, asleep: 75, home: 240, shut: 45 }; // seconds on end
+const SAYS = { full: 'the store was full', idle: 'a builder stood about', asleep: 'a factory stood still with Alloy in store', home: 'a big army stayed at home', shut: "somebody couldn't walk home" };
+
+function idleChecks(check, games) {
+  const worst = {}, attacks = [], tally = { reclaimed: 0, marks: 0 }, seen = { repaired: 0, scrapped: 0 };
+  for (const g of games) {
+    for (const k of Object.keys(seen)) seen[k] += g.seen[k];
+    g.levels.forEach((level, team) => {
+      if (!level) return;
+      const s = g.sides[team];
+      for (const k of Object.keys(tally)) tally[k] += g.tally[team][k];
+      if (level !== 'easy') attacks.push(...s.attacks.filter((a) => a.kind === 'attack' && a.close >= 0));
+      for (const [k, most] of Object.entries(MOST)) {
+        // Easy takes its time over everything: twice as long.
+        const limit = most * (level === 'easy' ? 2 : 1);
+        check(s[k] <= limit, `${level}, side ${'AB'[team]}, seed ${g.seed} ${g.size} ${g.start} against ${g.levels[1 - team] ?? 'nobody'}: ${SAYS[k]} for ${s[k]} s`);
+        worst[k] = Math.max(worst[k] ?? 0, s[k]);
+      }
+    });
+  }
+  const together = sum(attacks.map((a) => a.close)) / attacks.length;
+  check(together > 0.8, `only ${(100 * together).toFixed(0)}% of an attack was together when the fighting began`);
+  check(seen.repaired > 0 && tally.reclaimed > 0 && tally.marks > 0, `never seen in ${games.length} games: ${JSON.stringify({ ...seen, ...tally })}`);
+  console.log(`idle   longest in ${games.length} games: a full store ${worst.full} s, a builder ${worst.idle} s or a factory ${worst.asleep} s with nothing to do, a big army at home ${worst.home} s, ` +
+    `anybody shut in ${worst.shut} s; ${(100 * together).toFixed(0)}% of an attack together when it met somebody (${attacks.length} attacks)`);
+}
+
+// --- Out of every corner. ---
+
+const SIZE = 96;
+const mirrored = (list) => [...list, ...list.map((d) => spot(SIZE - 1 - d.tx, SIZE - 1 - d.ty, { richness: 1 }))];
+const DIGS = mirrored([[12, 40], [12, 56], [20, 48], [24, 34], [24, 62], [34, 48]].map(([x, y]) => spot(x, y, { richness: 1 })));
+const inWall = (x) => x >= 45 && x <= 50;
+const FIELDS = {
+  open: madeMap(SIZE, () => 60, { deposits: DIGS }),
+  gorge: madeMap(SIZE, (x, y) => (inWall(x) && Math.abs(y - 47.5) > 2 ? 400 : 60), { deposits: DIGS }), // cliffs, and a pass four tiles wide
+  sea: madeMap(SIZE, (x) => (inWall(x) ? -40 : 60), { deposits: DIGS }),
+  steep: madeMap(SIZE, (x) => 60 + 25.6 * Math.max(0, 5 - Math.abs(x - 47.5)), { deposits: DIGS }), // a ridge only bots can climb
+};
+const field = (name, more = {}) => new World({ seed: 3, map: FIELDS[name], startingForces: 'prime', victory: 'prime', ...more });
+const wall = (w, team, xs) => {
+  for (const x of xs) for (let y = 44; y < 52; y++) if (w.canPlace(team, 'barricade', x, y).ok) w.spawnBuilding('barricade', team, x, y);
+  return w;
+};
+const pen = (w, team) => {
+  const p = w.entities.find((u) => u.team === 0), cx = Math.floor(p.x / TILE), cy = Math.floor(p.y / TILE);
+  for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 3; x <= cx + 3; x++) if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) === 3) w.spawnBuilding('barricade', team, x, y);
+  return w;
+};
+const without = (w, gone) => {
+  for (const u of w.entities) if (gone(u)) u.dmgIn += u.hp;
+  return w;
+};
+
+// Each: the world, and what has to have come of it (true, or what's wrong). `minutes` at most; it stops when `done`.
+const WON = { minutes: 25, done: (w) => !!w.over, good: (w) => w.over?.winner === 0 || 'not won' };
+const mine = (w, type) => w.buildings.filter((b) => b.team === 0 && b.type === type && finished(b)).length;
+const crew = (w) => w.entities.filter((u) => u.team === 0 && UNIT_DEFS[u.type].builds && u.type !== 'prime').length;
+const STUCK = {
+  open: { say: 'nothing in the way', set: () => field('open'), ...WON },
+  nothing: { say: 'no Alloy and no Power', set: () => { const w = field('open'); Object.assign(w.econ[0], { alloy: 0, power: 0 }); return w; }, ...WON },
+  noDeposits: { say: 'no deposits', set: () => new World({ seed: 3, map: { ...FIELDS.open, deposits: [] }, startingForces: 'prime', victory: 'prime' }), ...WON },
+  oneDeposit: { say: 'one deposit', set: () => new World({ seed: 3, map: { ...FIELDS.open, deposits: [DIGS[0]] }, startingForces: 'prime', victory: 'prime' }), ...WON },
+  steep: { say: 'a way for bots only', set: () => field('steep'), ...WON },
+  gorge: { say: 'a narrow pass', set: () => field('gorge'), ...WON },
+  theirWall: { say: "the enemy's wall in the pass", set: () => wall(field('gorge'), 1, [48]), ...WON },
+  ourWall: { say: 'our own wall in the pass', set: () => wall(field('gorge'), 0, [48]), ...WON },
+  thickWall: { say: 'four of our own deep', set: () => wall(field('gorge'), 0, [46, 47, 48, 49]), ...WON },
+  bothWalls: { say: "ours and the enemy's", set: () => wall(wall(field('gorge'), 0, [47]), 1, [49]), ...WON },
+  penned: { say: 'Prime shut in by our own', set: () => pen(field('open'), 0), ...WON },
+  pennedIn: { say: 'Prime shut in by the enemy', set: () => pen(field('open'), 1), ...WON },
+  // Nobody can get across: the base should still be built up, and nothing silly done.
+  sea: { say: 'an island for a base', set: () => field('sea'), minutes: 12, done: () => false,
+    good: (w) => (mine(w, 'extractor') >= 5 && mine(w, 'botYard') > 0 && w.commandLog.length < 400) || `${mine(w, 'extractor')} Extractors, ${w.commandLog.length} orders` },
+  noBuilders: { say: 'no builders and no Prime', set: () => new World({ seed: 3, map: FIELDS.open, startingForces: false, bases: [0] }), minutes: 8, done: () => false,
+    good: (w) => (crew(w) >= 2 && mine(w, 'extractor') >= 5) || `${crew(w)} builders, ${mine(w, 'extractor')} Extractors` },
+  noFactory: { say: 'no factory, then the builders gone too', set: () => without(field('open', { startingForces: 'army' }), (u) => u.type !== 'prime' && UNIT_DEFS[u.type].builds), ...WON },
+  armyOnly: { say: 'only an army left', set: () => {
+    const w = without(new World({ seed: 3, map: FIELDS.open, startingForces: 'army' }), (u) => UNIT_DEFS[u.type].builds);
+    w.spawnBuilding('solar', 1, 82, 46);
+    return w;
+  }, minutes: 12, done: (w) => !w.buildings.length, good: (w) => !w.buildings.length || "the enemy's last building still stands" },
+};
+
+function stuckJob({ k, level }) {
+  const { set, minutes, done, good } = STUCK[k], w = set(), f = new Opponent(w, 0, level);
+  // Two seconds more than it needs, for whatever was set up to come true.
+  while (w.tick < minutes * MINUTE && !(w.tick > 40 && done(w))) {
+    f.think();
+    w.step();
+  }
+  return { k, level, good: good(w), tick: w.tick, scrapped: w.commandLog.filter(({ cmd }) => cmd.type === 'scrap').length };
+}
+
+function stuckChecks(check, cases) {
+  for (const c of cases) {
+    check(c.good === true, `${STUCK[c.k].say}, ${c.level}: ${c.good} after ${clock(c.tick)}`);
+    // It pulls down what shuts it in and nothing else.
+    const most = { ourWall: 1, thickWall: 4, bothWalls: 1, penned: 1 }[c.k] ?? 0;
+    check(c.scrapped <= most, `${STUCK[c.k].say}, ${c.level}: it pulled down ${c.scrapped} of its own`);
+  }
+  console.log(`stuck  ${Object.values(STUCK).map((s) => s.say).join(', ')}: out of all of them (${cases.length} games)`);
+}
+
+// --- What it does in a tight spot, set up by hand. ---
+
+/** A world without starting units, an opponent for side 0 with a base, and whatever `set` adds. */
+function scene(set, { level = 'normal', temper = 'steady', map = 'open', bases = [0] } = {}) {
+  const w = new World({ seed: 5, map: FIELDS[map], startingForces: false, bases }), extra = set(w);
+  const f = new Opponent(w, 0, level);
+  f.temper = TEMPERS.find((t) => t.key === temper);
+  // `due`: as if it were time for an attack, and had only just become so.
+  return { w, f, ...extra, due: () => { f.army.first = f.army.rested = f.army.ready = 0; }, run: (seconds, each = () => {}) => {
+    for (let k = 0; k < seconds * TICK_RATE; k++) {
+      f.think();
+      w.step();
+      each();
+    }
+  } };
+}
+const squad = (w, type, team, n, x, y) => Array.from({ length: n }, (_, k) => w.spawnUnit(type, team, x + 34 * (k % 5), y + 34 * Math.floor(k / 5)));
+const start = FIELDS.open.starts[0];
+const living = (w, team, type) => w.entities.filter((u) => u.team === team && (!type || u.type === type));
+const armed = (w) => living(w, 0).filter((u) => !UNIT_DEFS[u.type].builds);
+
+const SCENES = {
+  // Three Troopers at an Extractor far out: beaten off, with what it takes and not with everybody.
+  defence() {
+    let dig;
+    const s = scene((w) => {
+      const at = w.footprintAt('extractor', DIGS[5].x, DIGS[5].y);
+      dig = w.spawnBuilding('extractor', 0, at.tx, at.ty);
+      squad(w, 'trooper', 0, 25, start.x + 200, start.y - 60);
+      w.spawnUnit('prime', 0, start.x, start.y + 80);
+    });
+    s.run(3);
+    squad(s.w, 'trooper', 1, 3, dig.x + 260, dig.y);
+    let most = 0;
+    s.run(45, () => { most = Math.max(most, armed(s.w).filter((u) => apart(u, dig) < 420).length); });
+    if (living(s.w, 1).length) return `${living(s.w, 1).length} of three Troopers are still there`;
+    if (dig.dead) return 'the Extractor was lost';
+    return most <= 15 || `${most} of 25 went to meet three`;
+  },
+  // More than it can take on out there: nobody walks into it one by one.
+  hopeless() {
+    let dig;
+    const s = scene((w) => {
+      const at = w.footprintAt('extractor', DIGS[5].x, DIGS[5].y);
+      dig = w.spawnBuilding('extractor', 0, at.tx, at.ty);
+      squad(w, 'trooper', 0, 5, start.x + 200, start.y - 60);
+      w.spawnUnit('prime', 0, start.x, start.y + 80);
+      squad(w, 'anvil', 1, 20, dig.x + 300, dig.y - 80);
+    });
+    s.run(20);
+    return living(s.w, 0, 'trooper').length >= 5 || `${5 - living(s.w, 0, 'trooper').length} of five Troopers walked into twenty Anvils`;
+  },
+  // A hurt Prime makes off; a sound one deals with a single Trooper where it stands.
+  prime() {
+    const flee = (hp, n) => {
+      const s = scene((w) => ({ p: Object.assign(w.spawnUnit('prime', 0, start.x + 500, start.y), { hp }) }));
+      squad(s.w, 'trooper', 1, n, s.p.x + 330, s.p.y);
+      const from = { x: s.p.x, y: s.p.y };
+      s.w.submit({ type: 'attackMove', team: 1, ids: living(s.w, 1).map((u) => u.id), x: from.x, y: from.y });
+      s.run(12);
+      return { s, moved: from.x - s.p.x, dead: s.p.dead };
+    };
+    const hurt = flee(900, 10), sound = flee(3500, 1);
+    if (hurt.dead || hurt.moved < 200) return hurt.dead ? 'a hurt Prime stayed till it was dead' : `a hurt Prime went ${hurt.moved.toFixed(0)} from ten Troopers`;
+    return living(sound.s.w, 1).length === 0 || 'a sound Prime left a Trooper alive';
+  },
+  // Eight in a bunch are worth a Surge Shot, one Trooper isn't.
+  surge() {
+    const shots = (n) => {
+      const s = scene((w) => ({ p: w.spawnUnit('prime', 0, start.x + 500, start.y) }));
+      for (let k = 0; k < n; k++) s.w.spawnUnit('trooper', 1, s.p.x + 230 + 22 * (k % 3), s.p.y + 22 * Math.floor(k / 3));
+      s.run(6);
+      return s.w.commandLog.filter(({ cmd }) => cmd.type === 'surge').length;
+    };
+    const [many, one] = [shots(8), shots(1)];
+    return (many > 0 && one === 0) || `${many} Surge Shots at eight Troopers, ${one} at one`;
+  },
+  // What was left half done, damaged or lost is seen to.
+  upkeep() {
+    let site, hurt;
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x + 160, start.y + 100);
+      site = w.spawnBuilding('solar', 0, 20, 40, 0.4);
+      hurt = w.buildings.find((b) => b.team === 0 && b.type === 'botYard');
+      hurt.hp *= 0.4;
+    });
+    s.run(90);
+    if (!finished(site)) return `a site without a builder is still at ${(100 * site.built).toFixed(0)}%`;
+    if (hurt.hp < 0.95 * BUILDING_DEFS.botYard.hp) return 'a damaged Bot Yard was left as it was';
+    const digs = () => s.w.buildings.filter((b) => b.team === 0 && b.type === 'extractor').length, had = digs();
+    for (const b of s.w.buildings) if (b.team === 0 && (b.type === 'extractor' || b.type === 'botYard')) b.dmgIn += b.hp;
+    s.run(150);
+    if (!mine(s.w, 'botYard')) return 'a lost Bot Yard was never put back';
+    return digs() >= Math.min(had, 4) || `${digs()} Extractors after losing ${had}`;
+  },
+  // Wrecks at home are Alloy; wrecks at the enemy's feet are a trap.
+  reclaim() {
+    const s = scene((w) => {
+      for (let k = 0; k < 3; k++) w.spawnUnit('builderBot', 0, start.x + 60 * k, start.y + 90);
+      for (const u of squad(w, 'anvil', 1, 8, start.x + 420, start.y)) u.dmgIn += u.hp;
+      for (const u of squad(w, 'anvil', 1, 8, start.x + 1300, start.y)) u.dmgIn += u.hp;
+      Object.assign(w.econ[0], { alloy: 50, power: w.econ[0].powerMax });
+    });
+    s.run(1);
+    squad(s.w, 'anvil', 1, 10, start.x + 1300, start.y + 150);
+    let nearest = Infinity;
+    s.run(60, () => { for (const u of living(s.w, 0, 'builderBot')) nearest = Math.min(nearest, apart(u, { x: start.x + 1300, y: start.y })); });
+    if (s.w.tally[0].reclaimed < 60) return `only ${s.w.tally[0].reclaimed.toFixed(0)} Alloy out of the wrecks at home`;
+    return nearest > 500 || 'a builder went for wrecks among enemy Anvils';
+  },
+  // It makes what beats what the enemy has: so not the same against two different armies. Easy doesn't look.
+  counter() {
+    const made = (level, type) => {
+      const s = scene((w) => {
+        w.spawnUnit('prime', 0, start.x + 160, start.y + 100);
+        w.spawnBuilding('motorYard', 0, 22, 52);
+        squad(w, type, 1, 30, 2600, 1300);
+      }, { level });
+      const n = {};
+      s.run(240, () => {
+        Object.assign(s.w.econ[0], { alloy: s.w.econ[0].alloyMax, power: s.w.econ[0].powerMax });
+        for (const e of s.w.events) if (e.type === 'produced') n[e.unit] = (n[e.unit] ?? 0) + 1;
+      });
+      return (n.trooper ?? 0) / ((n.trooper ?? 0) + (n.chatter ?? 0) + (n.stovepipe ?? 0) || 1); // of what the Bot Yard makes
+
+    };
+    const lean = (level) => made(level, 'stovepipe') - made(level, 'anvil'); // Troopers beat the one and lose to the other
+    const hard = lean('hard'), easy = lean('easy');
+    return (hard > 0.1 && Math.abs(easy) < 0.05) || `Troopers' share against Stovepipes less that against Anvils: hard ${hard.toFixed(2)}, easy ${easy.toFixed(2)}`;
+  },
+  // Chatters live on Power: hardly any without it.
+  gatlings() {
+    const share = (power) => {
+      const s = scene((w) => { w.spawnUnit('prime', 0, start.x + 160, start.y + 100); }, { temper: 'swarm' });
+      const n = { chatter: 0, all: 0 };
+      s.run(150, () => {
+        Object.assign(s.w.econ[0], { alloy: s.w.econ[0].alloyMax, power: power ? s.w.econ[0].powerMax : Math.min(s.w.econ[0].power, 60) });
+        if (!power) for (const b of s.w.buildings) if (b.type === 'solar') b.dmgIn += b.hp;
+        for (const e of s.w.events) if (e.type === 'produced' && !UNIT_DEFS[e.unit].builds) { n.all++; if (e.unit === 'chatter') n.chatter++; }
+      });
+      return { ...n, share: n.chatter / (n.all || 1) };
+    };
+    const rich = share(true), poor = share(false);
+    return (rich.chatter > 0 && poor.share < 0.7 * rich.share) || `Chatters: ${rich.chatter} of ${rich.all} with Power, ${poor.chatter} of ${poor.all} without`;
+  },
+  // A few Gadflies after an Extractor nobody watches, and not after one with turrets.
+  raid() {
+    let lonely, watched;
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x + 100, start.y + 100);
+      const place = (d) => { const at = w.footprintAt('extractor', d.x, d.y); return w.spawnBuilding('extractor', 1, at.tx, at.ty); };
+      lonely = place(DIGS[9]);
+      watched = place(DIGS[10]);
+      for (const k of [-3, 3]) w.spawnBuilding('pulseTower', 1, watched.tx + k, watched.ty + 3);
+      squad(w, 'gadfly', 0, 7, start.x + 250, start.y);
+    }, { temper: 'raider' });
+    s.f.army.raidAt = 0;
+    s.f.army.rested = Infinity;
+    s.run(110);
+    if (!lonely.dead) return 'a lonely Extractor was left alone';
+    return !watched.dead || 'they took on two Pulse Towers';
+  },
+  // Well ahead, with the enemy's Prime in reach: that is where they go.
+  finish() {
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x, start.y + 100);
+      squad(w, 'anvil', 0, 30, start.x + 300, start.y - 60);
+      w.spawnUnit('prime', 1, 2300, 2500);
+      w.spawnBuilding('solar', 1, 80, 40);
+    });
+    s.due();
+    s.run(120);
+    return !living(s.w, 1, 'prime').length || "thirty Anvils left the enemy's Prime alone";
+  },
+  // Attacked by more than it bargained for: it comes home with something left.
+  retreat() {
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x, start.y + 100);
+      squad(w, 'anvil', 0, 12, start.x + 300, start.y - 60);
+      w.spawnBuilding('solar', 1, 70, 46);
+    });
+    s.due();
+    s.run(14);
+    if (!s.f.army.groups.length) return 'nobody set off';
+    const ids = [...s.f.army.groups[0].ids];
+    squad(s.w, 'anvil', 1, 40, 2150, 1400);
+    s.run(75);
+    const left = ids.filter((id) => s.w.byId.has(id)).length;
+    return left >= ids.length * 0.4 || `${left} of ${ids.length} came home from forty Anvils`;
+  },
+  // A builder with the enemy upon it runs.
+  scatter() {
+    const s = scene((w) => ({ b: w.spawnUnit('builderBot', 0, start.x + 1000, start.y) }));
+    s.w.spawnUnit('prime', 0, start.x, start.y);
+    s.run(1);
+    squad(s.w, 'riveter', 1, 3, s.b.x + 330, s.b.y);
+    s.run(6);
+    return (!s.b.dead && s.b.x < start.x + 850) || (s.b.dead ? 'a builder waited to be shot' : `a builder is still ${(s.b.x - start.x).toFixed(0)} from home`);
+  },
+};
+
+function sceneChecks(check, scenes) {
+  for (const { k, good } of scenes) check(good === true, `${k}: ${good}`);
+  console.log(`scenes ${scenes.length} set up by hand: ${scenes.map((s) => s.k).join(', ')}`);
+}
+
+// --- Not the same game twice. ---
+function varietyChecks(check) {
+  const maps = Array.from({ length: 30 }, (_, k) => arenaFor({ seed: k + 1 }));
+  for (const level of KEYS) {
+    const seen = {};
+    for (const w of maps) for (const team of [0, 1]) {
+      const { key } = new Opponent(w, team, level).temper;
+      seen[key] = (seen[key] ?? 0) + 1;
+    }
+    check(TEMPERS.every((t) => seen[t.key] >= 3), `${level}, temperaments in 60 draws: ${JSON.stringify(seen)}`);
+  }
+  // And an unknown level is Normal, not a crash.
+  check(new Opponent(maps[0], 0, 'nightmare').skill === new Opponent(maps[0], 0, 'normal').skill, 'an unknown level is not Normal');
+  console.log(`tempers ${TEMPERS.map((t) => t.key).join(', ')}: all of them come up at every level`);
+}
+
+// --- What it costs. ---
+function timeChecks(check) {
+  const w = arenaFor({ seed: 6, size: 'medium', start: 'army' }), foes = [0, 1].map((t) => new Opponent(w, t, 'hard')), thinks = [], ticks = [];
+  // Two hundred units from the start, and no game over: both are out for each other the whole time.
+  w.ending.step = () => {};
+  for (const [team, s] of w.map.starts.entries()) for (let k = 0; k < 80; k++) w.spawnUnit(['trooper', 'chatter', 'anvil', 'stovepipe'][k % 4], team, s.x + (team ? -1 : 1) * (150 + 32 * (k % 10)), s.y + 32 * (Math.floor(k / 10) - 4));
+  let units = 0;
+  while (w.tick < 9000) {
+    const t0 = performance.now();
+    foes[0].think();
+    const t1 = performance.now();
+    foes[1].think();
+    const t2 = performance.now();
+    w.step();
+    const t3 = performance.now();
+    units += w.entities.length / 9000;
+    if (w.tick < 200) continue; // still warming up
+    thinks.push(t1 - t0, t2 - t1);
+    ticks.push(t3 - t0);
+  }
+  thinks.sort((a, b) => a - b);
+  ticks.sort((a, b) => a - b);
+  const mean = sum(thinks) / thinks.length, rare = thinks[Math.floor(0.9999 * thinks.length)], worst = thinks.at(-1);
+  check(mean < 0.15, `a think costs ${mean.toFixed(3)} ms on average`);
+  // The very worst is as often the machine's doing (rubbish collection, somebody else's work) as ours.
+  check(rare < 6, `one think in ten thousand takes ${rare.toFixed(1)} ms`);
+  console.log(`cost   ${units.toFixed(0)} units on average: a think ${mean.toFixed(3)} ms, one in 10,000 over ${rare.toFixed(1)}, worst ${worst.toFixed(1)}; ` +
+    `a tick with both and the step ${(sum(ticks) / ticks.length).toFixed(2)}, one in 1000 over ${ticks[Math.floor(0.999 * ticks.length)].toFixed(1)}, worst ${ticks.at(-1).toFixed(1)}`);
+}
+
+// --- Sharing the work out. ---
+
+const sum = (list) => list.reduce((a, b) => a + b, 0);
+const JOBS = { game: gameJob, replay: replayJob, stuck: stuckJob, scene: ({ k }) => ({ k, good: SCENES[k]() }) };
+
+function share(jobs) {
+  const results = new Array(jobs.length);
+  let next = 0, busy = 0;
+  return new Promise((done, fail) => {
+    for (let k = 0; k < Math.min(WORKERS, jobs.length); k++) {
+      const worker = new Worker(fileURLToPath(import.meta.url), { workerData: { aiChecks: true } });
+      const feed = () => {
+        if (next < jobs.length) worker.postMessage({ at: next, job: jobs[next++] });
+        else {
+          worker.terminate();
+          if (--busy === 0) done(results);
+        }
+      };
+      busy++;
+      worker.on('message', ({ at, result }) => {
+        results[at] = { what: jobs[at].what, ...result };
+        feed();
+      });
+      worker.on('error', fail);
+      feed();
+    }
+  });
+}
+
+if (!isMainThread && workerData?.aiChecks) {
+  parentPort.on('message', ({ at, job: { what, ...job } }) => parentPort.postMessage({ at, result: JOBS[what](job) }));
+}
