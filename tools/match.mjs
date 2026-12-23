@@ -41,11 +41,13 @@ class Observer {
       this[`${what}Run`] = on ? this[`${what}Run`] + 1 : 0;
       this[what] = Math.max(this[what], this[`${what}Run`]);
     };
-    stretch('full', e.alloy > 0.98 * e.alloyMax);
-    stretch('idle', mine.some((u) => UNIT_DEFS[u.type].builds && !u.orders.length));
-    stretch('asleep', e.alloy > 0.5 * e.alloyMax && w.buildings.some((b) => b.team === team && finished(b) && BUILDING_DEFS[b.type].builds && !b.queue.length));
+    const waiting = foe?.army && w.tick < foe.army.first; // no attack before that, and with a full army nothing to make either
+    const done = waiting && army.length >= 0.95 * foe.skill.army;
+    stretch('full', !done && e.alloy > 0.98 * e.alloyMax);
+    stretch('idle', !done && mine.some((u) => UNIT_DEFS[u.type].builds && !u.orders.length));
+    stretch('asleep', !done && e.alloy > 0.5 * e.alloyMax && w.buildings.some((b) => b.team === team && finished(b) && BUILDING_DEFS[b.type].builds && !b.queue.length));
     if (!foe?.army) return;
-    stretch('home', army.length >= BIG && !foe.army.groups.some((g) => g.kind === 'attack'));
+    stretch('home', !waiting && army.length >= BIG && !foe.army.groups.some((g) => g.kind === 'attack'));
     if (w.tick % 200 === 0) this.shutIn = this.anyShutIn(mine);
     stretch('shut', this.shutIn);
     for (const g of foe.army.groups) {

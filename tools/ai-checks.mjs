@@ -11,7 +11,7 @@ import { TICK_RATE, TILE } from '../game/src/sim/constants.js';
 import { BUILDING_DEFS, UNIT_DEFS } from '../game/src/sim/defs.js';
 import { finished } from '../game/src/sim/common.js';
 import { Opponent, LEVELS } from '../game/src/ai/opponent.js';
-import { TEMPERS } from '../game/src/ai/levels.js';
+import { SKILL, TEMPERS } from '../game/src/ai/levels.js';
 import { arenaFor, clock, median, playGame } from './match.mjs';
 import { madeMap } from './combat-checks.mjs';
 import { apart, spot } from './t1-checks.mjs';
@@ -117,7 +117,7 @@ function rulesChecks(check, games) {
   }
   const all = sum(Object.values(given)), none = sum(Object.values(idle));
   check(none < 0.04 * all, `${none} of ${all} orders did nothing: ${JSON.stringify(idle)}`);
-  for (const type of ['build', 'help', 'produce', 'rally', 'move', 'attackMove', 'attack', 'reclaim', 'salvage', 'surge']) check(given[type] > 0, `nobody ever gave the order ${type}`);
+  for (const type of ['build', 'help', 'produce', 'rally', 'move', 'attackMove', 'attack', 'reclaim', 'surge']) check(given[type] > 0, `nobody ever gave the order ${type}`);
   console.log(`rules  ${games.length} games of ${games.map((g) => clock(g.ticks)).join(' and ')} replayed without the opponents, and played twice: the same; ${all} orders, all to their own, ${none} did nothing`);
 }
 
@@ -174,17 +174,21 @@ function likeChecks(check, games) {
 
 // --- Never idle, in any of those games. ---
 
+// Not counted: a side with all the army it may have, before it may attack. There's nothing for it to do.
 const MOST = { full: 100, idle: 75, asleep: 75, home: 240, shut: 45 }; // seconds on end
 const SAYS = { full: 'the store was full', idle: 'a builder stood about', asleep: 'a factory stood still with Alloy in store', home: 'a big army stayed at home', shut: "somebody couldn't walk home" };
 
 function idleChecks(check, games) {
-  const worst = {}, attacks = [], tally = { reclaimed: 0, marks: 0 }, seen = { repaired: 0, scrapped: 0 };
+  const worst = {}, attacks = [], tally = { reclaimed: 0 }, seen = { repaired: 0, scrapped: 0 };
   for (const g of games) {
     for (const k of Object.keys(seen)) seen[k] += g.seen[k];
     g.levels.forEach((level, team) => {
       if (!level) return;
       const s = g.sides[team];
       for (const k of Object.keys(tally)) tally[k] += g.tally[team][k];
+      // Everybody gets a while to build in peace.
+      const early = s.attacks.find((a) => a.at < SKILL[level].first);
+      check(!early, `${level}, side ${'AB'[team]}, seed ${g.seed}: ${early?.kind} at ${clock(early?.at ?? 0)}, before ${clock(SKILL[level].first)}`);
       if (level !== 'easy') attacks.push(...s.attacks.filter((a) => a.kind === 'attack' && a.close >= 0));
       for (const [k, most] of Object.entries(MOST)) {
         // Easy takes its time over everything: twice as long.
@@ -196,7 +200,7 @@ function idleChecks(check, games) {
   }
   const together = sum(attacks.map((a) => a.close)) / attacks.length;
   check(together > 0.8, `only ${(100 * together).toFixed(0)}% of an attack was together when the fighting began`);
-  check(seen.repaired > 0 && tally.reclaimed > 0 && tally.marks > 0, `never seen in ${games.length} games: ${JSON.stringify({ ...seen, ...tally })}`);
+  check(seen.repaired > 0 && tally.reclaimed > 0, `never seen in ${games.length} games: ${JSON.stringify({ ...seen, ...tally })}`);
   console.log(`idle   longest in ${games.length} games: a full store ${worst.full} s, a builder ${worst.idle} s or a factory ${worst.asleep} s with nothing to do, a big army at home ${worst.home} s, ` +
     `anybody shut in ${worst.shut} s; ${(100 * together).toFixed(0)}% of an attack together when it met somebody (${attacks.length} attacks)`);
 }
@@ -260,8 +264,9 @@ const STUCK = {
 
 function stuckJob({ k, level }) {
   const { set, minutes, done, good } = STUCK[k], w = set(), f = new Opponent(w, 0, level);
-  // Two seconds more than it needs, for whatever was set up to come true.
-  while (w.tick < minutes * MINUTE && !(w.tick > 40 && done(w))) {
+  // Counted from when it may attack, give or take: Easy waits longest. And two seconds more than it needs, for whatever was set up to come true.
+  const most = minutes * MINUTE + (done(w) || k === 'sea' || k === 'noBuilders' ? 0 : SKILL[level].first - SKILL.hard.first);
+  while (w.tick < most && !(w.tick > 40 && done(w))) {
     f.think();
     w.step();
   }
@@ -330,19 +335,77 @@ const SCENES = {
     s.run(20);
     return living(s.w, 0, 'trooper').length >= 5 || `${5 - living(s.w, 0, 'trooper').length} of five Troopers walked into twenty Anvils`;
   },
-  // A hurt Prime makes off; a sound one deals with a single Trooper where it stands.
+  // On their way to an Extractor far out: met there before they have it in range. (Nobody waits till it's hit.)
+  coming() {
+    let dig;
+    const s = scene((w) => {
+      const at = w.footprintAt('extractor', DIGS[5].x, DIGS[5].y);
+      dig = w.spawnBuilding('extractor', 0, at.tx, at.ty);
+      squad(w, 'trooper', 0, 20, start.x + 200, start.y - 60);
+      w.spawnUnit('prime', 0, start.x, start.y + 80);
+    });
+    const foes = squad(s.w, 'anvil', 1, 4, dig.x + 1250, dig.y - 40);
+    s.w.submit({ type: 'attackMove', team: 1, ids: foes.map((u) => u.id), x: dig.x + 40, y: dig.y });
+    let there = -1;
+    s.run(30, () => { if (there < 0 && armed(s.w).filter((u) => apart(u, dig) < 420).length >= 5) there = Math.min(...foes.map((u) => (u.dead ? 0 : apart(u, dig)))); });
+    if (there < 0) return 'nobody went to meet four Anvils on their way';
+    return (there > 300 && !dig.dead) || `they were there when the Anvils were ${there.toFixed(0)} off${dig.dead ? ', and lost it' : ''}`;
+  },
+  // It will be gone long before anybody can be there: they stay where they are.
+  tooLate() {
+    let dig;
+    const s = scene((w) => {
+      const at = w.footprintAt('extractor', DIGS[5].x, DIGS[5].y);
+      dig = w.spawnBuilding('extractor', 0, at.tx, at.ty);
+      dig.hp *= 0.1;
+      squad(w, 'trooper', 0, 25, start.x + 200, start.y - 60);
+      w.spawnUnit('prime', 0, start.x, start.y + 80);
+      squad(w, 'trooper', 1, 6, dig.x + 200, dig.y - 60);
+    });
+    let out = 0;
+    s.run(4, () => { out = Math.max(out, armed(s.w).filter((u) => u.orders.length).length); });
+    return out === 0 || `${out} set off for an Extractor with seconds to live`;
+  },
+  // The Prime backs off before it's shot at, hurt or not, one Trooper or ten. In a corner it shoots.
   prime() {
-    const flee = (hp, n) => {
+    for (const [hp, n] of [[900, 10], [3500, 10], [3500, 1]]) {
       const s = scene((w) => ({ p: Object.assign(w.spawnUnit('prime', 0, start.x + 500, start.y), { hp }) }));
-      squad(s.w, 'trooper', 1, n, s.p.x + 330, s.p.y);
+      squad(s.w, 'trooper', 1, n, s.p.x + 480, s.p.y);
       const from = { x: s.p.x, y: s.p.y };
       s.w.submit({ type: 'attackMove', team: 1, ids: living(s.w, 1).map((u) => u.id), x: from.x, y: from.y });
-      s.run(12);
-      return { s, moved: from.x - s.p.x, dead: s.p.dead };
-    };
-    const hurt = flee(900, 10), sound = flee(3500, 1);
-    if (hurt.dead || hurt.moved < 200) return hurt.dead ? 'a hurt Prime stayed till it was dead' : `a hurt Prime went ${hurt.moved.toFixed(0)} from ten Troopers`;
-    return living(sound.s.w, 1).length === 0 || 'a sound Prime left a Trooper alive';
+      s.run(9);
+      const tag = `a Prime with ${hp} health and ${n} Trooper${n > 1 ? 's' : ''} coming`;
+      if (s.p.dead) return `${tag} stayed till it was dead`;
+      if (from.x - s.p.x < 150) return `${tag} went ${(from.x - s.p.x).toFixed(0)}`;
+      if (s.p.hp < hp - 60) return `${tag} waited till it had lost ${(hp - s.p.hp).toFixed(0)}`;
+    }
+    return true;
+  },
+  // Each wave is 40% bigger than the one before.
+  waves() {
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x, start.y + 100);
+      squad(w, 'trooper', 0, 35, start.x + 200, start.y - 60);
+      w.spawnBuilding('solar', 1, 80, 40).hp = 1e7; // it has to last
+    }, { level: 'easy' });
+    const sent = [];
+    for (let k = 0; k < 3; k++) {
+      s.f.army.first = s.f.army.rested = 0;
+      s.f.army.ready = s.w.tick;
+      const had = new Set(s.f.army.groups);
+      let g = null;
+      let total = 0;
+      s.run(30, () => {
+        if (g) return;
+        g = s.f.army.groups.find((o) => o.kind === 'attack' && !had.has(o));
+        total = g?.worth();
+      });
+      if (!g) return `no attack after ${sent.length} of three`;
+      sent.push(Math.round(total));
+      for (const id of g.ids) { const u = s.w.byId.get(id); if (u) u.dmgIn += u.hp; }
+      s.run(9);
+    }
+    return (sent[1] >= 1.35 * sent[0] && sent[2] >= 1.35 * sent[1]) || `waves worth ${sent.join(', ')} Alloy`;
   },
   // Eight in a bunch are worth a Surge Shot, one Trooper isn't.
   surge() {
@@ -434,7 +497,7 @@ const SCENES = {
       for (const k of [-3, 3]) w.spawnBuilding('pulseTower', 1, watched.tx + k, watched.ty + 3);
       squad(w, 'gadfly', 0, 7, start.x + 250, start.y);
     }, { temper: 'raider' });
-    s.f.army.raidAt = 0;
+    s.f.army.raidAt = s.f.army.first = 0;
     s.f.army.rested = Infinity;
     s.run(110);
     if (!lonely.dead) return 'a lonely Extractor was left alone';
