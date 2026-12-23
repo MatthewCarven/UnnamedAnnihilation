@@ -33,14 +33,14 @@ import { atan2 } from './fmath.js';
 import { buildClassGrids } from './grid.js';
 import { FieldCache } from './flowfield.js';
 import { planFormation } from './formation.js';
-import { Mover, beginLeg, wallMargin } from './movement.js';
+import { Mover, beginLeg } from './movement.js';
 import { Combat } from './combat.js';
 import { Plots } from './buildings.js';
 import { Economy } from './economy.js';
 import { Construction, siteHealth } from './construction.js';
 import { keepPaths } from './repath.js';
 import { windAt } from './wind.js';
-import { idle, ownIdea } from './common.js';
+import { idle, ownIdea, wallMargin } from './common.js';
 
 const QUEUE_MAX = 100; // units waiting in one factory
 
@@ -115,13 +115,14 @@ export class World {
       id: this.nextId++, kind: 'unit', type, team,
       x, y, z: groundZ(this.map, x, y), angle, speed: 0,
       prevX: x, prevY: y, prevAngle: angle,
-      orders: [],            // [{ kind, x, y, field, target, seen }]: the first is current
+      orders: [],            // [{ kind, x, y, field, target, seen }]: the first is current. The two a unit
+                             // gives itself, answer and return, are described in answer.js
       hp: def.hp, dmgIn: 0, dead: false,
       turret: angle, prevTurret: angle, // absolute heading, not relative to the hull
       target: 0, scanAt: 0,  // id of what it's shooting at, and when to look again
-      cool: 0,               // ticks (at full rate) until it can fire
+      cool: 0,               // ticks (at full rate) until it can fire; a gun that needs Power may load slower
       spin: 0, heat: 0, vent: 0, // rotary only: 0..1, 0..1, ticks of venting left
-      charge: 0,             // ticks until the special is ready
+      charge: 0,             // ticks (with all the Power it needs) until the special is ready
       hold: false,           // told to stop: it stays put until its next order
       building: 0, task: '', // builders: id of the unit or building it's working on right now, and what it's doing
                              // there: 'build', 'repair' or 'assist'
@@ -460,7 +461,7 @@ export class World {
     };
     for (const e of this.entities) {
       words.push(
-        e.id, e.team, e.angle, e.turret, e.orders.length, e.target, e.scanAt, e.vent, e.charge,
+        e.id, e.team, e.angle, e.turret, e.orders.length, e.target, e.scanAt, e.vent,
         (e.halt ? 1 : 0) | (e.wasHalted ? 2 : 0) | (e.hold ? 4 : 0) | (e.direct ? 8 : 0), e.face, e.building,
         e.retargetAt, e.progTick, e.progMode, e.unstickUntil,
       );
@@ -474,12 +475,18 @@ export class World {
       put(e.speed);
       put(e.hp);
       put(e.cool);
+      put(e.charge);
       put(e.spin);
       put(e.heat);
       for (const o of e.orders) {
-        words.push(ORDER_KINDS.indexOf(o.kind), o.target, o.field.goal, o.field.version, o.seen, o.exact ? 1 : 0);
+        words.push(ORDER_KINDS.indexOf(o.kind), o.target, o.field ? o.field.goal : -1, o.field ? o.field.version : -1, o.seen, o.exact ? 1 : 0);
         put(o.x);
         put(o.y);
+        if (ownIdea(o)) words.push(o.goal, o.lost ? 1 : 0);
+        if (o.post) {
+          put(o.post.x);
+          put(o.post.y);
+        }
         if (o.building) words.push(BUILDING_TYPES.indexOf(o.building), o.tx, o.ty);
       }
     }
@@ -520,7 +527,7 @@ export class World {
   }
 }
 
-const ORDER_KINDS = ['move', 'attackMove', 'attack', 'surge', 'build', 'help'];
+const ORDER_KINDS = ['move', 'attackMove', 'attack', 'surge', 'build', 'help', 'answer', 'return'];
 
 /** A validated, copied command, or null. Commands are plain data, so they can be logged and sent. */
 function cleanCommand(cmd) {

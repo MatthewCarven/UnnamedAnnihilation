@@ -4,6 +4,9 @@
 // each resource's share is worked out (all of what's wanted, or whatever there
 // is divided by it), and only then is anything done. So a stall slows every job
 // alike, and being first in a list is worth nothing.
+//
+// Guns come first: they share out the Power there is among themselves, and the
+// builders and factories share what's left (combat.js says how guns ask for it).
 
 import { TICK_RATE } from './constants.js';
 import { BUILDING_DEFS, UNIT_DEFS, START_STOCK, START_ROOM } from './defs.js';
@@ -67,17 +70,22 @@ export class Economy {
   }
 
   /**
-   * One tick of income and spending. Each job is { team, alloy, power }, what it
+   * One tick of income and spending: guns, then jobs. Each job is { team, alloy, power }, what it
    * would use this tick at full speed; it comes back with `rate`, the share of
    * that it gets, already paid for.
    */
   step(jobs) {
+    const { combat } = this.world;
     this.countRoom();
     this.countIncome();
     for (const e of this.teams) {
       e.alloyOut = 0;
       e.powerOut = 0;
+      e.gunOut = 0;
     }
+    // Some of the guns may have been lost since they asked.
+    const guns = combat ? combat.wants.filter((g) => !g.by.dead) : [];
+    for (const g of guns) this.teams[g.by.team].gunOut += g.power * TICK_RATE;
     for (const j of jobs) {
       this.teams[j.team].alloyOut += j.alloy * TICK_RATE;
       this.teams[j.team].powerOut += j.power * TICK_RATE;
@@ -85,8 +93,17 @@ export class Economy {
     for (const e of this.teams) {
       e.alloy += e.alloyIn / TICK_RATE;
       e.power += e.powerIn / TICK_RATE;
+      e.gunShare = shareOf(e.power, e.gunOut / TICK_RATE);
+    }
+    for (const g of guns) {
+      const e = this.teams[g.by.team];
+      e.power -= combat.load(g, e.gunShare);
+    }
+    for (const e of this.teams) {
+      e.power = Math.max(0, e.power); // rounding could leave a hair under
       e.alloyShare = shareOf(e.alloy, e.alloyOut / TICK_RATE);
       e.powerShare = shareOf(e.power, e.powerOut / TICK_RATE);
+      e.powerOut += e.gunOut;
     }
     for (const j of jobs) {
       const e = this.teams[j.team];
@@ -95,7 +112,7 @@ export class Economy {
       e.power -= j.power * j.rate;
     }
     for (const e of this.teams) {
-      // Never below nothing (rounding could leave a hair under), never more than there's room for.
+      // Never below nothing (rounding again), never more than there's room for.
       e.alloy = Math.min(e.alloyMax, Math.max(0, e.alloy));
       e.power = Math.min(e.powerMax, Math.max(0, e.power));
     }

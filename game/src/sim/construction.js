@@ -15,9 +15,8 @@ import { TILE, TICK_RATE } from './constants.js';
 import { BUILDING_DEFS, UNIT_DEFS, REPAIR_SHARE, SCRAP_SHARE } from './defs.js';
 import { QUARTER_TURN } from './fmath.js';
 import { groundZ } from './map.js';
-import { wallMargin } from './movement.js';
 import { follow } from './repath.js';
-import { defOf, finished, edgeDist2, idle, standsAt } from './common.js';
+import { defOf, finished, edgeDist2, idle, standsAt, wallMargin } from './common.js';
 
 const SITE_HEALTH = 0.1;     // share of its health a site has when it's started; the rest comes with the work
 const DONE = 1 - 1e-9;       // near enough: hundreds of small steps don't add up to exactly 1

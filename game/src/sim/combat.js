@@ -1,6 +1,7 @@
-// Combat, one tick at a time, after movement: every unit picks a target, turns
-// its turret and maybe fires; shots in the air fly and hit what they meet; then
-// all of the tick's damage lands at once and the dead leave the game.
+// Combat, one tick at a time, after movement: every unit and every turret picks
+// a target, turns its gun and maybe fires; shots in the air fly and hit what they
+// meet; then all of the tick's damage lands at once and the dead leave the game.
+// Last, idle units that were shot at see about it (answer.js).
 //
 // Damage waits for the end of the tick so that nobody gains from being earlier
 // in the list: two units that kill each other in the same tick both die.
@@ -8,6 +9,16 @@
 // Units are upright cylinders and buildings upright boxes on whole tiles: how far
 // away a building is, and whether a shot or a blast touches it, goes by the
 // nearest point of its footprint.
+//
+// A turret is a building with a gun, and goes through the same code as a unit:
+// where it says `u` for whoever is shooting, it may be either.
+//
+// Power: some guns need it to load, or to spin. Combat comes before the economy in
+// a tick, so a gun's tick is in two halves. Here it fires what is loaded and says
+// what it would use to go on at full speed (`wants`). Then the economy finds out
+// how much of that there is, and hands each gun its share (`load`), which does
+// exactly the loading that much Power pays for and says what it took. So nothing
+// is loaded without being paid for, in the same tick, or paid for and not loaded.
 //
 // Heights (z) are world units above sea level. Direct fire flies dead straight.
 // Arc weapons lob: launch slope fixed, speed solved, so only sqrt is needed.
@@ -17,7 +28,8 @@ import { heightAt, groundZ } from './map.js';
 import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
 import { SEA_LEVEL, TILE } from './constants.js';
 import { follow } from './repath.js';
-import { defOf, footprintDist2 } from './common.js';
+import { answerFire, goBack, quarry } from './answer.js';
+import { defOf, finished, footprintDist2, idle, ownIdea } from './common.js';
 
 const CELL = 128;                 // spatial hash cell for target and hit searches, world units
 const MAX_RADIUS = 16;            // no unit is wider than this
@@ -35,6 +47,11 @@ const OVERFLY = 1.2;              // a direct shot that hits nothing goes this f
 const RIM = 0.2;                  // share of splash damage left at the rim
 const STEADY_SPEED = 0.05;        // slower than this (per tick) counts as standing still
 
+const isWall = (t) => t.kind === 'building' && BUILDING_DEFS[t.type].role === 'wall';
+
+/** On these orders a unit stops for whatever comes in range. */
+const stopsToFight = (order) => order.kind === 'attackMove' || ownIdea(order);
+
 export class Combat {
   constructor(world) {
     this.world = world;
@@ -43,6 +60,13 @@ export class Combat {
     this.ch = Math.ceil(map.worldH / CELL);
     this.head = new Int32Array(this.cw * this.ch);
     this.next = new Int32Array(64);
+    this.units = [];  // who is in the hash
+    this.hurts = [];  // this tick: { who, by }, for anybody who might answer fire
+    this.wants = [];  // this tick: { by, wp, power }, the Power guns could use
+    // The buildings, by how they get shot at: like units, after them, or last of all.
+    this.turrets = [];
+    this.others = [];
+    this.walls = [];
     this.best = new Array(SCAN_BEST).fill(null);
     this.bestScore = new Float64Array(SCAN_BEST);
     // The last aim worked out: a heading, how far, the height difference, the arc.
@@ -52,13 +76,18 @@ export class Combat {
   step() {
     const units = this.world.entities;
     this.buildHash(units);
+    this.sortBuildings();
+    this.wants.length = this.hurts.length = 0;
     for (const u of units) this.operate(u);
+    for (const b of this.turrets) this.engage(b, BUILDING_DEFS[b.type].weapon, null, true);
     this.flyShots();
     this.settle();
+    if (this.hurts.length) answerFire(this, this.hurts);
   }
 
   buildHash(units) {
     const map = this.world.map;
+    this.units = units;
     if (this.next.length < units.length) this.next = new Int32Array(units.length * 2);
     this.head.fill(-1);
     for (let i = 0; i < units.length; i++) {
@@ -70,8 +99,29 @@ export class Combat {
     }
   }
 
+  /** An unfinished turret is only a building. */
+  sortBuildings() {
+    this.turrets.length = this.others.length = this.walls.length = 0;
+    for (const b of this.world.buildings) {
+      const def = BUILDING_DEFS[b.type];
+      (def.role === 'wall' ? this.walls : def.weapon && finished(b) ? this.turrets : this.others).push(b);
+    }
+  }
+
   clampX(x) { return Math.min(this.cw - 1, Math.max(0, Math.floor(x / CELL))); }
   clampY(y) { return Math.min(this.ch - 1, Math.max(0, Math.floor(y / CELL))); }
+
+  /** Everybody in the cells within `far` of a unit or a building (so: check the distance), the dead of this tick too. */
+  eachNear(o, far, fn) {
+    const dx = far + ((o.w ?? 0) * TILE) / 2, dy = far + ((o.h ?? 0) * TILE) / 2;
+    const x0 = this.clampX(o.x - dx), x1 = this.clampX(o.x + dx);
+    const y0 = this.clampY(o.y - dy), y1 = this.clampY(o.y + dy);
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let j = this.head[cy * this.cw + cx]; j >= 0; j = this.next[j]) fn(this.units[j]);
+      }
+    }
+  }
 
   // --- one unit's turn: target, turret, trigger ---
 
@@ -79,7 +129,7 @@ export class Combat {
     const w = this.world, def = UNIT_DEFS[u.type], wp = def.weapon;
     u.halt = false;
     u.face = -1;
-    if (u.charge > 0) u.charge--;
+    if (u.charge > 0) this.want(u, def.special, def.special.powerT);
 
     let order = u.orders[0];
     if (u.building && order && order.kind === 'help') {
@@ -98,6 +148,10 @@ export class Combat {
       w.mover.nextOrder(u); // it's dead: on to the next order
       order = u.orders[0];
     }
+    if (order && order.kind === 'answer' && !quarry(w, u)) {
+      goBack(w, u); // it's dead, or has got away
+      order = u.orders[0];
+    }
 
     if (order && order.kind === 'surge' && this.useSpecial(u, def, order)) {
       this.coolGun(u, wp);
@@ -106,7 +160,7 @@ export class Combat {
 
     // The ordered target if it can be hit from here, else whatever is in range.
     let t = null;
-    if (order && order.kind === 'attack') {
+    if (order && (order.kind === 'attack' || order.kind === 'answer')) {
       const foe = w.byId.get(order.target);
       order.x = foe.x;
       order.y = foe.y;
@@ -121,19 +175,24 @@ export class Combat {
       }
     }
     if (!t) t = this.autoTarget(u, wp, order);
-    if (t && order && order.kind === 'attackMove') u.halt = true;
+    if (t && order && stopsToFight(order)) u.halt = true;
     // Builders going to a job keep their own count of when they have stopped (construction.js).
     if (!order || (order.kind !== 'build' && order.kind !== 'help')) u.wasHalted = u.halt;
+    this.engage(u, wp, t, u.halt || !order);
+  }
 
-    const standing = u.halt || !order;
+  /** Point the gun at a target, or home, and shoot if it bears. A turret picks its target here, and leaves its gun where it was after. */
+  engage(u, wp, t, standing) {
+    const turret = u.kind === 'building';
+    if (turret) t = this.autoTarget(u, wp, null);
     let aimed = false;
     if (t) {
       this.aimAt(u, wp, t);
       aimed = this.traverse(u, wp, this.aim.angle, standing);
-    } else {
+    } else if (!turret) {
       this.traverse(u, wp, u.angle, false);
     }
-    this.trigger(u, wp, aimed && (!wp.steady || u.speed <= STEADY_SPEED));
+    this.trigger(u, wp, aimed && (!wp.steady || turret || u.speed <= STEADY_SPEED));
   }
 
   /**
@@ -158,7 +217,10 @@ export class Combat {
     return off <= AIM_TOL && off >= -AIM_TOL;
   }
 
-  /** Pull the trigger, or don't: reload, spin and heat all move on by one tick. */
+  /**
+   * Pull the trigger, or don't: reload, spin and heat all move on by one tick,
+   * apart from what waits for Power (see `load`).
+   */
   trigger(u, wp, firing) {
     const r = wp.rotary;
     let rate = 1;
@@ -168,8 +230,6 @@ export class Combat {
         u.heat = u.vent / r.ventT;
         firing = false;
       }
-      // POWER HOOK (M3): a rotary draws Power for every tick it spins (u.spin > 0).
-      // When the economy exists, charge it here, and hold the spin down in a stall.
       u.spin = firing ? Math.min(1, u.spin + r.upT) : Math.max(0, u.spin - r.downT);
       if (!firing && u.vent === 0) u.heat = Math.max(0, u.heat - r.coolT);
       rate = r.minRate + (1 - r.minRate) * u.spin;
@@ -188,12 +248,34 @@ export class Combat {
           }
         }
       }
-      u.cool -= rate;
-    } else if (u.cool > 0) {
-      u.cool = Math.max(0, u.cool - rate);
-    } else {
-      u.cool = 0;
     }
+    if (!wp.power || (r && !firing)) {
+      // It costs nothing. While it's firing, what's left over counts towards the next round.
+      u.cool = firing ? u.cool - rate : Math.max(0, u.cool - rate);
+    } else if (r) {
+      u.cool -= r.minRate; // turning over cold is free
+      this.want(u, wp, wp.powerT * u.spin);
+    } else if (u.cool > 0) {
+      this.want(u, wp, wp.powerT); // a plain gun loads, target or no target, until it's loaded
+    }
+  }
+
+  /** Ask for Power: what a gun could use this tick at full speed. Generators beside a turret make it need less. */
+  want(u, wp, power) {
+    this.wants.push({ by: u, wp, power: power * (1 - (u.bonus?.gunPower ?? 0)) });
+  }
+
+  /** Here is `share` (0..1) of what a gun wanted. It does that much loading, and says how much Power it used. */
+  load({ by: u, wp, power }, share) {
+    if (wp.rotary) {
+      u.cool -= (1 - wp.rotary.minRate) * u.spin * share;
+      return power * share;
+    }
+    // Ticks of loading: no more than there are to go.
+    const timer = wp.cooldownT ? 'charge' : 'cool';
+    const done = Math.min(u[timer], share);
+    u[timer] -= done;
+    return power * done;
   }
 
   coolGun(u, wp) {
@@ -256,7 +338,7 @@ export class Combat {
   autoTarget(u, wp, order) {
     const w = this.world;
     let t = u.target ? w.byId.get(u.target) : null;
-    if (t && !this.canHit(u, wp, t)) t = null;
+    if (t && (!this.canHit(u, wp, t) || (order && isWall(t)))) t = null;
     if (!t && u.target) {
       u.target = 0;
       u.scanAt = w.tick; // lost it: look again now
@@ -264,7 +346,7 @@ export class Combat {
     if (w.tick < u.scanAt) return t;
     // Random gaps, so neither side always gets to look first.
     u.scanAt = w.tick + SCAN_TICKS + w.rng.int(0, 4);
-    const found = this.scan(u, wp, order && order.kind !== 'attackMove', t);
+    const found = this.scan(u, wp, order, t);
     if (found) {
       u.target = found.id;
       return found;
@@ -272,10 +354,11 @@ export class Combat {
     return t;
   }
 
-  /** The best enemy that can be hit from here, or null. */
-  scan(u, wp, onTheMove, current) {
+  /** The best enemy that can be hit from here, or null: units and turrets first, then other buildings, then walls. */
+  scan(u, wp, order, current) {
     const units = this.world.entities;
     const best = this.best;
+    const onTheMove = order && !stopsToFight(order);
     let n = 0;
     const far = wp.range * (1 + HIGH_GROUND_MAX) + MAX_RADIUS;
     const limited = onTheMove && wp.swingT < 32768;
@@ -302,19 +385,30 @@ export class Combat {
         }
       }
     }
+    n = this.listBuildings(this.turrets, u, wp, limited, current, n);
     for (let k = 0; k < n; k++) if (this.canHit(u, wp, best[k])) return best[k];
 
-    // No unit to shoot at: a building, then, nearest first.
-    n = 0;
-    for (const b of this.world.buildings) {
-      if (b.team === u.team) continue;
-      const d2 = footprintDist2(b, u.x, u.y);
-      if (d2 > far * far || d2 < wp.minRange * wp.minRange) continue;
-      if (limited && Math.abs(angleDiff(u.angle, atan2(b.y - u.y, b.x - u.x))) > wp.swingT) continue;
-      n = this.shortlist(b, Math.sqrt(d2) * (b === current ? KEEP_TARGET : 1), n);
-    }
+    // Nobody who shoots back: a building, then. A Barricade only for want of anything better to do.
+    n = this.listBuildings(this.others, u, wp, limited, current, 0);
+    for (let k = 0; k < n; k++) if (this.canHit(u, wp, best[k])) return best[k];
+    if (order) return null;
+    n = this.listBuildings(this.walls, u, wp, limited, current, 0);
     for (let k = 0; k < n; k++) if (this.canHit(u, wp, best[k])) return best[k];
     return null;
+  }
+
+  /** Add the enemy buildings in a list that are in range to the shortlist, by how near they are. */
+  listBuildings(list, u, wp, limited, current, n) {
+    for (const b of list) {
+      if (b.team === u.team) continue;
+      const d2 = footprintDist2(b, u.x, u.y), far = this.reach(wp, u.z, b.z);
+      if (d2 > far * far || d2 < wp.minRange * wp.minRange) continue;
+      if (limited && Math.abs(angleDiff(u.angle, atan2(b.y - u.y, b.x - u.x))) > wp.swingT) continue;
+      let s = Math.sqrt(d2);
+      if (wp.vs) s /= wp.vs.building ?? 1;
+      n = this.shortlist(b, b === current ? s * KEEP_TARGET : s, n);
+    }
+    return n;
   }
 
   /** Keep the few best (lowest) scores, in order; equal scores: the lower id. Returns how many are kept, from `n` before. */
@@ -475,12 +569,10 @@ export class Combat {
     if (foe) this.aimAt(u, sp, foe);
     else this.aimAtPoint(u, order.x, order.y, z);
     if (this.traverse(u, sp, this.aim.angle, true)) {
-      // POWER HOOK (M3): Surge Shot costs a big gulp of Power. Until then the
-      // cooldown is the only limit.
       const p = this.launch(u, sp, this.aim.angle, this.aim.dist, this.aim.z);
       // Aimed at a spot on the ground: go off there, not somewhere past it.
       if (!foe) p.life = Math.max(1, Math.ceil((this.aim.dist - sp.muzzle[0]) / sp.speedT));
-      u.charge = sp.cooldownT;
+      u.charge = sp.cooldownT; // the next one has to be paid for: see `load`
       w.mover.nextOrder(u);
     }
     return true;
@@ -534,7 +626,10 @@ export class Combat {
     }
     const x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f, z = z0 + (z1 - z0) * f;
     if (what === 'ground' && heightAt(w.map, x, y) < SEA_LEVEL) what = 'water';
-    if (victim) victim.dmgIn += wp.damage * (wp.vs ? wp.vs[defOf(victim).cls] ?? 1 : 1);
+    if (victim) {
+      victim.dmgIn += wp.damage * (wp.vs ? wp.vs[defOf(victim).cls] ?? 1 : 1);
+      this.noteHurt(victim, p.owner);
+    }
     if (wp.splash) this.splash(x, y, z, wp.damage, wp.splash, wp.vs, wp.hurtsFriends ? -1 : p.team, victim, p.owner);
     w.events.push({
       type: 'hit', weapon: wp.key, shot: p.id, team: p.team, what, id: victim ? victim.id : 0,
@@ -659,6 +754,7 @@ export class Combat {
           if (dist >= radius) continue;
           const share = 1 - (1 - RIM) * (dist / radius);
           o.dmgIn += damage * share * (vs ? vs[d.cls] ?? 1 : 1);
+          this.noteHurt(o, owner);
         }
       }
     }
@@ -671,7 +767,13 @@ export class Combat {
       const dist = Math.sqrt(flat2 + up * up);
       if (dist >= radius) continue;
       b.dmgIn += damage * (1 - (1 - RIM) * (dist / radius)) * (vs ? vs.building ?? 1 : 1);
+      this.noteHurt(b, owner);
     }
+  }
+
+  /** Remember who hurt whom, if it's somebody who would do something about it. Blasts have no owner. */
+  noteHurt(who, by) {
+    if (by && (who.kind === 'building' || idle(who))) this.hurts.push({ who, by });
   }
 
   /** Land the tick's damage all at once. Deaths can set off blasts that kill more, until it's quiet. */

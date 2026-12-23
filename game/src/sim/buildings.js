@@ -7,8 +7,7 @@
 import { TILE, SEA_LEVEL } from './constants.js';
 import { BUILDING_DEFS, BUILD_SLOPE, NEIGHBOUR_RULES, UNIT_DEFS, CLASS_NAMES } from './defs.js';
 import { groundZ } from './map.js';
-import { wallMargin } from './movement.js';
-import { finished } from './common.js';
+import { finished, wallMargin } from './common.js';
 import { atan2 } from './fmath.js';
 
 const SNAP_TILES = 3;            // an Extractor jumps to a deposit, and a Geothermal Tap to a vent, this close to the cursor
@@ -20,6 +19,10 @@ const BASE_CLUSTER = [['botYard', 0, 0], ['solar', 4, 0], ['battery', 4, 2], ['s
 const BASE_EXTRACTORS = 2;
 const BASE_BEHIND = 5.5;         // tiles from the start, away from the map centre
 const BASE_SEARCH = 16;          // how far round there to look for room
+// Its guns: [type, tiles to the right] of the way from the start to the middle of the map.
+const BASE_GUNS = [['pulseTower', -3], ['spinnerPost', 3]];
+const GUNS_AHEAD = 7;            // tiles in front of the start (on awkward ground, at least half that)
+const DOORWAY = 3;               // tiles they keep away from a factory's exit strip
 const SPOT_SEARCH = 12;          // tiles to look for somewhere to stand
 
 export class Plots {
@@ -350,7 +353,7 @@ export class Plots {
 
   // --- starting bases ---
 
-  /** A small finished base for a team: Extractors on its nearest deposits, the rest behind its start. */
+  /** A small finished base for a team: Extractors on its nearest deposits, two turrets in front of its start, the rest behind. */
   startingBase(team) {
     const { map } = this.world, s = map.starts[team];
     const away = (p) => (p.x - s.x) * (p.x - s.x) + (p.y - s.y) * (p.y - s.y);
@@ -382,6 +385,19 @@ export class Plots {
     if (!this.placeGroup(BASE_CLUSTER, team, ax, ay)) {
       for (const [type] of BASE_CLUSTER) this.placeGroup([[type, 0, 0]], team, ax, ay);
     }
+    for (const [type, right] of BASE_GUNS) {
+      const { w, h } = BUILDING_DEFS[type], sx = s.x / TILE - w / 2, sy = s.y / TILE - h / 2;
+      this.placeGroup([[type, 0, 0]], team, sx + fx * GUNS_AHEAD - fy * right, sy + fy * GUNS_AHEAD + fx * right,
+        (tx, ty) => (tx - sx) * fx + (ty - sy) * fy >= GUNS_AHEAD / 2 && !this.nearDoor(tx, ty, w, h));
+    }
+  }
+
+  /** Is a rectangle of tiles in front of a factory's way out, or close beside it? */
+  nearDoor(tx, ty, w, h) {
+    for (let y = ty - DOORWAY; y < ty + h + DOORWAY; y++) {
+      for (let x = tx - DOORWAY; x < tx + w + DOORWAY; x++) if (this.inMap(x, y) && this.strips[y * this.W + x]) return true;
+    }
+    return false;
   }
 
   /** May every piece go here, with nobody standing in the way? */
@@ -390,8 +406,8 @@ export class Plots {
       !this.unitsOn(tx + dx, ty + dy, BUILDING_DEFS[type].w, BUILDING_DEFS[type].h).length);
   }
 
-  /** Put up a group of finished buildings as near tile (ax, ay) as there's room for. */
-  placeGroup(pieces, team, ax, ay) {
+  /** Put up a group of finished buildings as near tile (ax, ay) as there's room for, where `fits` agrees. */
+  placeGroup(pieces, team, ax, ay, fits = () => true) {
     const spots = [];
     for (let dy = -BASE_SEARCH; dy <= BASE_SEARCH; dy++) {
       for (let dx = -BASE_SEARCH; dx <= BASE_SEARCH; dx++) {
@@ -399,7 +415,7 @@ export class Plots {
       }
     }
     spots.sort((a, b) => a.d - b.d || a.k - b.k);
-    const at = spots.find((p) => this.roomFor(pieces, p.tx, p.ty));
+    const at = spots.find((p) => fits(p.tx, p.ty) && this.roomFor(pieces, p.tx, p.ty));
     if (!at) return false;
     for (const [type, dx, dy] of pieces) this.raise(type, team, at.tx + dx, at.ty + dy, 1);
     return true;

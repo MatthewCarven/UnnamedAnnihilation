@@ -13,6 +13,9 @@ export const defOf = (o) => (o.kind === 'building' ? BUILDING_DEFS[o.type] : UNI
 /** Is a building finished? */
 export const finished = (b) => b.built >= 1;
 
+/** Keep a unit's centre this far from impassable tiles. */
+export const wallMargin = (def) => Math.min(def.radius, 8);
+
 /** Squared distance from a point to the nearest point of a building's footprint. */
 export function footprintDist2(b, x, y) {
   const dx = Math.max(0, Math.abs(x - b.x) - (b.w * TILE) / 2);

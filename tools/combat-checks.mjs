@@ -6,6 +6,7 @@ import { MAP_SIZES, SEA_LEVEL, HEIGHT_SCALE, TILE, TICK_RATE } from '../game/src
 import { UNIT_DEFS, UNIT_TYPES, WEAPONS } from '../game/src/sim/defs.js';
 import { angleDiff } from '../game/src/sim/fmath.js';
 import { groundZ } from '../game/src/sim/map.js';
+import { idle } from '../game/src/sim/common.js';
 
 const EAST = 0, WEST = 32768;
 export const FOREVER = 1e9; // hit points for a target that has to last
@@ -33,11 +34,12 @@ export const MID = 1024; // the middle of a 64-tile map
 const RIDGE = madeMap(64, (x) => 40 + 120 * Math.max(0, 1 - Math.abs(x - 31.5) / 3.5));
 
 export const arena = (map = FLAT, seed = 1) => new World({ seed, startingForces: false, map });
-/** Something to shoot at: never dies, never shoots back. */
+/** Something to shoot at: never dies, never shoots back, never goes after whoever is shooting. */
 export function dummy(w, type, team, x, y, angle = WEST) {
   const u = w.spawnUnit(type, team, x, y, angle);
   u.hp = FOREVER;
   u.cool = FOREVER;
+  u.hold = true;
   return u;
 }
 export const lost = (u) => FOREVER - u.hp;
@@ -53,21 +55,21 @@ const count = (w) => {
   return c;
 };
 
-/** Idle units go looking for the nearest enemy: enough of a mind to finish a battle. Team `first` orders first. */
+/** Idle units (those off answering fire too) go looking for the nearest enemy: enough of a mind to finish a battle. Team `first` orders first. */
 export function hunt(w, first = 0) {
   for (const team of [first, 1 - first]) {
-    const idle = w.entities.filter((u) => u.team === team && !u.orders.length);
-    if (!idle.length) continue;
+    const free = w.entities.filter((u) => u.team === team && idle(u));
+    if (!free.length) continue;
     let best = null, bestD = Infinity;
     for (const f of w.entities) {
       if (f.team === team) continue;
-      const d = (f.x - idle[0].x) ** 2 + (f.y - idle[0].y) ** 2;
+      const d = (f.x - free[0].x) ** 2 + (f.y - free[0].y) ** 2;
       if (d < bestD) {
         bestD = d;
         best = f;
       }
     }
-    if (best) w.submit({ type: 'attackMove', team, ids: idle.map((u) => u.id), x: best.x, y: best.y });
+    if (best) w.submit({ type: 'attackMove', team, ids: free.map((u) => u.id), x: best.x, y: best.y });
   }
 }
 
@@ -355,6 +357,7 @@ function orderChecks(check) {
     const w = arena();
     const u = w.spawnUnit(type, 0, 400, MID, EAST), foe = w.spawnUnit('anvil', 1, 1000, MID + foeY, EAST);
     foe.cool = FOREVER;
+    foe.hold = true;
     w.submit({ type: kind, team: 0, ids: [u.id], x: 1600, y: MID });
     let stood = 0, shots = 0, arrived = 0;
     run(w, 1600, () => {
@@ -388,8 +391,8 @@ function orderChecks(check) {
 
   // Turrets: no faster than their turn rate, apart from the hull, and within their swing.
   {
-    let slow = 0;
-    for (const type of UNIT_TYPES) {
+    const armed = UNIT_TYPES.filter((type) => UNIT_DEFS[type].weapon);
+    for (const type of armed) {
       const def = UNIT_DEFS[type], wp = def.weapon;
       const w = arena();
       const u = w.spawnUnit(type, 0, MID, MID, EAST);
@@ -407,9 +410,8 @@ function orderChecks(check) {
       check(widest <= wp.swingT, `turret: ${type} swung ${widest}, ${wp.swingT} allowed`);
       check(wp.swingT < 32768 ? (wp.swing < 90 ? hull > 0 : true) : hull === 0, `turret: ${type} hull turned ${hull}`);
       check(Math.abs(angleDiff(u.turret, 16384)) < 1500, `turret: ${type} never came to bear`);
-      slow++;
     }
-    check(slow === 9, `turret: expected 9 unit types, saw ${slow}`);
+    check(armed.length === 9, `turret: expected 9 unit types with a gun, saw ${armed.length}`);
   }
 
   // Surge Shot: one shot when ordered, ahead of the current orders, then a long wait.

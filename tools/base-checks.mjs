@@ -42,22 +42,26 @@ export function baseChecks(check) {
 
 // --- What things cost, how long they take, and what a stall does. ---
 function economyChecks(check) {
-  const DIG = madeMap(64, () => 60, { deposits: [spot(41, 41, { richness: 1.3 })] });
+  const DIG = madeMap(64, () => 60, { deposits: [spot(41, 41, { richness: 1.3 })], vents: [spot(49, 41)] });
   // One Prime, one of each building: paid for to the last unit, however little there is to pay with.
+  // With plenty, the stock is topped up as it goes: some cost more than a side can hold.
   const times = [];
   for (const type of BUILDING_TYPES) {
     const def = BUILDING_DEFS[type];
     for (const start of [900, 0]) {
       const w = arena(DIG), e = w.econ[0];
-      const at = type === 'extractor' ? 40 : 32;
-      const p = w.spawnUnit('prime', 0, at * TILE - 120, at * TILE);
+      const at = def.on === 'deposit' ? 40 : def.on === 'vent' ? 48 : 32;
+      const ty = def.on ? 40 : at;
+      const p = w.spawnUnit('prime', 0, at * TILE - 120, ty * TILE);
       e.alloy = start;
       e.power = def.cost.power ? start : 0;
-      w.submit({ type: 'build', team: 0, ids: [p.id], building: type, tx: at, ty: at });
+      w.submit({ type: 'build', team: 0, ids: [p.id], building: type, tx: at, ty });
       let from = 0, to = 0, b = null, low = Infinity, over = 0, falls = 0, lastHp = 0;
       const spent = { alloy: 0, power: 0 };
       for (let k = 0; k < 20000 && !to; k++) {
+        if (!from) e.alloy = e.power = 0;              // nothing saved up on the way there
         if (!start && e.power > 900) e.power = 500; // what overflows would look like spending
+        if (start) Object.assign(e, { alloy: start, power: start });
         const had = { ...e };
         w.step();
         low = Math.min(low, e.alloy, e.power);
@@ -149,7 +153,8 @@ function economyChecks(check) {
 function mayPlace(w, type, tx, ty) {
   const { map } = w, def = BUILDING_DEFS[type];
   const at = (x, y) => w.buildings.some((b) => x >= b.tx && y >= b.ty && x < b.tx + b.w && y < b.ty + b.h);
-  const strip = (x, y) => w.buildings.some((b) => b.type === 'botYard' && x >= b.tx && x < b.tx + 4 && y >= b.ty + 3 && y < b.ty + 5);
+  const DOORS = { botYard: 3, motorYard: 4 }; // factories, and how many rows down their exit strip starts: 4 wide, 2 deep
+  const strip = (x, y) => w.buildings.some((b) => DOORS[b.type] && x >= b.tx && x < b.tx + 4 && y >= b.ty + DOORS[b.type] && y < b.ty + DOORS[b.type] + 2);
   const on = (list, x, y) => list.some((p) => Math.abs(p.tx - x) < 1 && Math.abs(p.ty - y) < 1);
   let dug = false;
   for (let y = ty; y < ty + def.h; y++) {
@@ -157,16 +162,17 @@ function mayPlace(w, type, tx, ty) {
       if (x < 0 || y < 0 || x >= map.W || y >= map.H) return false;
       const i = y * map.W + x;
       if (map.heights[i] < SEA_LEVEL || map.slope[i] > 0.35 || at(x, y) || strip(x, y)) return false;
-      if (on(map.rifts, x, y) || on(map.vents, x, y)) return false;
-      if (on(map.deposits, x, y)) {
-        if (type !== 'extractor') return false;
+      if (on(map.rifts, x, y)) return false;
+      for (const [list, only] of [[map.deposits, 'extractor'], [map.vents, 'geo']]) {
+        if (!on(list, x, y)) continue;
+        if (type !== only) return false;
         dug = true;
       }
     }
   }
-  if (type === 'extractor' && !dug) return false;
-  if (type === 'botYard') {
-    for (let y = ty + 3; y < ty + 5; y++) {
+  if ((type === 'extractor' || type === 'geo') && !dug) return false;
+  if (DOORS[type]) {
+    for (let y = ty + DOORS[type]; y < ty + DOORS[type] + 2; y++) {
       for (let x = tx; x < tx + 4; x++) {
         if (y >= map.H || at(x, y) || map.heights[y * map.W + x] < SEA_LEVEL || map.slope[y * map.W + x] > 0.6) return false;
       }
@@ -266,7 +272,7 @@ function neighbourChecks(check) {
   // The table as DESIGN.md has it.
   const TABLE = [['generator', 'factory', 0.1], ['generator', 'gun', 0.1], ['silo', 'factory', 0.05], ['silo', 'extractor', 0.05], ['battery', 'generator', 0.05]];
   check(NEIGHBOUR_RULES.length === 5 && TABLE.every(([giver, taker, step]) => NEIGHBOUR_RULES.some((r) => r.giver === giver && r.taker === taker && r.step === step && r.cap === 3)), 'neighbours: the table has changed');
-  const OF = { generator: 'solar', factory: 'botYard', silo: 'silo', extractor: 'extractor', battery: 'battery' };
+  const OF = { generator: 'solar', factory: 'botYard', silo: 'silo', extractor: 'extractor', battery: 'battery', gun: 'pulseTower' };
   const DIG = madeMap(64, () => 60, { deposits: [spot(30, 30, { richness: 1 })] });
   const TX = 30, TY = 30;
   /** Places round a building at (30, 30) for something gw by gh: left, right, and above or below. */
@@ -282,7 +288,6 @@ function neighbourChecks(check) {
   };
   let rows = 0;
   for (const rule of NEIGHBOUR_RULES) {
-    if (rule.taker === 'gun') continue;
     rows++;
     const giver = OF[rule.giver], taker = OF[rule.taker];
     const setUp = (places, change = {}) => {
@@ -300,6 +305,8 @@ function neighbourChecks(check) {
       check(all.every((g) => !g.links.length && !Object.keys(g.bonus).length), `neighbours: a ${giver} got something from a ${taker}`);
       // And it really does what it says.
       const e = rate(w, rule.taker);
+      // A Pulse Tower loading: 30 Power over 1.5 s.
+      if (rule.key === 'gunPower') check(close(e.gunOut, 20 * (1 - want)) && close(e.powerOut, e.gunOut) && e.gunShare === 1, `neighbours: a Pulse Tower beside ${n} ${giver} takes ${e.gunOut} Power a second to load`);
       if (rule.key === 'factoryPower') check(close(e.powerOut, 40 * (1 - want)) && close(e.alloyOut, 5), `neighbours: a Trooper beside ${n} ${giver} costs ${e.powerOut} Power a second`);
       if (rule.key === 'factoryAlloy') check(close(e.alloyOut, 5 * (1 - want)) && close(e.powerOut, 40), `neighbours: a Trooper beside ${n} ${giver} costs ${e.alloyOut} Alloy a second`);
       if (rule.key === 'extractorAlloy') check(close(e.alloyIn, 2 * (1 + want)), `neighbours: an Extractor beside ${n} ${giver} digs ${e.alloyIn} a second`);
@@ -1032,14 +1039,23 @@ function fightChecks(check) {
 
 // --- The base a side can start with. ---
 function startingBaseChecks(check) {
-  let maps = 0, furthest = 0;
+  let maps = 0, furthest = 0, gunsOut = 0;
   for (const size of Object.values(MAP_SIZES)) {
     for (const seed of [1, 2, 3, 42, 1234, 99999, 31337, 4000000000]) {
       const w = new World({ seed, size, bases: [1] });
       const tag = `base, ${size} seed ${seed}:`, { map } = w;
       const c = {};
       for (const b of w.buildings) c[b.type] = (c[b.type] ?? 0) + 1;
-      check(JSON.stringify(Object.entries(c).sort()) === '[["battery",1],["botYard",1],["extractor",2],["solar",2]]' && w.buildings.every((b) => b.team === 1 && b.built === 1 && !b.queue.length), `${tag} has ${JSON.stringify(c)}`);
+      check(JSON.stringify(Object.entries(c).sort()) === '[["battery",1],["botYard",1],["extractor",2],["pulseTower",1],["solar",2],["spinnerPost",1]]' && w.buildings.every((b) => b.team === 1 && b.built === 1 && !b.queue.length), `${tag} has ${JSON.stringify(c)}`);
+      // The turrets stand between the rest and the middle of the map, and not in the Bot Yard's doorway.
+      const s1 = map.starts[1], mid = { x: map.worldW / 2, y: map.worldH / 2 }, yard = w.buildings.find((b) => b.type === 'botYard');
+      const toMid = (o) => Math.sqrt((o.x - mid.x) ** 2 + (o.y - mid.y) ** 2);
+      for (const b of w.buildings.filter((b) => BUILDING_DEFS[b.type].weapon)) {
+        const strip = { tx: yard.tx, ty: yard.ty + 3, w: 4, h: 2 };
+        check(toMid(b) < toMid(s1) - 2 * TILE && toMid(b) < toMid(yard), `${tag} its ${b.type} isn't in front of it`);
+        check(edgeDist(strip, b.x, b.y) > 3 * TILE, `${tag} its ${b.type} is in the Bot Yard's doorway`);
+        gunsOut = Math.max(gunsOut, Math.sqrt((b.x - s1.x) ** 2 + (b.y - s1.y) ** 2) / TILE);
+      }
       const crowded = w.entities.filter((u) => w.buildings.some((b) => edgeDist(b, u.x, u.y) < 7.9)).length;
       check(crowded === 0, `${tag} ${crowded} units start inside it`);
       const [a, z] = map.starts.map((s) => s.ty * map.W + s.tx);
@@ -1053,7 +1069,8 @@ function startingBaseChecks(check) {
     }
   }
   check(!new World({ seed: 1, size: 128 }).buildings.length, 'base: buildings nobody asked for');
-  console.log(`bases  two Extractors, two Solar Arrays, a Battery and a Bot Yard on ${maps} maps, within ${furthest.toFixed(0)} tiles of the start, nobody walled in`);
+  console.log(`bases  two Extractors, two Solar Arrays, a Battery and a Bot Yard on ${maps} maps, within ${furthest.toFixed(0)} tiles of the start, ` +
+    `a Pulse Tower and a Spinner Post in front, within ${gunsOut.toFixed(0)}; nobody walled in`);
 }
 
 // --- Whole games: building, making and fighting on both sides. ---
@@ -1104,7 +1121,7 @@ function gameChecks(check) {
     return { w, sums };
   };
   const tally = [];
-  for (const seed of [77, 8]) {
+  for (const seed of [77, 12]) {
     const tag = `game seed ${seed}:`;
     let errors = 0;
     const bad = (w, msg) => { if (errors++ < 5) check(false, `${tag} ${msg} at tick ${w.tick}`); };
@@ -1120,7 +1137,10 @@ function gameChecks(check) {
       }
       for (const u of w.entities) {
         if (!w.grids[UNIT_DEFS[u.type].cls].okAt(u.x, u.y)) bad(w, `${u.type} #${u.id} is somewhere it can't be`);
-        if (u.building && !(w.byId.get(u.building)?.built < 1)) bad(w, `${u.type} #${u.id} is working on nothing`);
+        const on = u.building && w.byId.get(u.building);
+        // Assisting with an empty queue is still a job; anything else has to need doing (or have just been done).
+        if (u.building && (!on || on.team !== u.team || !u.task || (u.task === 'build' && on.built >= 1))) bad(w, `${u.type} #${u.id} is working on nothing`);
+        if (!u.building && u.task) bad(w, `${u.type} #${u.id} is busy with a ${u.task} nowhere`);
         // Under way but going nowhere for a minute, and not fighting or working?
         const l = last.get(u.id);
         if (!l || !u.orders.length || u.halt || u.building || (u.x - l.x) ** 2 + (u.y - l.y) ** 2 > 40 * 40) last.set(u.id, { x: u.x, y: u.y, tick: w.tick });
@@ -1140,7 +1160,8 @@ function gameChecks(check) {
     for (const kind of ['build', 'produce', 'rally', 'help']) {
       const at = log.findIndex((e) => e.cmd.type === kind);
       const C = again(log.filter((_, i) => i !== at));
-      check(C.sums[C.sums.length - 1] !== A.sums[A.sums.length - 1], `${tag} dropping a ${kind} command changed nothing`);
+      // At any point, not only at the end: a rally point may be moved again before anybody comes out.
+      check(C.sums.some((sum, i) => sum !== A.sums[i]), `${tag} dropping a ${kind} command changed nothing`);
     }
     tally.push(`${log.length} commands, ${seen.built} built, ${seen.produced} bots, ${seen.collapse} buildings and ${seen.death} units lost, final ${A.sums[A.sums.length - 1].toString(16)}`);
   }

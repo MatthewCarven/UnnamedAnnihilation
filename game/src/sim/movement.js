@@ -13,7 +13,8 @@ import { UNIT_DEFS, BUILDING_DEFS } from './defs.js';
 import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
 import { UNREACHABLE, STEP_COST } from './flowfield.js';
 import { hash2i } from './rng.js';
-import { idle, edgeDist2 } from './common.js';
+import { goBack } from './answer.js';
+import { idle, edgeDist2, wallMargin } from './common.js';
 
 const CELL = 64;                 // spatial hash cell, world units (bigger than any two radii)
 const RETARGET_TICKS = 4;        // re-pick the steering point this often
@@ -33,9 +34,6 @@ const PUSH_MAX = 3;              // world units per tick, per unit
 const IDLE_WEIGHT = 0.35;        // idle units are pushed aside more easily than moving ones
 const AVOID_MAX = degrees(65);   // steering bias to pass something in the way
 const EPS = 1e-6;
-
-/** Keep the unit's centre this far from impassable tiles. */
-export const wallMargin = (def) => Math.min(def.radius, 8);
 
 export class Mover {
   constructor(world) {
@@ -125,6 +123,14 @@ export class Mover {
     if (!unstuck && dx * dx + dy * dy < DIRECT_RANGE * DIRECT_RANGE && grid.clearLine(u.x, u.y, order.x, order.y, m)) {
       u.tgtX = order.x;
       u.tgtY = order.y;
+      u.direct = true;
+      return;
+    }
+    if (!order.field) {
+      // Off answering fire, with no path yet and somewhere it can't see: ask for one, and wait here.
+      order.lost = true;
+      u.tgtX = u.x;
+      u.tgtY = u.y;
       u.direct = true;
       return;
     }
@@ -272,11 +278,11 @@ export class Mover {
     const order = u.orders[0];
     if (!order) return;
     const w = this.world, def = UNIT_DEFS[u.type];
-    if (u.halt) {
-      u.progTick = w.tick; // standing to shoot is not being stuck
+    if (u.halt || (order.lost && !order.field)) {
+      u.progTick = w.tick; // standing to shoot is not being stuck, nor is waiting for a path
       return;
     }
-    if (order.kind !== 'move' && order.kind !== 'attackMove') {
+    if (order.kind !== 'move' && order.kind !== 'attackMove' && order.kind !== 'return') {
       this.checkChase(u, def, order);
       return;
     }
@@ -285,7 +291,7 @@ export class Mover {
 
     // Progress: path cost while far away, straight distance to the slot near the end.
     const t = Math.floor(u.y / TILE) * w.map.W + Math.floor(u.x / TILE);
-    const fd = order.field.dist[t];
+    const fd = order.field ? order.field.dist[t] : UNREACHABLE;
     const near = fd === UNREACHABLE || fd <= NEAR_GOAL_COST;
     const mode = near ? 1 : 0;
     const prog = near ? d : fd * (TILE / STEP_COST);
@@ -324,6 +330,10 @@ export class Mover {
     }
     const stalled = w.tick - u.progTick;
     if (stalled >= CHASE_STUCK_TICKS) {
+      if (order.kind === 'answer') {
+        goBack(w, u);
+        return;
+      }
       // Held up by a crowd: keep trying. Nowhere to go (it's on an island, or on
       // a plateau this unit can't climb): give up.
       if (!this.canGetTo(u, def, order)) {
