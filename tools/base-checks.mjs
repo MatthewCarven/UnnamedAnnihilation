@@ -7,7 +7,7 @@ import { MAP_SIZES, SEA_LEVEL, TILE, TICK_RATE } from '../game/src/sim/constants
 import { UNIT_DEFS, BUILDING_DEFS, BUILDING_TYPES, NEIGHBOUR_RULES, WEAPONS, CLASS_NAMES } from '../game/src/sim/defs.js';
 import { ClassGrid } from '../game/src/sim/grid.js';
 import { Rng } from '../game/src/sim/rng.js';
-import { madeMap, arena, dummy, lost, run, hunt, FLAT, MID, FOREVER } from './combat-checks.mjs';
+import { madeMap, arena, dummy, lost, run, FLAT, MID, FOREVER } from './combat-checks.mjs';
 
 const EAST = 0;
 const spot = (tx, ty, more = {}) => ({ tx, ty, x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE, ...more });
@@ -487,9 +487,10 @@ function builderChecks(check) {
     check(!held.w.buildings.length && held.p.orders.length > 0, 'stepping off: built over an enemy, or gave up');
     held.w.entities.find((u) => u.team === 1).dmgIn = 1e12;
     check(until(held.w, started(held.w), 100), 'stepping off: never started after the enemy was gone');
-    console.log(`build  starts within 110, stands still and quiet, 12 s alone and ${three3(time3())} with three; 16 friends cleared off a site in ${(took / TICK_RATE).toFixed(1)} s, an enemy holds it up`);
+    console.log(`build  starts within 110, stands still and quiet, 12 s alone and ${three().toFixed(1)} s with three; 16 friends cleared off a site in ${(took / TICK_RATE).toFixed(1)} s, an enemy holds it up`);
   }
-  function time3() {
+  /** Seconds for three Primes to put up a Silo. */
+  function three() {
     const w = arena();
     const ids = [-60, 0, 60].map((dy) => w.spawnUnit('prime', 0, MID - 80, MID + dy, EAST).id);
     w.submit({ type: 'build', team: 0, ids, building: 'silo', tx: 32, ty: 32 });
@@ -500,7 +501,6 @@ function builderChecks(check) {
     }
     return (w.tick - from + 1) / TICK_RATE;
   }
-  function three3(t) { return `${t.toFixed(1)} s`; }
 
   // Queues, and orders that stop making sense.
   {
@@ -558,6 +558,9 @@ function builderChecks(check) {
 }
 
 // --- The Bot Yard. ---
+/** Where a unit will end up. */
+const stopOf = (u) => u.orders[u.orders.length - 1] ?? u;
+
 function yardChecks(check) {
   const set = () => {
     const w = arena();
@@ -632,20 +635,21 @@ function yardChecks(check) {
   {
     const { w, yard, order } = set();
     order('trooper', 20);
-    let made = 0, late = 0, last = 0;
+    let made = 0, late = 0, last = 0, shared = 0;
     run(w, 4200, () => {
       rich(w);
       for (const p of events(w, 'produced')) {
         made++;
         if (last && w.tick - last > 201) late++;
         last = w.tick;
-        void p;
+        const { x, y } = w.byId.get(p.id).orders[0];
+        if (w.entities.some((u) => u.id !== p.id && (stopOf(u).x - x) ** 2 + (stopOf(u).y - y) ** 2 < 20 ** 2)) shared++;
       }
     });
     let overlap = 0;
     for (const a of w.entities) for (const b of w.entities) if (a.id < b.id && Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2) < 14) overlap++;
     const onStrip = w.entities.filter((u) => edgeDist(strip, u.x, u.y) === 0).length;
-    check(made === 20 && late === 0 && overlap === 0 && onStrip === 0, `yard: ${made} of 20 made, ${late} late, ${overlap} pairs overlapping, ${onStrip} left on the strip`);
+    check(made === 20 && late === 0 && overlap === 0 && onStrip === 0 && shared === 0, `yard: ${made} of 20 made, ${late} late, ${shared} sent to a place already taken, ${overlap} pairs overlapping, ${onStrip} left on the strip`);
     w.submit({ type: 'rally', team: 0, ids: [yard.id], x: 400, y: 1500 });
     order('chatter', 3);
     run(w, 1700, () => rich(w));
@@ -674,7 +678,6 @@ function yardChecks(check) {
     flatten(v, y2);
     run(v, 300);
     check(v.entities.filter((u) => u.team === 0).length === 1 && !v.byId.has(y2.id), 'yard: a dead one is still turning out bots');
-    void yard;
   }
   console.log('yard   Troopers in 10 s and Chatters in 14, at the listed cost; queue, cancelling, rally; 20 in a row with a clear door; parked friends move, enemies block');
 }
@@ -758,6 +761,34 @@ function pathChecks(check) {
     const wet = watch(v, 1200);
     const lost = v.entities.filter((u) => u.orders.length).length, side = v.entities.filter((u) => u.y > 33 * TILE && u.y < 33 * TILE + 250).length;
     check(wet === 0 && lost === 0 && side === 12, `paths: walled off: ${lost} still walking, ${side} of 12 waiting at the wall`);
+  }
+
+  // Three where walking straight at the goal won't do.
+  {
+    const trip = (from, to, setUp) => {
+      const w = cold(), ids = [];
+      for (let k = 0; k < 6; k++) ids.push(w.spawnUnit(k % 3 ? 'trooper' : 'anvil', 0, from.x + (k % 3) * 40, from.y + Math.floor(k / 3) * 40, 49152).id);
+      const go = (x = to.x, y = to.y) => w.submit({ type: 'move', team: 0, ids, x, y });
+      setUp(w, go);
+      const bad = watch(w, 1500);
+      const far = Math.max(...w.entities.map((u) => Math.sqrt((u.x - to.x) ** 2 + (u.y - to.y) ** 2)));
+      return { bad, far: Math.round(far), walking: w.entities.filter((u) => u.orders.length).length };
+    };
+    const fine = (r, near) => r.bad === 0 && r.walking === 0 && r.far < near;
+    // The new way round passes right behind the goal, no nearer to it than they had been: that isn't being stuck.
+    const behind = trip({ x: 1200, y: 1180 }, { x: 1624, y: 900 }, (w, go) => { go(); run(w, 10); wall(w, 0, 60); });
+    check(fine(behind, 150), `paths: a detour past the back of the goal: ${JSON.stringify(behind)}`);
+    // The goal is shut in, on the far side of a wall: round the wall, and up to what shuts it in.
+    const shut = trip({ x: 1000, y: 1300 }, { x: 1008, y: 784 }, (w, go) => {
+      go();
+      run(w, 10);
+      wall(w, 0, 60);
+      for (let k = 0; k < 4; k++) for (const [x, y] of [[28 + 2 * k, 21], [28 + 2 * k, 27], [28, 21 + 2 * k], [34, 21 + 2 * k]]) if (!w.plots.at(x, y)) w.spawnBuilding('silo', 1, x, y);
+    });
+    check(fine(shut, 290), `paths: a goal shut in behind a wall: ${JSON.stringify(shut)}`);
+    // Sent somewhere they've been sent before, but there's a wall in the way now.
+    const again = trip({ x: 1000, y: 1300 }, { x: 1008, y: 784 }, (w, go) => { go(); run(w, 10); go(1000, 1300); run(w, 100); wall(w, 0, 60); run(w, 10); go(); });
+    check(fine(again, 150), `paths: an old path used again: ${JSON.stringify(again)}`);
   }
 
   // Many paths at once: they're redone one a tick, not all together.
@@ -906,6 +937,17 @@ function fightChecks(check) {
     });
     check(first > 0 && !v.byId.has(next.id) && dropped === 0, `attack: yard gone at ${first}, the next ${v.byId.has(next.id) ? 'alive' : 'gone'}; ${dropped} ticks with somebody giving up`);
     check(nearest > 100, `attack: somebody walked to ${nearest.toFixed(0)} from a Bot Yard`);
+
+    // Held in one place (as a crowd might) for longer than it takes to give up on
+    // something out of reach: there's a way there, so they keep the order, and go on when let go.
+    const n = arena(), far = n.spawnBuilding('silo', 1, 30, 10);
+    far.hp = FOREVER;
+    const held = [0, 1, 2].map((k) => n.spawnUnit('anvil', 0, 900 + k * 60, 1100, 49152));
+    n.submit({ type: 'attack', team: 0, ids: held.map((u) => u.id), target: far.id });
+    run(n, 400, () => held.forEach((u, k) => { u.x = 900 + k * 60; u.y = 1100; }));
+    const kept = held.filter((u) => u.orders.length).length;
+    run(n, 500);
+    check(kept === 3 && held.every((u) => u.halt), `attack: held up, ${kept} of 3 kept their order and ${held.filter((u) => u.halt).length} got there afterwards`);
 
     const a = arena();
     a.spawnUnit('howler', 0, 500, 31.5 * TILE, EAST);
