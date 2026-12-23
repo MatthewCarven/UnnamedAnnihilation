@@ -59,7 +59,8 @@ export class Minimap {
   drawBuildings(world, kx, ky, selected) {
     const g = this.ctx, d = Math.max(1, Math.round(this.dpr));
     const boxes = world.buildings.map((b) => {
-      const w = Math.max(3 * d, Math.round(b.w * TILE * kx)), h = Math.max(3 * d, Math.round(b.h * TILE * ky));
+      const least = (b.w * b.h > 1 ? 3 : 2) * d; // a wall is a line, not a row of blocks
+      const w = Math.max(least, Math.round(b.w * TILE * kx)), h = Math.max(least, Math.round(b.h * TILE * ky));
       return { b, w, h, x: Math.round(b.x * kx - w / 2), y: Math.round(b.y * ky - h / 2) };
     });
     g.fillStyle = '#0b0e13';
