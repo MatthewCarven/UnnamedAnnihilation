@@ -495,6 +495,22 @@ function builderChecks(check) {
     check(!held.w.buildings.length && held.p.orders.length > 0, 'stepping off: built over an enemy, or gave up');
     held.w.entities.find((u) => u.team === 1).dmgIn = 1e12;
     check(until(held.w, started(held.w), 100), 'stepping off: never started after the enemy was gone');
+
+    // Two builders, each standing where the other is to build: they'd wait for each other for ever.
+    const swap = arena(), [a, b] = [30, 32].map((tx) => swap.spawnUnit('prime', 0, (tx + 1) * TILE, 31 * TILE, EAST));
+    swap.submit({ type: 'build', team: 0, ids: [a.id], building: 'solar', tx: 32, ty: 30 });
+    swap.submit({ type: 'build', team: 0, ids: [b.id], building: 'solar', tx: 30, ty: 30 });
+    check(until(swap, () => swap.buildings.length === 2, 400), `stepping off: two builders on each other's places put up ${swap.buildings.length} of 2`);
+    // And one that is busy with something that has no end: speeding up a factory.
+    const busy = arena(), yard = busy.spawnBuilding('botYard', 0, 30, 30);
+    yard.queue.push('trooper');
+    const [helper, other] = [[35, 31], [38, 31]].map(([tx, ty]) => busy.spawnUnit('prime', 0, (tx + 0.5) * TILE, (ty + 0.5) * TILE, EAST));
+    busy.submit({ type: 'help', team: 0, ids: [helper.id], target: yard.id });
+    run(busy, 20);
+    busy.submit({ type: 'build', team: 0, ids: [other.id], building: 'solar', tx: 35, ty: 31 });
+    check(until(busy, () => busy.buildings.length === 2, 400), 'stepping off: a builder helping a factory stood on a site for ever');
+    run(busy, 100);
+    check(helper.building === yard.id, "stepping off: it didn't go on helping the factory");
     console.log(`build  starts within 110, stands still and quiet, 12 s alone and ${three().toFixed(1)} s with three; 16 friends cleared off a site in ${(took / TICK_RATE).toFixed(1)} s, an enemy holds it up`);
   }
   /** Seconds for three Primes to put up a Silo. */

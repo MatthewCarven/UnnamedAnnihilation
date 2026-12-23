@@ -28,6 +28,9 @@ const EXIT_GAP = 2;          // world units between a new bot and whoever is sta
 const RALLY_GAP = 26;        // between the places new bots stop at
 const RALLY_RINGS = 6;
 
+/** Is this a builder standing where it means to work, or is working already? */
+const atJob = (u) => u.halt && u.speed === 0 && (u.orders[0]?.kind === 'build' || u.orders[0]?.kind === 'help');
+
 /** Health of an undamaged building this far along. */
 export const siteHealth = (def, built) => def.hp * (SITE_HEALTH + (1 - SITE_HEALTH) * Math.min(1, built));
 
@@ -229,12 +232,13 @@ export class Construction {
 
   /**
    * Idle units of this side standing on a rectangle of tiles step off it. One told to hold goes on
-   * holding, there. So do units reclaiming, who might otherwise wait there for room in the store for ever.
+   * holding, there. So do units reclaiming, who might otherwise wait there for room in the store for ever,
+   * and builders in place at a job: two on each other's sites would wait for each other for ever.
    */
   clearOff(team, units, tx, ty, tw, th) {
     const w = this.world, shared = {};
     for (const u of units) {
-      if (u.team !== team || !(idle(u) || (u.wreck && u.orders[0].kind === 'reclaim'))) continue;
+      if (u.team !== team || !(idle(u) || (u.wreck && u.orders[0].kind === 'reclaim') || atJob(u))) continue;
       const to = w.plots.spotBeside(u, tx, ty, tw, th, u.x, u.y);
       if (!to) continue;
       // They can all see where they're going, so one field a region does for everybody.
