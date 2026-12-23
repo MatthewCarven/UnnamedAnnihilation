@@ -193,3 +193,28 @@
   menu, rally point, and the enemy attack. No console errors. Still stepped by script,
   so nobody has seen it at full speed or heard the new sounds.
 - `headless.mjs` now splits into three parts that can run side by side.
+
+## 2026-12-23 — M3 step 2: the rest of T1 building
+
+- Built like step 1: two agents at once, rules and screen, from one spec
+  (`docs/m3-step2.md`), then reviewed, tuned and played by Claude.
+- New: idle units answer fire; Builder Bots and Rovers that build, repair and speed up
+  factories; the Motor Yard and its tanks; wind and geothermal Power; Pulse Towers,
+  Spinner Posts and Barricades (drag to draw a line); scrapping your own buildings;
+  gatlings, Pulse Towers and the Surge Shot run on Power, and guns get it first. The
+  enemy's base starts with two turrets.
+- The attack that used to flatten an idle base: held on 0 of 12 maps before, on 2 with
+  the rule as first written, and on all 12 once idle artillery answers too.
+- Tuned with trial battles at equal Alloy. Turrets were outranged by most squads, and
+  Chatters lost to Troopers even with full Power. Changed: Pulse Tower range 300 to 330
+  and Power a shot 30 to 20; Spinner Post range 255 to 275; Chatter range 185 to 195,
+  damage 3.5 to 3.7, health 150 to 165.
+- Openings, on four maps: two Builder Bots helping one yard make about as big an army by
+  ten minutes as a second yard does. Left as they were.
+- Checks: a fourth part, `t1`. All four pass. The agent made 116 deliberate breakages: 111
+  were properly caught at first and the other five after sharper checks; six more after the
+  tuning were caught too. The checks now read the Pulse Tower's numbers from `defs.js`.
+- Browser, with real mouse and keys: a Geothermal Tap and a queued Extractor built, a
+  building repaired, two scrapped at once for the right refund, the K attack beaten by
+  an idle squad that then went home, guns short of Power. No console errors.
+- Still not seen at real speed, and nobody has heard the new sounds.

@@ -12,10 +12,13 @@ gatlings, Pulse Towers and the Surge Shot run on Power and suffer when it runs s
 
 Not in this step: reclaim and salvage (step 3), AI, radar, anti-air, T2.
 
+*Built 2026-12-23. Changed on the way: idle artillery answers fire too, and the turrets'
+and the Chatter's numbers were tuned (the table in `DESIGN.md` has them).*
+
 ## Numbers
 
-They are all in `defs.js` already: the rows for every new unit, building and weapon, the
-`power` a weapon draws, `REPAIR_SHARE` and `SCRAP_SHARE`. First guesses, to be tuned.
+They are all in `defs.js`: the rows for every new unit, building and weapon, the
+`power` a weapon draws, `REPAIR_SHARE` and `SCRAP_SHARE`.
 
 ## Rules
 
@@ -33,8 +36,8 @@ and deals with it.
   range on the way. When the attacker is dead or has got too far from the post, it goes
   back to its post, the same way, and is idle again. Hurt again on the way out or back, it
   may answer again, always measured from the same post.
-- **Who doesn't:** the Prime, builders, artillery (`steady`), turrets, and units told to
-  stop. `stop` now means stop and hold: they stay put until their next order.
+- **Who doesn't:** the Prime, builders, turrets, and units told to stop. Artillery only has
+  to step up until it's in range. `stop` now means stop and hold: they stay put until their next order.
 - Any order from the player replaces it at once. For everything else (stepping off a
   building site, finding a free place at a rally point) a unit that is only answering counts
   as idle, and its post counts as where it is going to stand.

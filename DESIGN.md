@@ -1,6 +1,6 @@
 # Unnamed Annihilation — design plan
 
-*Draft 1, 2026-12-15. Working title. M0, M1, M2 and the first step of M3 are built (see "Decided"); the rest is the plan to argue with.*
+*Draft 1, 2026-12-15. Working title. M0, M1, M2 and the first two steps of M3 are built (see "Decided"); the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -292,20 +292,20 @@ their code yet.
 - **2026-12-23 — Rotary numbers** (Claude, M2). Cold rate 20% of full; 2.2 to 4 s
   to spin up; about 7 to 10 s of full-rate fire to overheat; 2.6 to 4.5 s venting.
   Measured face to face: 1.6 to 1.8 times the single barrel's damage over 40 s,
-  but only 70 to 80% of it in the first second (the Drumfire 28%), with about 15%
+  but only 70 to 85% of it in the first second (the Drumfire 28%), with 10 to 15%
   less range and two to five times the spread. One against one the rotary wins;
-  at equal cost (7 to 5, in the open) Chatters mostly beat Troopers and Anvils
-  mostly beat Riveters. Power upkeep waits for M3: the places it goes are marked
-  `POWER HOOK` in `combat.js`.
+  at equal cost (in the open, with Power) Chatters mostly beat Troopers, and between
+  Anvils and Riveters whoever is standing its ground wins. Without Power the
+  gatlings lose badly.
 - **2026-12-23 — Turrets and steadiness** (Claude, M2). Vehicles' turrets turn all
   the way round. Bots twist: Trooper and Chatter 70° either side, Stovepipe 25°,
   Prime 120°. A standing unit turns its hull when its gun can't reach. Artillery
   must stand still to fire, and can't hit anything nearer than 190.
 - **2026-12-23 — Orders** (Claude, M2). Move shoots on the way without stopping;
   attack-move stops for whatever comes in range; attack chases one unit to 93% of
-  range; idle units shoot but hold their ground. A Surge Shot cuts in ahead of
-  the current orders, which then carry on; its 30 s recharge stands in for a
-  Power cost.
+  range; idle units shoot whatever comes in range (and since M3 step 2 answer fire
+  from beyond it). A Surge Shot cuts in ahead of the current orders, which then
+  carry on.
 - **2026-12-23 — Wrecks** (Claude, M2). Every dead unit leaves one, holding a fixed
   amount of Alloy (12 for a Trooper, 400 for a Prime). They block nothing.
 - **2026-12-23 — Effects are not the sim's business** (Claude, M2). Each tick
@@ -318,21 +318,41 @@ their code yet.
 - **2026-12-23 — Base numbers** (Claude, M3). Costs and output are in
   `docs/m3-step1.md`. Power is kept scarce on purpose: with plenty of it, the
   neighbour bonus is worth nothing.
+- **2026-12-23 — Idle units answer fire** (Claude, M3 step 2). An idle unit hurt by
+  something it can't reach goes after it, up to 750 beyond its own range, then
+  returns to its post; idle friends close by join in. The Prime, builders and units
+  told to stop (now "stop and hold") stay put. Artillery does answer: when it didn't,
+  the last Howler of an attack could flatten a base while everybody watched.
+- **2026-12-23 — Guns get Power first** (Claude, M3 step 2). Builders and factories
+  share what guns leave. A Pulse Tower without Power doesn't shoot; a gatling falls
+  back to its cold rate, a fifth of full. The Surge Shot now recharges in 15 s, for
+  600 Power: four times as long on the Prime's own Power alone.
+- **2026-12-23 — Turrets** (Claude, M3 step 2). For the same Alloy a turret mostly
+  holds off a squad on open ground, and loses to one half as big again. Stovepipes
+  beat both kinds; Anvils are even with Pulse Towers.
+- **2026-12-23 — Repair and scrap** (Claude, M3 step 2). Repairing something whole
+  costs half its price. Scrapping a building gives back half its Alloy, less for
+  damage, and none of the Power.
+- **2026-12-23 — Wind** (Claude, M3 step 2). One speed for the whole map, drifting
+  between limits set by the seed. A turbine beat a Solar Array for its Alloy on 10 of
+  24 maps, so it's worth reading the wind first.
 
-### Weapons as of M2
+### Weapons as of M3 step 2
 
-| Unit | Health | Range | Damage | Reload | Splash | Notes |
-|---|---|---|---|---|---|---|
-| Trooper | 110 | 215 | 18 | 1.15 s | | |
-| **Chatter** | 150 | 185 | 3.5 | 0.1 s | | rotary: 2.2 s up, 7 s of heat, 2.6 s vent |
-| Stovepipe | 105 | 310 | 60 | 2.8 s | 20 | 40% damage to bots |
-| Gadfly | 110 | 175 | 4.5 | 0.32 s | | |
-| Anvil | 460 | 250 | 40 | 1.75 s | 24 | |
-| **Riveter** | 560 | 215 | 9 | 0.15 s | | rotary: 2.4 s up, 8 s of heat, 3 s vent |
-| Howler | 240 | 190–900 | 72 | 4.6 s | 54 | strays 3.5% of the distance |
-| **Drumfire** | 270 | 190–760 | 30 | 0.6 s | 38 | strays 7.5%; rotary: 4 s up, 10 s of heat, 4.5 s vent |
-| Prime | 3500 | 265 | 24 | 0.6 s | | dies with a blast: 900 over 260 |
-| Surge Shot | | 300 | 700 | 30 s | 75 | the Prime's, on order only |
+| Unit | Health | Range | Damage | Reload | Splash | Power | Notes |
+|---|---|---|---|---|---|---|---|
+| Trooper | 110 | 215 | 18 | 1.15 s | | | |
+| **Chatter** | 165 | 195 | 3.7 | 0.1 s | | 2 a second | rotary: 2.2 s up, 7 s of heat, 2.6 s vent |
+| Stovepipe | 105 | 310 | 60 | 2.8 s | 20 | | 40% damage to bots |
+| Gadfly | 110 | 175 | 4.5 | 0.32 s | | | |
+| Anvil | 460 | 250 | 40 | 1.75 s | 24 | | |
+| **Riveter** | 560 | 215 | 9 | 0.15 s | | 4 a second | rotary: 2.4 s up, 8 s of heat, 3 s vent |
+| Howler | 240 | 190–900 | 72 | 4.6 s | 54 | | strays 3.5% of the distance |
+| **Drumfire** | 270 | 190–760 | 30 | 0.6 s | 38 | 8 a second | strays 7.5%; rotary: 4 s up, 10 s of heat, 4.5 s vent |
+| Prime | 3500 | 265 | 24 | 0.6 s | | | dies with a blast: 900 over 260 |
+| Surge Shot | | 300 | 700 | 15 s | 75 | 600 a shot | the Prime's, on order only |
+| Pulse Tower | 650 | 330 | 45 | 1.5 s | | 20 a shot | turret |
+| **Spinner Post** | 750 | 275 | 7 | 0.1 s | | 12 a second | turret, rotary |
 
 ## Open questions
 

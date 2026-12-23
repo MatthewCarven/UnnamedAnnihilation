@@ -15,7 +15,9 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
     - `defs.js` units, weapons and movement classes; `grid.js` per-class
       passability and clear walking lines; `flowfield.js` pathing; `formation.js`
       slots; `movement.js` steering and collisions; `combat.js` targets, turrets,
-      shots, damage and death (runs after movement); `buildings.js` where things may
+      shots, damage and death (runs after movement); `answer.js` idle units going after
+      whoever hurt them; `wind.js`; `common.js` small shared questions (`idle`, `finished`,
+      `standsAt`); `buildings.js` where things may
       go and who helps whom; `economy.js` income, spending and stalls;
       `construction.js` builders and factories (runs after combat); `repath.js` keeps
       orders walkable when buildings change; `world.js` commands (listed at its top)
@@ -25,11 +27,12 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
       applied at the next tick and kept in `world.commandLog` for replays.
   - `src/render/`: drawing. `terrainPaint.js` stays DOM-free so Node can use it.
     `units.js` is the unit artwork (hull and turret apart), `buildings.js` the building
-    artwork, `bases.js` sites, beams, links and the placing ghost, `minimap.js` the
+    artwork, `bases.js` sites, gun tops, joined walls, beams, links and the placing ghost (building
+    art has `body` baked, `live` every frame and `top` for guns; `renderer.ui.hover` is `{ id, kind }`), `minimap.js` the
     minimap, `effects.js` shots, fire, smoke and scorch: it's fed `world.events`
     after every step and runs on simulation time.
-  - `src/ui/`: input, selection, `placing.js`, `panel.js` (build menu), `topbar.js`
-    (Alloy and Power): all UI state, never in the sim; and `sound.js`
+  - `src/ui/`: input, selection, `placing.js` (and the Barricade line), `panel.js` (build menu),
+    `topbar.js` (Alloy, Power, what guns draw, wind): all UI state, never in the sim; and `sound.js`
     (synthesized, from the same events; starts on the first click or key).
 - `tools/`: Node scripts, never uploaded.
 
@@ -38,16 +41,17 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
 - Play: `node tools/serve.mjs`, then http://127.0.0.1:8765/ (`?seed=N&size=small|medium|large`).
   In the desktop app's browser pane: `preview_start` with name `game`.
 - After any sim change: `node tools/headless.mjs` (exits 1 on failure). It
-  splits into `move`, `combat` and `base` (`node tools/headless.mjs base`), which
-  can run side by side: about 20 s together, 40 s in one go. The last two are
-  `tools/combat-checks.mjs` and `tools/base-checks.mjs`. After changing a weapon, read its `duel` and
+  splits into `move`, `combat`, `base` and `t1` (`node tools/headless.mjs base`), which
+  can run side by side: about 20 s together, 50 s in one go. The last three are
+  `tools/combat-checks.mjs`, `base-checks.mjs` and `t1-checks.mjs`. After changing a weapon, read its `duel` and
   `rotary` lines, and update the table in `DESIGN.md`.
 - See terrain without a browser: `node tools/map-preview.mjs <seed> <size> <outdir>`,
   then read the PNGs.
 - In the pane, `window.UA` exposes `world`, `camera`, `renderer`, `minimap`,
   `selection`, `input`, `sound`, `armed`, `enemyAttack()`, `hold(true)`, `step(n)`, `draw()`, `select(ids)`,
   `order(x, y, queue)`, `screenOf(id)`, `fmathFingerprint()`, and for bases `armBuild(type)`,
-  `aim(x, y)`, `place(x, y)`, `make(type, count)`, `rightClick(x, y)` for scripted checks. The pane throttles frames when hidden, so hold the loop and drive it
+  `aim(x, y)`, `place(x, y)`, `make(type, count)`, `rightClick(x, y)`, `under(x, y)` (what a right-click would do),
+  `drawLine(x0, y0, x1, y1, queue)` for Barricades, `scrap()` (twice) and `scrapping` for scripted checks. The pane throttles frames when hidden, so hold the loop and drive it
   with `step` (silent) and `draw`; don't trust timing measured there, and leave a
   break between calls when timing `draw`, or it measures the canvas queue. The `computer` tool's
-  `left_click_drag` and `right_click` (with `modifiers: "shift"`) reach the game.
+  `left_click_drag` and `right_click` (with `modifiers: "shift"`) reach the game; a drag never sends Shift.

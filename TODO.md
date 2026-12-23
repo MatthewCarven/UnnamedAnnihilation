@@ -3,7 +3,7 @@
 ## Open
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions, name)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
-- [ ] Matthew: play in a normal browser window. M2 and M3 step 1 have only been stepped by script, so real frame rate and feel are unknown
+- [ ] Matthew: play in a normal browser window. M2 and the first two steps of M3 have only been stepped by script, so real frame rate and feel are unknown
 - [ ] Before it goes on the site: finish checking the unit names against other RTS games. Only part of one list has been read so far. From memory, Ravager and Tempest are both StarCraft II units
 
 ## Milestones (see DESIGN.md)
@@ -24,7 +24,7 @@
   - [x] Headless combat checks, each run against a deliberately broken sim
 - [ ] M3 Economy and building, in three steps, each playable and pushed on its own
   - [x] Step 1 (2026-12-23), **bases and the neighbour bonus**: Alloy and Power income, storage and the proportional stall; placing buildings on tiles (paths go round them); the Prime builds Extractor, Solar Array, Alloy Silo, Battery and Bot Yard; the Bot Yard makes Troopers and Chatters; the neighbour bonus, with exploding generators and lines while placing
-  - [ ] Step 2, **the rest of T1 building**: first, idle units answer fire from beyond their range (below); then Builder Bot and Rover, helping and repairing, Motor Yard, Wind Turbine, Geothermal Tap, Pulse Tower, Spinner Post, Barricade; weapons spend Power
+  - [x] Step 2 (2026-12-23), **the rest of T1 building**: idle units answer fire from beyond their range; Builder Bot and Rover, helping and repairing, Motor Yard, Wind Turbine, Geothermal Tap, Pulse Tower, Spinner Post, Barricade; scrapping your own buildings; guns spend Power, and get it first
   - [ ] Step 3, **wrecks**: reclaim for Alloy, or salvage for a better gun
 - [ ] M4 T1 playable + AI — first upload to the site
 - [ ] M5 T2 — artillery, Longreach/Hailstorm, fog/radar/jamming, Isotope with capture and hold at the Rift vents
@@ -32,7 +32,7 @@
 - [ ] M7 Polish and release
 
 ## Follow-ups from M1
-- [ ] Buildings (M3) will block tiles: flow fields and class grids need invalidating, and the cache keyed by a grid version
+- [x] Buildings block tiles: flow fields and class grids are redone, and the cache goes by a grid version (M3 step 1)
 - [ ] Mixed groups space their slots by the biggest unit (a Prime makes troopers stand 42 units apart). Per-class spacing, or the Prime in the middle
 - [ ] Units outside the main group's region (an island, a bots-only plateau) go to the nearest reachable tile of their own region, with no formation
 - [ ] Slope doesn't change speed yet. Uphill slowdown would make high ground matter more
@@ -41,9 +41,9 @@
 - [ ] The Prime needs 136 s to cross medium seed 2 (long detour round the lakes); the crossing check allows 150 s
 
 ## Follow-ups from M2
-- [ ] Power (M3): rotary upkeep and the Surge Shot's cost go at the `POWER HOOK` marks in `combat.js`; then the 30 s recharge can shrink
+- [x] Power for gatlings and the Surge Shot, and a 15 s recharge (M3 step 2)
 - [ ] Reclaim (M3): `world.wrecks` holds the Alloy; nothing removes a wreck yet, so the list only grows
-- [ ] Idle units don't answer fire from beyond their range: artillery can pick them off. A short leash, or a "return fire" move. **Now matters**: in a trial, about 25 idle defenders and a whole base were lost to an attack of 18, with 5 attackers left
+- [x] Idle units answer fire from beyond their range (M3 step 2). The trial that lost a base is now held on all 12 maps tried
 - [ ] Attack-move groups string out by speed and arrive piecemeal (see "move together" above). It decides battles now
 - [ ] Artillery sees the whole map until fog and radar (M5)
 - [ ] One weapon per unit, plus a special. Twin-armed T3 units will want a list
@@ -51,10 +51,17 @@
 
 ## Follow-ups from M3 step 1
 - [ ] One hit Battery burns a whole packed base (16 of 16 buildings in the check). That's the trade for the bonus, but see how it feels
-- [ ] No way to knock down your own building, so a badly placed one stays
+- [x] Scrap a building with its button or Delete, twice (M3 step 2)
 - [ ] Factories always face south. Turning them while placing
 - [ ] A site won't start while an enemy stands on it
 - [ ] Cancelling a half-made bot loses what was spent on it
+
+## Follow-ups from M3 step 2
+- [ ] An attack that stops 780 away and shells still wipes out 25 idle defenders who have no artillery or Prime (all 12 maps, 2 to 8 attackers left of 18). That may be fair, but see how it feels
+- [ ] Idle builders could mend what's damaged near them, and there's no key to find an idle builder
+- [ ] A turret can't be told what to shoot
+- [ ] A builder only mends while standing still, so a patient that keeps moving is mended in bits
+- [ ] In a deep stall the last sliver of a building or repair takes long to finish
 
 ## Later
 - [ ] Terrain is soft when zoomed right in (heights are per 32-unit tile). Finer detail if it bothers anyone
