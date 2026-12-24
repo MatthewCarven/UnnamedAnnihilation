@@ -266,3 +266,8 @@
 - Browser, with real mouse and keys: whole games won, lost and given up; both starts; a warning and the way to it; an
   attack on Easy's base with equal numbers, which failed as it should. No console errors.
 - Still not played by a person, seen at real speed or heard.
+
+## 2026-12-24 — first game by a person
+
+- Matthew played Easy: too easy for Matthew, but a good starting point for completely new players. It stays as it is.
+  Normal and Hard next.

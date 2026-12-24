@@ -3,7 +3,7 @@
 ## Open
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions, name)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
-- [ ] Matthew: play in a normal browser window, on Easy or Normal first. Everything since M2 has only been stepped by script, so real frame rate, feel, and whether each level is fun are unknown
+- [ ] Matthew: play Normal, then Hard. Easy is done (2026-12-24): too easy for Matthew, right for completely new players, so it stays. Still to hear: whether it runs smoothly, and how the sounds are
 - [ ] Before it goes on the site: finish checking the unit names against other RTS games. Only part of one list has been read so far. From memory, Ravager and Tempest are both StarCraft II units
 
 ## Milestones (see DESIGN.md)

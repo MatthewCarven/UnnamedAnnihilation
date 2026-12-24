@@ -367,6 +367,9 @@ their code yet.
   come as soon as it was complete, Easy's first attack was often 50 units. Against a careful beginner it's now about 4, 6, 9, 13
   and 18 before it presses, and Normal's four go from 8 to 20.
 
+- **2026-12-24 — Easy stays as it is** (Matthew, after playing it): too easy for somebody who knows these games, a
+  good start for completely new players.
+
 ### The opponent's levels as of M4 step 1
 
 Computer against computer, on maps it wasn't tuned on. 98 of the 100 games had a winner within 40 minutes.
