@@ -277,3 +277,4 @@
   Total Annihilation itself; in the game now, only Howler and Drumfire are worth changing. Nothing renamed yet.
 - Matthew took all twelve suggestions. Renamed in the code (types too, not just what's on screen), the checks and the plans:
   Howler is Highball and Drumfire is Drumroll; the other ten aren't built yet.
+- Matthew played Hard: it really is hard, and what costs you the game is letting the economy stall.

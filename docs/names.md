@@ -49,3 +49,16 @@ Both are in the game, but only in the "Army and base" start.
 **Not covered:** the full unit lists of Supreme Commander 2, D.O.R.F., ZeroSpace, Earth 2150 and Rusted Warfare couldn't be read, and there are
 always smaller games. A wiki without a page by a name isn't proof that the game doesn't use it. This is a check that we aren't
 borrowing by accident, not legal advice about trademarks.
+
+## The game's own name
+
+Not chosen yet. Looked up 2026-12-24 in Steam's search and with a web search each; no game by any of these names turned up:
+
+- **Heavy Rotation**: the gatling guns, and a song played over and over. Also a well-known pop song.
+- **Alloyed Forces**: Alloy, and Allied Forces. A little like Supreme Commander's *Forged Alliance*.
+- **Brass Weather**: a rain of spent cases.
+- **Loud Machines**
+- **Slagfield**: what a battle leaves, and what you salvage.
+- **Primefall**: how a game ends.
+
+Taken on Steam: Spin Up, Overspin, Scrapstorm. Rust and Thunder is free, but searching for it only finds Rust.

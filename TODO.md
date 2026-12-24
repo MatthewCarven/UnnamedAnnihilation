@@ -3,7 +3,7 @@
 ## Open
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions, name)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
-- [ ] Matthew: play Normal, then Hard. Easy is done (2026-12-24): too easy for Matthew, right for completely new players, so it stays. Still to hear: whether it runs smoothly, and how the sounds are
+- [ ] Matthew: Easy and Hard are played (2026-12-24). Easy is right for completely new players, and Hard is properly hard; both stay. Still to hear: how Normal is, whether it runs smoothly, and how the sounds are
 - [x] Unit names checked against other strategy games, and twelve changed (`docs/names.md`, 2026-12-24)
 
 ## Milestones (see DESIGN.md)
