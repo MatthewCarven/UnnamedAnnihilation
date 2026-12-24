@@ -4,7 +4,7 @@
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions, name)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
 - [ ] Matthew: play Normal, then Hard. Easy is done (2026-12-24): too easy for Matthew, right for completely new players, so it stays. Still to hear: whether it runs smoothly, and how the sounds are
-- [ ] Before it goes on the site: finish checking the unit names against other RTS games. Only part of one list has been read so far. From memory, Ravager and Tempest are both StarCraft II units
+- [ ] Matthew: pick new names. The names are checked (`docs/names.md`, 2026-12-24): ten planned ones are taken, two in the game are worth changing, and there is a suggestion for each
 
 ## Milestones (see DESIGN.md)
 - [x] M0 Skeleton — canvas, camera, terrain, fixed-tick loop, Node headless runner (2026-12-15)

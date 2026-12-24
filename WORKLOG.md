@@ -273,3 +273,5 @@
   Normal and Hard next.
 - Matthew asked to slow time down, for giving lots of orders early on. `[` and `]` now go through ¼×, ½×, 1×, 2× and 3×; T is
   free again. The button goes through them too.
+- Checked every name against other strategy games (`docs/names.md`). Ten of the planned T2 and T3 names are taken, Shredder by
+  Total Annihilation itself; in the game now, only Howler and Drumfire are worth changing. Nothing renamed yet.
