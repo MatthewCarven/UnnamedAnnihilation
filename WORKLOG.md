@@ -280,3 +280,5 @@
 - Matthew played Hard: it really is hard, and what costs you the game is letting the economy stall.
 - The game has its name: **Heavy Rotation** (Matthew). On the start page, the browser tab and in the notes; the folder here and the
   repository keep the old one. On the site it goes in `games/heavy-rotation/`.
+- Copied `game/` as it was at 3fe4c14 into the site's `games/heavy-rotation/` (69 files, 838 KB) and played it from there through the
+  site's own server: everything loads. Not uploaded, and no card on the Games page yet. Copy it again after any change to `game/`.

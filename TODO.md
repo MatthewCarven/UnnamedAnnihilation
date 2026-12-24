@@ -4,6 +4,7 @@
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
 - [ ] Matthew: Easy and Hard are played (2026-12-24). Easy is right for completely new players, and Hard is properly hard; both stay. Still to hear: how Normal is, whether it runs smoothly, and how the sounds are
+- [ ] Before the upload: copy `game/` to the site again if it has changed since 3fe4c14, and a card for it on the Games page
 - [x] Unit names checked against other strategy games, and twelve changed (`docs/names.md`, 2026-12-24)
 
 ## Milestones (see DESIGN.md)
@@ -83,6 +84,7 @@
 - [ ] The scene behind the start page starts over every 200 s, with a visible cut
 - [ ] A fight behind a panel counts as in view, so there's no warning for it
 - [ ] `main.js` is near 1,000 lines
+- [ ] In a narrow window (about 630 pixels) the Alloy part of the top bar is cut off, and at 375 the map size buttons run into each other
 - [ ] Not tried: other browsers, screen readers, panning with the screen edge or a middle-drag since `input.js` changed
 
 ## Later
