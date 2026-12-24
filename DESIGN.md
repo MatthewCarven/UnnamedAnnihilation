@@ -1,6 +1,6 @@
-# Unnamed Annihilation — design plan
+# Heavy Rotation — design plan
 
-*Draft 1, 2026-12-15. Working title. M0 to M3 and the first half of M4 are built (see "Decided"); the rest is the plan to argue with.*
+*Draft 1, 2026-12-15, as Unnamed Annihilation. M0 to M3 and the first half of M4 are built (see "Decided"); the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -374,6 +374,8 @@ their code yet.
   Drumfire, Millstone Shredder, Limelight Bastion, Turnstile Thresher, Downpour Hailstorm, Steeplejack Ironback, Carousel Ravager,
   Groundswell Siegebreaker, Skywheel Tempest, Parasol Aegis and Bell Jar Bulwark.
 
+- **2026-12-24 — The game is called Heavy Rotation** (Matthew), after its gatling guns. `docs/names.md` has what else was on the list.
+
 ### The opponent's levels as of M4 step 1
 
 Computer against computer, on maps it wasn't tuned on. 98 of the 100 games had a winner within 40 minutes.
@@ -410,4 +412,3 @@ Spinner Posts but lose to the Anvils they're meant to counter; Gadflies are only
 
 1. **Air:** in v1, or first thing after (as planned)?
 2. **Factions:** one mirrored faction for v1 (recommended), or two from the start?
-3. **Name:** "Unnamed Annihilation" is a working title. The game needs a name of its own before it goes on the site: what should it be?

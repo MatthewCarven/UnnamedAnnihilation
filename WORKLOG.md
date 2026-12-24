@@ -278,3 +278,5 @@
 - Matthew took all twelve suggestions. Renamed in the code (types too, not just what's on screen), the checks and the plans:
   Howler is Highball and Drumfire is Drumroll; the other ten aren't built yet.
 - Matthew played Hard: it really is hard, and what costs you the game is letting the economy stall.
+- The game has its name: **Heavy Rotation** (Matthew). On the start page, the browser tab and in the notes; the folder here and the
+  repository keep the old one. On the site it goes in `games/heavy-rotation/`.

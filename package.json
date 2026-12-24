@@ -1,5 +1,5 @@
 {
-  "name": "unnamed-annihilation",
+  "name": "heavy-rotation",
   "private": true,
   "type": "module",
   "description": "Browser RTS. No build step and no dependencies: game/ is the whole game.",

@@ -1,7 +1,7 @@
 # TODO
 
 ## Open
-- [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions, name)
+- [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
 - [ ] Matthew: Easy and Hard are played (2026-12-24). Easy is right for completely new players, and Hard is properly hard; both stay. Still to hear: how Normal is, whether it runs smoothly, and how the sounds are
 - [x] Unit names checked against other strategy games, and twelve changed (`docs/names.md`, 2026-12-24)
@@ -28,7 +28,7 @@
   - [x] Step 3 (2026-12-23), **wrecks**: builders reclaim them for Alloy, fighting units strip them for a better gun, one at a time or all in a circle; builders clear wrecks off a site
 - [ ] M4 T1 playable + AI, in two steps
   - [x] Step 1 (2026-12-23), **an opponent, and a game that ends**: winning and losing, a Prime-only start, the opponent on three levels, start page, game menu, pause and speed, warnings, result
-  - [ ] Step 2, **ready for the site**: tuning from real play, the unit names checked against other RTS games, the game's own name, the first upload (Matthew, with WinSCP)
+  - [ ] Step 2, **ready for the site**: tuning from real play and the first upload (Matthew, with WinSCP). The unit names are checked, and the game has its own: Heavy Rotation (2026-12-24)
 - [ ] M5 T2 — artillery, Longreach/Downpour, fog/radar/jamming, Isotope with capture and hold at the Rift vents
 - [ ] M6 T3 — Crucible, experimentals, superweapons, shields
 - [ ] M7 Polish and release

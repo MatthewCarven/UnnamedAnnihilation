@@ -52,7 +52,7 @@ borrowing by accident, not legal advice about trademarks.
 
 ## The game's own name
 
-Not chosen yet. Looked up 2026-12-24 in Steam's search and with a web search each; no game by any of these names turned up:
+**Heavy Rotation** (Matthew, 2026-12-24). The shortlist, looked up the same day in Steam's search and with a web search each; no game by any of these names turned up:
 
 - **Heavy Rotation**: the gatling guns, and a song played over and over. Also a well-known pop song.
 - **Alloyed Forces**: Alloy, and Allied Forces. A little like Supreme Commander's *Forged Alliance*.

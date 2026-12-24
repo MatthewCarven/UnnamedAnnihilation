@@ -5,8 +5,8 @@
 import { LEVELS } from '../ai/opponent.js';
 import { hashString } from '../sim/rng.js';
 
-/** A working title. This, and <title> in index.html, are the only places it's written. */
-export const TITLE = 'Unnamed Annihilation';
+/** The game's name. This, and <title> in index.html, are the only places in the game it's written. */
+export const TITLE = 'Heavy Rotation';
 
 export const SIZES = [
   { key: 'small', name: 'Small', about: 'Close together: the fighting starts early' },

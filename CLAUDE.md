@@ -1,4 +1,6 @@
-# Unnamed Annihilation: notes for Claude
+# Heavy Rotation: notes for Claude
+
+The folder and the repository still have the working title, Unnamed Annihilation.
 
 A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
 `DESIGN.md` is the game, `TODO.md` the milestones, `WORKLOG.md` the history.
@@ -6,7 +8,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
 ## Layout
 
 - `game/` is the whole game, and the only folder that goes on the website: copy it
-  to `C:\Users\Admin\Sites\matthewcarven\site\games\<name>\`. Matthew does the
+  to `C:\Users\Admin\Sites\matthewcarven\site\games\heavy-rotation\`. Matthew does the
   upload, with WinSCP.
   - `src/sim/`: the simulation. DOM-free and deterministic; the rules are at the
     top of `constants.js` (no `Math.random`, no engine-rounded `Math.sin` etc.;
