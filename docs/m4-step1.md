@@ -14,6 +14,7 @@ differ, the list holds:
 - **Soft targets first:** Extractors, generators and builders before the rest.
 - **Defenders go if they can be there in time**, and set off while the enemy is still coming.
 - **The Prime backs off** before anybody has it in range, and only stands to fight when cornered.
+- **Speed** goes from ¼× to 3×, with `[` and `]` rather than one key (2026-12-24): slow time is for giving a lot of orders early on.
 - **No salvage:** attack groups never stop for wrecks, and builders reclaim only when Alloy is low.
 - Doing nothing loses to every level, but against Easy that takes 27 to 40 minutes. A plain idle player with a starting army on a
   bigger map may just outlast the 40.

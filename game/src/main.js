@@ -22,7 +22,7 @@ import { Demo } from './ui/demo.js';
 import { Ending } from './ui/ending.js';
 import { Finder, lookAt } from './ui/finding.js';
 import { gameMenu, resultPage } from './ui/gamePages.js';
-import { Hud, primeOf } from './ui/hud.js';
+import { Hud, primeOf, SPEEDS, speedText } from './ui/hud.js';
 import { DRAG_PX, Input, shield } from './ui/input.js';
 import { StartPage, fitTitle, titleBlock } from './ui/menu.js';
 import { TITLE, addressOf, choices, randomSeed, readAddress } from './ui/options.js';
@@ -114,7 +114,6 @@ const nextPaint = () => new Promise((resolve) => {
   setTimeout(resolve, 100);
 });
 
-const SPEEDS = [1, 2, 3];
 const STEP_BUDGET_MS = 30; // a frame stops stepping after this long: a slow machine runs slow, it doesn't choke
 
 /** Is time standing still? */
@@ -281,8 +280,16 @@ function togglePause() {
   if (ready) paused = !paused;
 }
 
+/** The button goes through all the speeds, and round again. */
 function nextSpeed() {
   if (ready) speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+}
+
+/** One speed slower (-1) or faster (1). */
+function changeSpeed(by) {
+  const to = SPEEDS[SPEEDS.indexOf(speed) + by];
+  if (to) speed = to;
+  say(to ? `Time at ${speedText(to)}` : by < 0 ? 'As slow as it goes. P stops it altogether' : 'As fast as it goes');
 }
 
 /** Find 'prime', 'idle', 'army' or 'trouble' (ui/finding.js). There's still trouble to look at once it's lost. */
@@ -304,7 +311,8 @@ function onKey(e) {
   if (e.code === 'KeyH') home();
   else if (e.code === 'KeyN') askNewMap();
   else if (e.code === 'KeyP') togglePause();
-  else if (e.code === 'KeyT') nextSpeed();
+  else if (e.code === 'BracketLeft') changeSpeed(-1);
+  else if (e.code === 'BracketRight') changeSpeed(1);
   else if (e.code === 'KeyQ') find('prime');
   else if (e.code === 'KeyE') find('idle');
   else if (e.code === 'KeyZ') find('army');
@@ -867,7 +875,7 @@ window.UA = {
   get foe() { return foe; },
   /** Stop time, or let it go on; without an argument, say which. */
   pause(on) { if (on !== undefined) paused = on; return paused; },
-  /** Set the speed, 1 to 3; without an argument, say which. */
+  /** Set the speed, one of 0.25, 0.5, 1, 2 and 3; without an argument, say which. */
   speed(n) { if (SPEEDS.includes(n)) speed = n; return speed; },
   /** ms of play so far, as the player lived it. */
   get clock() { return clock; },

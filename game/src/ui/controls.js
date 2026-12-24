@@ -46,7 +46,7 @@ const KEYS = [
   ]],
   ['Game', [
     ['P', 'Pause. You can still look round and give orders'],
-    ['T', 'Speed: 1×, 2×, 3×'],
+    ['[ and ]', 'Slow time down, or speed it up: from ¼× to 3×'],
     ['Esc', 'Cancel, then select nothing, then the menu'],
     ['M', 'Sound on or off'],
     ['N', 'New map'],

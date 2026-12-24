@@ -87,6 +87,7 @@ html, body {
 #bar button:active, #finders .finder:active, #tip button:active { background: rgba(80, 108, 146, 0.95); }
 #bar .speedButton { min-width: 38px; padding: 0 6px; font-variant-numeric: tabular-nums; }
 #bar button.on { border-color: #ffc46b; color: #ffd9a0; }
+#bar button.slow { border-color: #7fc4ff; color: #bfe2ff; }
 #bar .pauseButton { width: 34px; padding: 0; display: grid; place-items: center; }
 #bar .sign { width: 11px; height: 12px; box-sizing: border-box; border: solid #d5dfea; border-width: 0 4px; }
 #bar .on .sign { width: 0; height: 0; border-color: transparent transparent transparent #ffd9a0; border-width: 7px 0 7px 12px; }

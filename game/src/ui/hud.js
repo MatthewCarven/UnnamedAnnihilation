@@ -14,6 +14,10 @@ import { clockText } from './gamePages.js';
 
 const PIC = 32;
 
+/** How fast time can go. The slow ones are for giving a lot of orders at once. */
+export const SPEEDS = [0.25, 0.5, 1, 2, 3];
+export const speedText = (speed) => `${{ 0.25: '¼', 0.5: '½' }[speed] ?? speed}×`;
+
 const fighting = (type) => !!UNIT_DEFS[type].weapon && !UNIT_DEFS[type].builds;
 export const primeOf = (world, team = PLAYER_TEAM) => world.entities.find((u) => u.team === team && u.type === 'prime') ?? null;
 /** The player's builders with nothing to do, the Prime among them. */
@@ -32,7 +36,7 @@ export class Hud {
     this.menu = press(bar, 'menuButton', 'Menu', does.menu, 'The game menu (Esc)');
     this.pause = press(bar, 'pauseButton', '', does.pause);
     el('span', 'sign', this.pause);
-    this.speed = press(bar, 'speedButton', '1×', does.speed, 'How fast time goes: 1×, 2× or 3× (T)');
+    this.speed = press(bar, 'speedButton', '1×', does.speed, 'How fast time goes, from ¼× to 3×. [ slows it down, ] speeds it up');
     this.clock = el('span', 'clock', bar, '0:00');
     this.clock.title = 'How long this game has been going';
 
@@ -74,8 +78,9 @@ export class Hud {
   /** paused, speed; warning: { text, prime } or null; underFire: the Prime is being hit; beaten: the player has lost; over. */
   update(world, { paused, speed, warning, underFire, beaten, over }) {
     setText(this.clock, clockText(over ? over.tick : world.tick));
-    setText(this.speed, `${speed}×`);
+    setText(this.speed, speedText(speed));
     this.speed.classList.toggle('on', speed > 1);
+    this.speed.classList.toggle('slow', speed < 1);
     setText(this.menu, over ? 'Result' : 'Menu');
     if (this.pause.classList.contains('on') !== paused || !this.pause.title) {
       this.pause.classList.toggle('on', paused);

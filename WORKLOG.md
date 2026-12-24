@@ -271,3 +271,5 @@
 
 - Matthew played Easy: too easy for Matthew, but a good starting point for completely new players. It stays as it is.
   Normal and Hard next.
+- Matthew asked to slow time down, for giving lots of orders early on. `[` and `]` now go through ¼×, ½×, 1×, 2× and 3×; T is
+  free again. The button goes through them too.
