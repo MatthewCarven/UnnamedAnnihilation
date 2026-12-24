@@ -87,7 +87,7 @@ the share the other jobs get of what is left.
 
 - **Pulse Tower:** its reload is what costs Power. It reloads at `gunShare` of full speed,
   drawing `powerT` a tick at full speed, and nothing once loaded. No Power, no shots.
-- **Rotaries** (Chatter, Riveter, Drumfire, Spinner Post): while firing they draw
+- **Rotaries** (Chatter, Riveter, Drumroll, Spinner Post): while firing they draw
   `powerT × spin` a tick. Their rate of fire is `minRate + (1 - minRate) × spin × gunShare`,
   so with no Power at all they still turn over at the cold rate. The spin itself ramps as
   before, so demand doesn't swing about in a stall. Heat goes by the shots fired.

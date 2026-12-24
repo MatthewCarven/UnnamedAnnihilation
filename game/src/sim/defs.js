@@ -231,13 +231,13 @@ export const UNIT_DEFS = {
     speed: 57, accel: 90, brake: 200, turn: 140, weapon: 'chainCannon',
     cost: { alloy: 200, power: 1600 }, work: 33,
   }),
-  howler: unit({
-    name: 'Howler', cls: 'vehicle', radius: 13, height: 20, mass: 3.4, hp: 240, wreck: 70,
+  highball: unit({
+    name: 'Highball', cls: 'vehicle', radius: 13, height: 20, mass: 3.4, hp: 240, wreck: 70,
     speed: 50, accel: 70, brake: 170, turn: 110, weapon: 'howitzer',
     cost: { alloy: 280, power: 2240 }, work: 46,
   }),
-  drumfire: unit({
-    name: 'Drumfire', cls: 'vehicle', radius: 14, height: 21, mass: 3.8, hp: 270, wreck: 98,
+  drumroll: unit({
+    name: 'Drumroll', cls: 'vehicle', radius: 14, height: 21, mass: 3.8, hp: 270, wreck: 98,
     speed: 47, accel: 65, brake: 170, turn: 100, weapon: 'chainMortar',
     cost: { alloy: 392, power: 3136 }, work: 64,
   }),

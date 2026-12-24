@@ -275,3 +275,5 @@
   free again. The button goes through them too.
 - Checked every name against other strategy games (`docs/names.md`). Ten of the planned T2 and T3 names are taken, Shredder by
   Total Annihilation itself; in the game now, only Howler and Drumfire are worth changing. Nothing renamed yet.
+- Matthew took all twelve suggestions. Renamed in the code (types too, not just what's on screen), the checks and the plans:
+  Howler is Highball and Drumfire is Drumroll; the other ten aren't built yet.

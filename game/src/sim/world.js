@@ -57,7 +57,7 @@ const STARTING_FORCES = {
   prime: [['prime', 0, 0]],
   army: [
     ['prime', 0, 0],
-    ['howler', -56, -36], ['drumfire', -56, 36],
+    ['highball', -56, -36], ['drumroll', -56, 36],
     ['gadfly', 8, -110], ['gadfly', 8, 110],
     ['stovepipe', 32, -48], ['stovepipe', 32, 48],
     ['trooper', 72, -100], ['chatter', 72, -60], ['trooper', 72, -20],

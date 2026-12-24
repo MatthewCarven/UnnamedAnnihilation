@@ -60,7 +60,7 @@ function answerChecks(check) {
   const w = arena(WIDE);
   const squad = [0, 1, 2].map((k) => tough(w, 'trooper', 0, 1000, 1960 + k * 40));
   const posts = squad.map(({ x, y }) => ({ x, y }));
-  const gun = w.spawnUnit('howler', 1, 1700, 2000);
+  const gun = w.spawnUnit('highball', 1, 1700, 2000);
   gun.hold = true;
   let wrong = 0;
   const killed = until(w, 2400, () => gun.dead, () => {
@@ -69,9 +69,9 @@ function answerChecks(check) {
       if (o?.kind === 'answer' && (o.target !== gun.id || !close(o.post.x, posts[k].x, 0.01) || !close(o.post.y, posts[k].y, 0.01))) wrong++;
     }
   });
-  check(killed > 0 && wrong === 0, `answer: three Troopers shelled from 700 away ${killed < 0 ? "didn't deal with the Howler" : `had ${wrong} odd orders`}`);
+  check(killed > 0 && wrong === 0, `answer: three Troopers shelled from 700 away ${killed < 0 ? "didn't deal with the Highball" : `had ${wrong} odd orders`}`);
   run(w, 1);
-  check(squad.every((u) => doing(u) === 'return'), `answer: with the Howler dead they are on: ${squad.map(doing)}`);
+  check(squad.every((u) => doing(u) === 'return'), `answer: with the Highball dead they are on: ${squad.map(doing)}`);
   const home = until(w, 1200, () => squad.every((u) => !u.orders.length));
   check(home > 0 && squad.every((u, k) => apart(u, posts[k]) < 12), `answer: back at their posts to within ${squad.map((u, k) => apart(u, posts[k]).toFixed(0))}, ${home} ticks`);
 
@@ -79,7 +79,7 @@ function answerChecks(check) {
   const calls = (hurt, near, far) => {
     const v = arena(WIDE);
     const victim = hurt(v), who = [near, far].map(([x, y]) => tough(v, 'anvil', 0, x, y));
-    const g = tough(v, 'howler', 1, 1700, 2000);
+    const g = tough(v, 'highball', 1, 1700, 2000);
     v.combat.step();
     answerFire(v.combat, [{ who: victim, by: g.id }]);
     return who.map(doing).join();
@@ -91,15 +91,15 @@ function answerChecks(check) {
   // One of each, hurt on its own by something out of its reach. Those who don't go stay exactly where they are.
   for (const type of UNIT_TYPES) {
     for (const held of [false, true]) {
-      const v = arena(WIDE), u = tough(v, type, 0, 1000, 2000), g = tough(v, 'howler', 1, 1000 + 880, 2000);
+      const v = arena(WIDE), u = tough(v, type, 0, 1000, 2000), g = tough(v, 'highball', 1, 1000 + 880, 2000);
       g.hold = true;
       if (held) v.submit({ type: 'stop', team: 0, ids: [u.id] });
       let left = false;
       until(v, 500, () => left, () => { left ||= u.orders.length > 0 || apart(u, { x: 1000, y: 2000 }) > 1; });
       const def = UNIT_DEFS[type], goes = !held && !!def.weapon && !def.builds;
-      // A Howler can shoot back from where it is, so it has no reason to leave.
+      // A Highball can shoot back from where it is, so it has no reason to leave.
       check(lost(u) > 0 && left === (goes && def.weapon.range < 880), `answer: a ${held ? 'held' : 'free'} ${def.name} hit for ${lost(u).toFixed(0)} ${left ? 'went' : 'stayed'}`);
-      // Nothing on the flat outranges a Howler, so this for being hurt from further away.
+      // Nothing on the flat outranges a Highball, so this for being hurt from further away.
       g.x = 1000 + 930;
       u.orders.length = 0;
       v.combat.step();
@@ -121,13 +121,13 @@ function answerChecks(check) {
   // Which one: the nearest, then the lowest id, whatever order they come in; and one it can already shoot is no reason to leave.
   for (const [places, want] of [[[[1900, 2000], [1700, 2000]], 1], [[[1700, 1900], [1700, 2100]], 0], [[[1700, 2100], [1700, 1900], [1690, 2000]], 2]]) {
     for (const flip of [false, true]) {
-      const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), foes = places.map(([x, y]) => tough(v, 'howler', 1, x, y));
+      const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), foes = places.map(([x, y]) => tough(v, 'highball', 1, x, y));
       v.combat.step();
       const hurts = foes.map((f) => ({ who: u, by: f.id }));
       answerFire(v.combat, flip ? hurts.reverse() : hurts);
       check(u.orders[0]?.target === foes[want].id, `answer: of ${JSON.stringify(places)} it goes for number ${foes.findIndex((f) => f.id === u.orders[0]?.target)}`);
       // Hurt again on the way by somebody farther: carries on. By somebody nearer: goes for them, from the same post.
-      const far = tough(v, 'howler', 1, 1950, 2000), near = tough(v, 'howler', 1, 1600, 2000);
+      const far = tough(v, 'highball', 1, 1950, 2000), near = tough(v, 'highball', 1, 1600, 2000);
       run(v, 30);
       const from = u.x;
       answerFire(v.combat, [{ who: u, by: far.id }]);
@@ -137,7 +137,7 @@ function answerChecks(check) {
     }
   }
   {
-    const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), near = tough(v, 'trooper', 1, 1200, 2000), dead = tough(v, 'howler', 1, 1700, 2000);
+    const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), near = tough(v, 'trooper', 1, 1200, 2000), dead = tough(v, 'highball', 1, 1700, 2000);
     v.combat.step();
     answerFire(v.combat, [{ who: u, by: near.id }]);
     check(!u.orders.length, 'answer: left its post for somebody it could shoot from there');
@@ -149,7 +149,7 @@ function answerChecks(check) {
 
   // The leash: 750 and its own range from the post, wherever it is itself by then.
   {
-    const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), g = tough(v, 'howler', 1, 1700, 2000), limit = 750 + UNIT_DEFS.anvil.weapon.range;
+    const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), g = tough(v, 'highball', 1, 1700, 2000), limit = 750 + UNIT_DEFS.anvil.weapon.range;
     g.hold = true;
     until(v, 400, () => doing(u) === 'answer');
     run(v, 60);
@@ -176,18 +176,18 @@ function answerChecks(check) {
 
   // It stops for whatever it meets on the way, then goes on.
   {
-    const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), g = v.spawnUnit('howler', 1, 1800, 2000);
+    const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), g = v.spawnUnit('highball', 1, 1800, 2000);
     const t = Object.assign(v.spawnUnit('trooper', 1, 1420, 2060), { hold: true, cool: FOREVER, hp: 300 });
     g.hold = true;
     let stood = 0;
     until(v, 1500, () => t.dead, () => { if (doing(u) === 'answer' && u.target === t.id && u.speed === 0) stood++; });
     check(t.dead && !g.dead && stood > 40, `answer: stood ${stood} ticks to deal with a Trooper in the way`);
-    check(until(v, 1500, () => g.dead) > 0, 'answer: never went on to the Howler after that');
+    check(until(v, 1500, () => g.dead) > 0, 'answer: never went on to the Highball after that');
   }
 
   // Orders from the player come first, queued or not, and nothing is left of what it was up to.
   for (const queue of [false, true]) {
-    const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), g = tough(v, 'howler', 1, 1700, 2000);
+    const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), g = tough(v, 'highball', 1, 1700, 2000);
     g.hold = true;
     until(v, 400, () => doing(u) === 'answer');
     run(v, 20);
@@ -200,7 +200,7 @@ function answerChecks(check) {
 
   // Its post has been built on meanwhile: beside it will do.
   {
-    const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), g = Object.assign(v.spawnUnit('howler', 1, 1700, 2000), { hold: true });
+    const v = arena(WIDE), u = tough(v, 'anvil', 0, 1000, 2000), g = Object.assign(v.spawnUnit('highball', 1, 1700, 2000), { hold: true });
     until(v, 400, () => u.x > 1100);
     const b = v.spawnBuilding('botYard', 0, 29, 61);
     let bad = 0;
@@ -214,7 +214,7 @@ function answerChecks(check) {
   }
   // To the rest of the game it stands at its post: a new bot rallying there stops beside, and a site it stands on gets built.
   {
-    const v = arena(WIDE), yard = v.spawnBuilding('botYard', 0, 20, 52), u = tough(v, 'anvil', 0, 1000, 2000), g = tough(v, 'howler', 1, 1700, 2000);
+    const v = arena(WIDE), yard = v.spawnBuilding('botYard', 0, 20, 52), u = tough(v, 'anvil', 0, 1000, 2000), g = tough(v, 'highball', 1, 1700, 2000);
     g.hold = true;
     until(v, 400, () => doing(u) === 'answer');
     const { post } = u.orders[0];
@@ -234,16 +234,16 @@ function answerChecks(check) {
   // No way there: a moat four tiles wide. Close behind it can be shot from the bank; farther back can't.
   const moat = madeMap(128, (x) => (x >= 44 && x < 48 ? -60 : 60)); // water from 1408 to 1536
   for (const [x, goes] of [[1580, true], [1900, false]]) {
-    const v = arena(moat), u = tough(v, 'anvil', 0, 1000, 2000), g = Object.assign(v.spawnUnit('howler', 1, x, 2000), { hold: true });
+    const v = arena(moat), u = tough(v, 'anvil', 0, 1000, 2000), g = Object.assign(v.spawnUnit('highball', 1, x, 2000), { hold: true });
     let left = false;
     until(v, 1200, () => g.dead, () => { left ||= u.orders.length > 0; });
-    check(left === goes && g.dead === goes, `answer: a Howler ${x - 1536} past the water: ${left ? 'went' : 'stayed'}, ${g.dead ? 'dealt with' : 'not dealt with'}`);
+    check(left === goes && g.dead === goes, `answer: a Highball ${x - 1536} past the water: ${left ? 'went' : 'stayed'}, ${g.dead ? 'dealt with' : 'not dealt with'}`);
   }
 
   // A crowd that all sets off behind a wall takes turns to get its paths.
   let most = 0;
   {
-    const v = arena(WIDE), g = tough(v, 'howler', 1, 1600, 2000);
+    const v = arena(WIDE), g = tough(v, 'highball', 1, 1600, 2000);
     g.hold = true;
     for (let y = 40; y < 86; y++) if (y !== 44 && y !== 45) v.spawnBuilding('barricade', 0, 40, y);
     const crowd = Array.from({ length: 60 }, (_, k) => tough(v, k % 2 ? 'trooper' : 'anvil', 0, 960 + (k % 6) * 30, 1850 + Math.floor(k / 6) * 30));
@@ -307,7 +307,7 @@ function powerChecks(check) {
 
   // Rotaries: what they draw goes with the spin, how fast they fire with the spin and the share.
   const rows = [];
-  for (const type of ['chatter', 'riveter', 'drumfire', 'spinnerPost']) {
+  for (const type of ['chatter', 'riveter', 'drumroll', 'spinnerPost']) {
     const def = UNIT_DEFS[type] ?? BUILDING_DEFS[type], wp = def.weapon, r = wp.rotary, full = 20 / wp.reloadT;
     const rate = {};
     for (const share of [1, 0.5, 0]) {
@@ -547,7 +547,7 @@ function turretChecks(check) {
   }
   {
     // The same on the way to answer fire, and back.
-    const w = arena(WIDE), u = tough(w, 'anvil', 0, 1000, 2000), g = Object.assign(w.spawnUnit('howler', 1, 1750, 2000), { hold: true });
+    const w = arena(WIDE), u = tough(w, 'anvil', 0, 1000, 2000), g = Object.assign(w.spawnUnit('highball', 1, 1750, 2000), { hold: true });
     const walls = [40, 44, 48].map((tx) => w.spawnBuilding('barricade', 1, tx, 60));
     until(w, 2400, () => g.dead && !u.orders.length);
     check(g.dead && walls.every((b) => b.hp === BUILDING_DEFS.barricade.hp), 'target: shot at a Barricade on the way to answer fire');
@@ -661,7 +661,7 @@ function repairChecks(check) {
 
   // A patient that walks about: the builder goes along, and finishes the job. And nobody repairs itself.
   {
-    const w = arena(WIDE), t = w.spawnUnit('drumfire', 0, 1000, 2000), b = tough(w, 'builderBot', 0, 930, 2000);
+    const w = arena(WIDE), t = w.spawnUnit('drumroll', 0, 1000, 2000), b = tough(w, 'builderBot', 0, 930, 2000);
     t.hp = 40;
     w.submit({ type: 'help', team: 0, ids: [b.id, t.id], target: t.id });
     run(w, 60);
@@ -673,7 +673,7 @@ function repairChecks(check) {
       far = Math.max(far, apart(b, t));
       fixed += events(w, 'repaired').length;
     });
-    check(some > 40 && fixed === 1 && far < 420 && t.hp === UNIT_DEFS.drumfire.hp && apart(b, t) < 130, `repair: following a Drumfire: ${far.toFixed(0)} behind at worst, done ${fixed}`);
+    check(some > 40 && fixed === 1 && far < 420 && t.hp === UNIT_DEFS.drumroll.hp && apart(b, t) < 130, `repair: following a Drumroll: ${far.toFixed(0)} behind at worst, done ${fixed}`);
     const v = arena(), self = v.spawnUnit('builderBot', 0, MID, MID), mate = v.spawnUnit('builderBot', 0, MID + 40, MID);
     self.hp = mate.hp = 50;
     v.submit({ type: 'help', team: 0, ids: [self.id], target: self.id });
@@ -921,7 +921,7 @@ function windChecks(check) {
 
 // --- The battle that lost a base: 25 idle defenders shelled from out of their reach, then attacked, by 18. ---
 function siegeChecks(check) {
-  const ATTACK = [['prime', 0, 0], ['howler', -56, -36], ['drumfire', -56, 36], ['gadfly', 8, -110], ['gadfly', 8, 110], ['stovepipe', 32, -48], ['stovepipe', 32, 48],
+  const ATTACK = [['prime', 0, 0], ['highball', -56, -36], ['drumroll', -56, 36], ['gadfly', 8, -110], ['gadfly', 8, 110], ['stovepipe', 32, -48], ['stovepipe', 32, 48],
     ['trooper', 72, -100], ['chatter', 72, -60], ['trooper', 72, -20], ['trooper', 72, 20], ['chatter', 72, 60], ['trooper', 72, 100],
     ['anvil', 118, -92], ['riveter', 118, -46], ['anvil', 118, 0], ['riveter', 118, 46], ['anvil', 118, 92]];
   const DEFEND = ['trooper', 'chatter', 'anvil', 'trooper', 'stovepipe', 'riveter', 'trooper', 'gadfly', 'chatter', 'anvil', 'trooper', 'chatter', 'riveter',
@@ -988,7 +988,7 @@ function mirrorChecks(check) {
 
   // Idle squads and turrets that start with each other's artillery in range: everything from there on is their own idea.
   const N = 120, wins = { team0: 0, west: 0, listedFirst: 0 };
-  const FORCE = [['howler', -120, 0], ['trooper', 0, -80], ['trooper', 0, 80], ['chatter', 0, -40], ['chatter', 0, 40], ['anvil', 30, 0], ['stovepipe', -30, 40], ['gadfly', 30, -80], ['riveter', 30, 80]];
+  const FORCE = [['highball', -120, 0], ['trooper', 0, -80], ['trooper', 0, 80], ['chatter', 0, -40], ['chatter', 0, 40], ['anvil', 30, 0], ['stovepipe', -30, 40], ['gadfly', 30, -80], ['riveter', 30, 80]];
   let draws = 0, ticks = 0, answers = 0;
   for (let k = 0; k < N; k++) {
     const west = k & 1, first = (k >> 1) & 1, v = arena(FLAT, 5000 + k);
@@ -999,8 +999,8 @@ function mirrorChecks(check) {
       v.spawnBuilding('pulseTower', team, dir > 0 ? 19 : 43, dir > 0 ? 36 : 26);
       for (const [type, fwd, right] of FORCE) v.spawnUnit(type, team, MID + dir * (fwd - 340), MID + dir * right, dir > 0 ? EAST : WEST);
     }
-    // Until one side has nothing left but its Howler: who has more left, and how whole is it?
-    const left = (team) => v.entities.reduce((sum, u) => sum + (u.team === team && u.type !== 'howler' ? u.hp / UNIT_DEFS[u.type].hp : 0), 0);
+    // Until one side has nothing left but its Highball: who has more left, and how whole is it?
+    const left = (team) => v.entities.reduce((sum, u) => sum + (u.team === team && u.type !== 'highball' ? u.hp / UNIT_DEFS[u.type].hp : 0), 0);
     until(v, 1800, () => !left(0) || !left(1), () => { answered ||= v.entities.some((u) => doing(u) === 'answer'); });
     answers += answered;
     ticks += v.tick;
@@ -1158,7 +1158,7 @@ function gameChecks(check) {
   // Everything the future depends on is in the checksum: change any one thing and it shows.
   {
     const w = arena(WIDE), b = w.spawnBuilding('spinnerPost', 0, 20, 20), u = tough(w, 'anvil', 0, 1000, 2000);
-    tough(w, 'howler', 1, 1700, 2000).hold = true;
+    tough(w, 'highball', 1, 1700, 2000).hold = true;
     const bot = tough(w, 'builderBot', 0, 900, 700), p = w.spawnUnit('prime', 0, 1000, 1400);
     until(w, 400, () => doing(u) === 'answer');
     w.submit({ type: 'build', team: 0, ids: [bot.id], building: 'wind', tx: 60, ty: 20 });
@@ -1190,7 +1190,7 @@ function speedChecks(check) {
   const rows = [];
   for (const marching of [true, false]) {
     const w = new World({ seed: 42, size: MAP_SIZES.medium, startingForces: false }), m = w.map, rng = new Rng(3);
-    const TYPES = ['trooper', 'anvil', 'chatter', 'riveter', 'stovepipe', 'trooper', 'gadfly', 'anvil', 'howler', 'drumfire'];
+    const TYPES = ['trooper', 'anvil', 'chatter', 'riveter', 'stovepipe', 'trooper', 'gadfly', 'anvil', 'highball', 'drumroll'];
     for (const team of [0, 1]) {
       const side = team ? 1 : -1, count = (list) => list.filter((o) => o.team === team).length;
       for (let k = 0; k < 6000 && count(w.buildings) < 40; k++) {

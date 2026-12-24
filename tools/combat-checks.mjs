@@ -101,9 +101,9 @@ export function combatChecks(check) {
     check(blind === 0 && none === 0, `ridge: an Anvil fired ${blind} shots at something behind a hill`);
     check(open >= 5 && some > 0, `flat: an Anvil in range fired only ${open} shots`);
 
-    // Howler and Drumfire over the same ridge.
+    // Highball and Drumroll over the same ridge.
     const over = {};
-    for (const type of ['howler', 'drumfire']) {
+    for (const type of ['highball', 'drumroll']) {
       const v = arena(RIDGE, 5), wp = UNIT_DEFS[type].weapon;
       const u = v.spawnUnit(type, 0, MID - 300, MID, EAST);
       const t = dummy(v, 'anvil', 1, MID + 300, MID);
@@ -131,7 +131,7 @@ export function combatChecks(check) {
       for (const [x0, dir] of [[500, 1], [1500, -1]]) {
         for (const d of [200, 350, 500, 700, 900]) {
           const v = arena(map);
-          const u = v.spawnUnit('howler', 0, x0, MID, dir > 0 ? EAST : WEST);
+          const u = v.spawnUnit('highball', 0, x0, MID, dir > 0 ? EAST : WEST);
           const X = x0 + dir * d, Y = MID + d * 0.1;
           v.combat.lob(u, WEAPONS.howitzer, X, Y, groundZ(map, X, Y));
           let end = null;
@@ -142,8 +142,8 @@ export function combatChecks(check) {
       }
     }
     check(off < 6, `arc: an unscattered shell landed ${off.toFixed(1)} units from its aim point`);
-    console.log(`hills  40/40 cannon shells stopped by a ridge, none fired blind; over it, Howler ${over.howler}, ` +
-      `Drumfire ${over.drumfire} units of the target (600 away); ${lobs} unscattered lobs within ${off.toFixed(1)}`);
+    console.log(`hills  40/40 cannon shells stopped by a ridge, none fired blind; over it, Highball ${over.highball}, ` +
+      `Drumroll ${over.drumroll} units of the target (600 away); ${lobs} unscattered lobs within ${off.toFixed(1)}`);
   }
 
   // --- High ground reaches further, and shots lead what moves. ---
@@ -233,7 +233,7 @@ export function combatChecks(check) {
   }
 
   // --- Rotary: ramps up, overheats, vents, recovers. ---
-  for (const type of ['chatter', 'riveter', 'drumfire']) {
+  for (const type of ['chatter', 'riveter', 'drumroll']) {
     const wp = UNIT_DEFS[type].weapon, r = wp.rotary, full = 1 / wp.reload;
     const w = arena();
     const u = w.spawnUnit(type, 0, MID - 100, MID, EAST), foe = dummy(w, 'anvil', 1, MID + (wp.arc ? 200 : 60), MID);
@@ -284,7 +284,7 @@ export function combatChecks(check) {
   }
 
   // --- Single against rotary, face to face: who deals more, when. ---
-  for (const [single, rotary, gap] of [['trooper', 'chatter', 120], ['anvil', 'riveter', 150], ['howler', 'drumfire', 500]]) {
+  for (const [single, rotary, gap] of [['trooper', 'chatter', 120], ['anvil', 'riveter', 150], ['highball', 'drumroll', 500]]) {
     const N = 20;
     // Damage from what each fires in the first `seconds` after its first shot.
     const duel = (seconds) => {
@@ -318,7 +318,7 @@ function orderChecks(check) {
   {
     const w = arena();
     const u = w.spawnUnit('anvil', 0, 500, MID, EAST);
-    const a = w.spawnUnit('howler', 1, 1100, MID, EAST), b = w.spawnUnit('howler', 1, 1100, 500, EAST);
+    const a = w.spawnUnit('highball', 1, 1100, MID, EAST), b = w.spawnUnit('highball', 1, 1100, 500, EAST);
     a.cool = b.cool = FOREVER;
     w.submit({ type: 'attack', team: 0, ids: [u.id], target: b.id });
     w.submit({ type: 'attack', team: 0, ids: [u.id], target: a.id, queue: true });
@@ -367,11 +367,11 @@ function orderChecks(check) {
     });
     return { stood, shots, arrived, killed: !w.byId.has(foe.id), near: Math.abs(u.x - 1600) < 20 };
   };
-  const am = trip('anvil', 'attackMove', 100), mv = trip('anvil', 'move', 100), tr = trip('trooper', 'move', 60), ho = trip('howler', 'move', 100);
+  const am = trip('anvil', 'attackMove', 100), mv = trip('anvil', 'move', 100), tr = trip('trooper', 'move', 60), ho = trip('highball', 'move', 100);
   check(am.killed && am.stood > 60 && am.near, `attack-move: ${JSON.stringify(am)}`);
   check(!mv.killed && mv.shots > 0 && mv.stood === 0 && mv.near, `move: an Anvil should fire on the move without stopping: ${JSON.stringify(mv)}`);
   check(tr.shots > 0 && tr.stood === 0, `move: a Trooper should fire ahead of itself on the move: ${JSON.stringify(tr)}`);
-  check(ho.shots === 0 && ho.near, `move: a Howler has to stand still to fire: ${JSON.stringify(ho)}`);
+  check(ho.shots === 0 && ho.near, `move: a Highball has to stand still to fire: ${JSON.stringify(ho)}`);
 
   // Stop: orders gone, standing still, still shooting back.
   {
@@ -445,7 +445,7 @@ function orderChecks(check) {
     check(!p.orders.length, 'surge: the queued shot never finished');
   }
   console.log(`orders attack chases and queues, attack-move stood ${(am.stood / TICK_RATE).toFixed(1)} s to win its fight, move fired ${mv.shots} on the go ` +
-    '(Howler 0), stop, surge, turret limits');
+    '(Highball 0), stop, surge, turret limits');
 }
 
 // --- Whole battles: they end, nothing is left over, sides are even, and they replay. ---
@@ -502,7 +502,7 @@ function battleChecks(check) {
     const N = 200;
     const wins = { team0: 0, west: 0, listedFirst: 0 };
     let draws = 0, ticks = 0;
-    const FORCE = [['prime', 0, 0], ['howler', -56, -36], ['drumfire', -56, 36], ['gadfly', 8, -110], ['gadfly', 8, 110], ['stovepipe', 32, -48],
+    const FORCE = [['prime', 0, 0], ['highball', -56, -36], ['drumroll', -56, 36], ['gadfly', 8, -110], ['gadfly', 8, 110], ['stovepipe', 32, -48],
       ['stovepipe', 32, 48], ['trooper', 72, -60], ['chatter', 72, 0], ['trooper', 72, 60], ['anvil', 118, -46], ['riveter', 118, 0], ['anvil', 118, 46]];
     for (let k = 0; k < N; k++) {
       const westTeam = k & 1, first = (k >> 1) & 1;
@@ -579,7 +579,7 @@ function battleChecks(check) {
   // Performance: 200 units that can't die, all firing. Reported, not gated.
   {
     const w = new World({ seed: 42, size: MAP_SIZES.medium, startingForces: false });
-    const m = w.map, TYPES = ['trooper', 'anvil', 'chatter', 'riveter', 'stovepipe', 'trooper', 'gadfly', 'anvil', 'howler', 'drumfire'];
+    const m = w.map, TYPES = ['trooper', 'anvil', 'chatter', 'riveter', 'stovepipe', 'trooper', 'gadfly', 'anvil', 'highball', 'drumroll'];
     const [s0, s1] = m.starts;
     let fx = s1.x - s0.x, fy = s1.y - s0.y;
     const len = Math.sqrt(fx * fx + fy * fy);

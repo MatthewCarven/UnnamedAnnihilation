@@ -541,7 +541,7 @@ export class Sound {
       const fresh = w.id !== s.u.id;
       w.id = s.u.id;
       // Bigger guns turn lower. Pitch climbs with the spin.
-      const base = { chatter: 128, riveter: 88, drumfire: 46, spinnerPost: 74 }[s.u.type] ?? 90;
+      const base = { chatter: 128, riveter: 88, drumroll: 46, spinnerPost: 74 }[s.u.type] ?? 90;
       const f = base * (0.55 + 2.1 * s.u.spin);
       const lag = fresh ? 0.001 : 0.05;
       w.a.frequency.setTargetAtTime(f, now, lag);

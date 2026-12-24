@@ -265,7 +265,7 @@ function crossing(seed, limitSeconds) {
   console.log(`cross  medium seed ${seed}: ${w.entities.length} units, last arrived at ${(lastArrival / 20).toFixed(1)} s, ` +
     `all within ${maxDist.toFixed(1)} tiles of the goal, ${w.fields.built} flow fields`);
 }
-// The slowest unit is the Drumfire at 47 u/s; seed 2 is the long way round (the Prime needs 136 s at 54).
+// The slowest unit is the Drumroll at 47 u/s; seed 2 is the long way round (the Prime needs 136 s at 54).
 for (const seed of [1, 2, 42, 1234, 31337]) crossing(seed, 175);
 
 // --- Walls: a crowd ordered into the sea piles up on the shore, and a unit

@@ -1,13 +1,13 @@
 # Are our names our own?
 
 Checked 2026-12-24, before the first upload: every unit and building name in `DESIGN.md` against other real-time
-strategy games. The replacements are suggestions; nothing has been renamed yet.
+strategy games. **All twelve were renamed the same day** (Matthew), in the game and in the plans. `WORKLOG.md` keeps the old names, as history.
 
-## Taken: change these
+## Taken
 
-None of these ten is in the game yet. They're all planned for T2 and T3.
+None of these ten was in the game yet. They're all planned for T2 and T3.
 
-| Ours | What it is here | Already in | Suggested instead |
+| It was | What it is here | Already in | Now |
 |---|---|---|---|
 | Shredder | heavy gatling tank | **Total Annihilation** (a ship), Beyond All Reason, Dark Reign | **Millstone** (goes with Slab: a stone that turns) |
 | Bastion | heavy laser tower | Beyond All Reason (the same kind of thing), Grey Goo, Stormgate | **Limelight** |
@@ -22,9 +22,9 @@ None of these ten is in the game yet. They're all planned for T2 and T3.
 
 ## Worth changing
 
-Both are in the game now, but only in the "Army and base" start.
+Both are in the game, but only in the "Army and base" start.
 
-| Ours | What it is here | Why | Suggested instead |
+| It was | What it is here | Why | Now |
 |---|---|---|---|
 | Howler | artillery truck | a helicopter in EndWar, a unit in War Commander | **Highball** |
 | Drumfire | rotary mortar carrier | no unit, but a strategy game on Steam has this title | **Drumroll** |
@@ -44,7 +44,7 @@ Both are in the game now, but only in the "Army and base" start.
   Annihilation, Command & Conquer, StarCraft, Warcraft, Halo, Homeworld, Age of Empires, Dark Reign, KKnD, Warzone 2100 and Tempest Rising
   among them.
 - Unit guides for Grey Goo, Stormgate and Tempest Rising, and a web search for most of the names that were left.
-- The replacements went through the same lists and wikis, and a web search. Cloudburst, Monsoon and Whistler were dropped on the way: all taken.
+- The new names went through the same lists and wikis, and a web search. Cloudburst, Monsoon and Whistler were dropped on the way: all taken.
 
 **Not covered:** the full unit lists of Supreme Commander 2, D.O.R.F., ZeroSpace, Earth 2150 and Rusted Warfare couldn't be read, and there are
 always smaller games. A wiki without a page by a name isn't proof that the game doesn't use it. This is a check that we aren't

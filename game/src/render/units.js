@@ -341,8 +341,8 @@ export const UNIT_SHAPES = {
     },
   },
 
-  /** Howler: an artillery truck. Cab in front, open bed behind, one long tube over the lot. */
-  howler: {
+  /** Highball: an artillery truck. Cab in front, open bed behind, one long tube over the lot. */
+  highball: {
     hull(g, r, p) {
       wheels(g, r, p, [-0.72, -0.3, 0.62], 0.56);
       rrect(g, -1.02 * r, -0.46 * r, 1.42 * r, 0.92 * r, 0.08 * r);
@@ -365,8 +365,8 @@ export const UNIT_SHAPES = {
     },
   },
 
-  /** Drumfire: a long eight-wheeled carrier with a big upright drum of mortar tubes that turns as it fires. */
-  drumfire: {
+  /** Drumroll: a long eight-wheeled carrier with a big upright drum of mortar tubes that turns as it fires. */
+  drumroll: {
     hull(g, r, p) {
       wheels(g, r, p, [-0.78, -0.36, 0.2, 0.64], 0.6);
       poly(g, [1.0 * r, -0.3 * r, 1.0 * r, 0.3 * r, 0.72 * r, 0.52 * r, -1.0 * r, 0.52 * r, -1.0 * r, -0.52 * r, 0.72 * r, -0.52 * r]);
@@ -405,8 +405,8 @@ const BANDS = {
   gadfly: { x: 0.7, gap: 0.26, y: 0, w: 0.1, kick: 0.12 },
   anvil: { x: 0.98, gap: 0.24, y: 0, w: 0.12, kick: 0.2 },
   riveter: { x: 1.14, gap: 0.24, y: 0, w: 0.28, kick: 0 },
-  howler: { x: 0.78, gap: 0.26, y: 0, w: 0.16, kick: 0.3 },
-  drumfire: { x: 0.72, gap: 0.24, y: 0, w: 0.3, kick: 0 },
+  highball: { x: 0.78, gap: 0.26, y: 0, w: 0.16, kick: 0.3 },
+  drumroll: { x: 0.72, gap: 0.24, y: 0, w: 0.3, kick: 0 },
 };
 
 /**
@@ -486,9 +486,9 @@ export function drawIcon(g, type, x, y, s, p) {
       g.beginPath();
       g.rect(x - 3.4 * s, y - 3.4 * s, 6.8 * s, 6.8 * s);
       break;
-    case 'drumfire':
+    case 'drumroll':
       middle = '#10141a'; // falls through
-    case 'howler':
+    case 'highball':
       g.beginPath();
       g.rect(x - 4.6 * s, y - 2.2 * s, 9.2 * s, 4.4 * s);
       break;

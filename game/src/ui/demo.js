@@ -20,7 +20,7 @@ const WAVE_EVERY = 230;
 const WAVES = [
   ['trooper', 'trooper', 'chatter', 'gadfly', 'gadfly', 'anvil', 'trooper'],
   ['anvil', 'riveter', 'anvil', 'trooper', 'chatter', 'stovepipe', 'stovepipe'],
-  ['howler', 'trooper', 'chatter', 'trooper', 'riveter', 'gadfly', 'gadfly'],
+  ['highball', 'trooper', 'chatter', 'trooper', 'riveter', 'gadfly', 'gadfly'],
 ];
 const GUARDS = ['anvil', 'chatter', 'trooper', 'trooper', 'riveter', 'stovepipe'];
 /** More turrets than a starting base has: [type, tiles right of the start, tiles below it]. */

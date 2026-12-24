@@ -913,7 +913,7 @@ function fightChecks(check) {
     }
     check(off <= 1.5, `reach: a Trooper's range to a Bot Yard is ${off.toFixed(1)} out at worst`);
     // And a howitzer can't hit one that is too close, by the same measure.
-    const h = w.spawnUnit('howler', 0, b.x - 64 - 180, b.y), g = w.spawnUnit('howler', 0, b.x - 64 - 200, b.y);
+    const h = w.spawnUnit('highball', 0, b.x - 64 - 180, b.y), g = w.spawnUnit('highball', 0, b.x - 64 - 200, b.y);
     check(!w.combat.canHit(h, WEAPONS.howitzer, b) && w.combat.canHit(g, WEAPONS.howitzer, b), 'reach: minimum range to a building is not from its edge');
   }
 
@@ -974,7 +974,7 @@ function fightChecks(check) {
     check(kept === 3 && held.every((u) => u.halt), `attack: held up, ${kept} of 3 kept their order and ${held.filter((u) => u.halt).length} got there afterwards`);
 
     const a = arena();
-    a.spawnUnit('howler', 0, 500, 31.5 * TILE, EAST);
+    a.spawnUnit('highball', 0, 500, 31.5 * TILE, EAST);
     const c = yardAt(a), p = a.spawnUnit('prime', 0, 700, 31.5 * TILE + 80, EAST);
     a.submit({ type: 'surge', team: 0, ids: [p.id], x: 0, y: 0, target: c.id });
     let shells = 0, surge = 0;
@@ -1205,7 +1205,7 @@ function gameChecks(check) {
 function speedChecks(check) {
   const w = new World({ seed: 42, size: MAP_SIZES.medium, startingForces: false, bases: [0, 1] });
   const m = w.map, rng = new Rng(3), [s0, s1] = m.starts;
-  const TYPES = ['trooper', 'anvil', 'chatter', 'riveter', 'stovepipe', 'trooper', 'gadfly', 'anvil', 'howler', 'drumfire'];
+  const TYPES = ['trooper', 'anvil', 'chatter', 'riveter', 'stovepipe', 'trooper', 'gadfly', 'anvil', 'highball', 'drumroll'];
   // Thirty buildings a side, round the middle where the fighting is.
   for (const team of [0, 1]) {
     for (let k = 0; k < 4000 && w.buildings.filter((b) => b.team === team).length < 30; k++) {

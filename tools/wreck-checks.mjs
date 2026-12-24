@@ -60,7 +60,7 @@ function reclaimChecks(check) {
     for (const [what, team] of [['anvil', 1], ['botYard', 0]]) {
       const tag = `reclaim: a ${type} at a ${what}`, def = UNIT_DEFS[type];
       const w = arena(), u = tough(w, type, 0, MID - 400, MID), k = lay(w, what, MID, MID, 1000, team), e = w.econ[0];
-      const foe = dummy(w, 'howler', 1, MID, MID + 100);
+      const foe = dummy(w, 'highball', 1, MID, MID + 100);
       stock(w, 100);
       give(w, 'reclaim', [u], k.id);
       let onTheWay = 0;
@@ -96,7 +96,7 @@ function reclaimChecks(check) {
 
   // Several add up; stopped halfway, what's taken is kept and the rest is still there.
   {
-    const w = arena(), team = BUILDERS.map((type, k) => tough(w, type, 0, MID - 90, MID - 60 + k * 60)), k = lay(w, 'drumfire', MID, MID, 1000);
+    const w = arena(), team = BUILDERS.map((type, k) => tough(w, type, 0, MID - 90, MID - 60 + k * 60)), k = lay(w, 'drumroll', MID, MID, 1000);
     stock(w, 0);
     give(w, 'reclaim', team, k.id);
     until(w, 200 * SLOW, () => team.every((u) => u.wreck));
@@ -368,7 +368,7 @@ function gunChecks(check) {
   }
   // A shot in the air keeps the damage it was fired with, whatever becomes of who fired it.
   const flight = (before, then) => {
-    const w = arena(WIDE), u = tough(w, 'howler', 0, 1000, 2000, EAST), foe = dummy(w, 'botYard' in UNIT_DEFS ? 'anvil' : 'drumfire', 1, 1600, 2000);
+    const w = arena(WIDE), u = tough(w, 'highball', 0, 1000, 2000, EAST), foe = dummy(w, 'botYard' in UNIT_DEFS ? 'anvil' : 'drumroll', 1, 1600, 2000);
     u.marks = before;
     until(w, 300 * SLOW, () => w.shots.length);
     u.cool = FOREVER;
@@ -377,7 +377,7 @@ function gunChecks(check) {
     return lost(foe);
   };
   const plain = flight(0, () => {});
-  check(plain > 0, 'marks: the Howler missed');
+  check(plain > 0, 'marks: the Highball missed');
   check(close(flight(0, (u) => { u.marks = MOST; }), plain, 1e-4), 'marks: one gained while the shell was in the air counted for it');
   check(close(flight(MOST, (u) => { u.dmgIn = 2 * FOREVER; }), plain * more(MOST), 1e-3), 'marks: the shell of a gun that died lost its marks');
   // They die with it: an ordinary blast, and an ordinary wreck.
@@ -406,7 +406,7 @@ function circleChecks(check) {
   for (const [kind, type] of [['reclaim', 'builderRover'], ['salvage', 'anvil']]) {
     for (const seed of [1, 2, 3]) {
       const w = arena(FLAT, seed), rng = new Rng(seed), u = tough(w, type, 0, 700, 900), area = { x: 1000, y: 1000, r: 260 };
-      for (let n = 0; n < 50; n++) lay(w, rng.pick(['anvil', 'trooper', 'howler', 'solar', 'pulseTower', 'builderBot']), 1000 + rng.int(-330, 330), 1000 + rng.int(-330, 330));
+      for (let n = 0; n < 50; n++) lay(w, rng.pick(['anvil', 'trooper', 'highball', 'solar', 'pulseTower', 'builderBot']), 1000 + rng.int(-330, 330), 1000 + rng.int(-330, 330));
       const inside = (k) => apart(k, area) <= area.r, fit = (k) => inside(k) && (kind === 'reclaim' || !w.whyNotSalvage(u, k));
       const outside = w.wrecks.filter((k) => !inside(k)).map((k) => k.id);
       const best = () => w.wrecks.filter(fit).sort((a, b) => apart(a, u) - apart(b, u))[0];
@@ -748,7 +748,7 @@ function siteChecks(check) {
   // Two of them, together at one after the other. A full store holds nothing up; what doesn't fit is lost.
   for (const full of [false, true]) {
     const w = arena(), pair = ['builderBot', 'builderRover'].map((type, k) => tough(w, type, 0, x0 - 40, y0 + 30 + 60 * k)), e = w.econ[0];
-    for (let n = 0; n < 4; n++) lay(w, 'howler', x0 + 20 + n * 30, y0 + 50);
+    for (let n = 0; n < 4; n++) lay(w, 'highball', x0 + 20 + n * 30, y0 + 50);
     const total = lying(w), both = pull('builderBot') + pull('builderRover');
     stock(w, 0);
     build(w, pair);
@@ -766,7 +766,7 @@ function siteChecks(check) {
   }
   // Clearing and reclaiming with a little room: the room goes to what comes out in any case.
   {
-    const w = arena(), clear = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), dig = tough(w, 'builderRover', 0, x0 - 40, y0 + 400), a = lay(w, 'howler', x0 + 20, y0 + 50, 1000), b = lay(w, 'howler', x0 + 20, y0 + 400, 1000), one = pull('builderRover'), e = w.econ[0];
+    const w = arena(), clear = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), dig = tough(w, 'builderRover', 0, x0 - 40, y0 + 400), a = lay(w, 'highball', x0 + 20, y0 + 50, 1000), b = lay(w, 'highball', x0 + 20, y0 + 400, 1000), one = pull('builderRover'), e = w.econ[0];
     build(w, [clear]);
     give(w, 'reclaim', [dig], b.id);
     until(w, 100 * SLOW, () => clear.wreck && dig.wreck);
@@ -779,7 +779,7 @@ function siteChecks(check) {
   }
   // With others at it. A friend reclaiming one: they add up. A friend stripping one: that's left to him, and the rest comes first.
   {
-    const w = arena(), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), friend = tough(w, 'builderBot', 0, x0 + 20, y0 + H * TILE + 60), foe = tough(w, 'builderBot', 1, x0 + 80, y0 + H * TILE + 60), k = lay(w, 'howler', x0 + 20, y0 + 100, 1000);
+    const w = arena(), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), friend = tough(w, 'builderBot', 0, x0 + 20, y0 + H * TILE + 60), foe = tough(w, 'builderBot', 1, x0 + 80, y0 + H * TILE + 60), k = lay(w, 'highball', x0 + 20, y0 + 100, 1000);
     stock(w, 0);
     stock(w, 0, 1);
     build(w, [u]);
@@ -825,7 +825,7 @@ function siteChecks(check) {
   }
   // The builder dies halfway: the rest is still there, for the next.
   {
-    const w = arena(), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), k = lay(w, 'howler', x0 + 20, y0 + 50);
+    const w = arena(), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), k = lay(w, 'highball', x0 + 20, y0 + 50);
     stock(w, 0);
     build(w, [u]);
     until(w, 100 * SLOW, () => u.wreck);
@@ -841,7 +841,7 @@ function siteChecks(check) {
   }
   // Told to do something else while clearing, and a site that's queued behind another.
   {
-    const w = arena(), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), k = lay(w, 'howler', x0 + 20, y0 + 50);
+    const w = arena(), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), k = lay(w, 'highball', x0 + 20, y0 + 50);
     build(w, [u]);
     until(w, 100 * SLOW, () => u.wreck);
     w.submit({ type: 'move', team: 0, ids: [u.id], x: 600, y: 600 });
@@ -852,7 +852,7 @@ function siteChecks(check) {
   }
   // Somebody reclaiming with a full store, right on the site: he waits for room, the site for him to step aside. He does, and comes back to it.
   {
-    const w = arena(), dig = tough(w, 'builderBot', 0, x0 + 60, y0 + 60), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), k = lay(w, 'howler', x0 + 60, y0 + H * TILE + 40);
+    const w = arena(), dig = tough(w, 'builderBot', 0, x0 + 60, y0 + 60), u = tough(w, 'builderRover', 0, x0 - 40, y0 + 50), k = lay(w, 'highball', x0 + 60, y0 + H * TILE + 40);
     give(w, 'reclaim', [dig], k.id);
     stock(w, w.econ[0].alloyMax);
     until(w, 100 * SLOW, () => dig.wreck, () => stock(w, w.econ[0].alloyMax));
@@ -1015,8 +1015,8 @@ function fairChecks(check) {
       const p = { x: rng.int(-160, 160) + 0.37 * at.length, y: rng.int(-260, 260) };
       if (at.every((o) => apart(o, p) > 30 && apart({ x: -o.x, y: -o.y }, p) > 30)) at.push(p);
     }
-    for (const { x, y } of at) for (const s of [1, -1]) lay(w, 'howler', MID + s * x, MID + s * y);
-    lay(w, 'drumfire', MID, MID);
+    for (const { x, y } of at) for (const s of [1, -1]) lay(w, 'highball', MID + s * x, MID + s * y);
+    lay(w, 'drumroll', MID, MID);
     const teams = [0, 1].map((team) => TYPES.map((type, k) => tough(w, type, team, MID + (team ? 1 : -1) * 500, MID + (team ? 1 : -1) * (k * 60 - 50), team ? WEST : EAST)));
     for (const [team, mine] of teams.entries()) {
       stock(w, 0, team);
@@ -1042,7 +1042,7 @@ function fairChecks(check) {
   let draws = 0;
   for (let n = 0; n < N; n++) {
     const w = arena(FLAT, 9000 + n), rng = new Rng(50 + n), west = n & 1, first = (n >> 1) & 1, fight = n % 3 === 0;
-    for (let k = 0; k < 14; k++) lay(w, rng.pick(['anvil', 'howler', 'trooper']), MID + rng.int(-120, 120), MID + rng.int(-160, 160));
+    for (let k = 0; k < 14; k++) lay(w, rng.pick(['anvil', 'highball', 'trooper']), MID + rng.int(-120, 120), MID + rng.int(-160, 160));
     const FORCE = [['trooper', -40], ['trooper', 40], ['anvil', 0], ['builderBot', -80], ['builderRover', 80]];
     const teams = [];
     for (const team of [first, 1 - first]) {
@@ -1253,7 +1253,7 @@ function speedChecks(check) {
     const mid = { x: m.worldW / 2, y: m.worldH / 2 }, home = g.compAt(m.starts[0].x, m.starts[0].y);
     while (w.wrecks.length < 1000) {
       const x = mid.x + rng.int(-1000, 1000), y = mid.y + rng.int(-1000, 1000);
-      if (g.compAt(x, y) === home) lay(w, rng.pick(['anvil', 'trooper', 'howler', 'riveter', 'solar', 'pulseTower']), x, y);
+      if (g.compAt(x, y) === home) lay(w, rng.pick(['anvil', 'trooper', 'highball', 'riveter', 'solar', 'pulseTower']), x, y);
     }
     // Busy: 40 on circles and 60 a side fighting. Not: 200 standing about.
     const place = (type, team, n, side) => {

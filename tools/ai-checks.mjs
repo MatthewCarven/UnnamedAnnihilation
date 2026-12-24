@@ -180,7 +180,7 @@ const MOST = { full: 100, idle: 90, asleep: 75, home: 360, shut: 45 }; // second
 const SAYS = { full: 'the store was full', idle: 'a builder stood about', asleep: 'a factory stood still with Alloy in store', home: 'a big army stayed at home', shut: "somebody couldn't walk home" };
 
 const SMALL = 5;      // so many attacks on Easy are small
-const DEAREST = 400;  // Alloy for a Drumfire, which comes with a starting army
+const DEAREST = 400;  // Alloy for a Drumroll, which comes with a starting army
 
 function idleChecks(check, games) {
   const worst = {}, attacks = [], grown = [], tally = { reclaimed: 0 }, seen = { repaired: 0, scrapped: 0 };

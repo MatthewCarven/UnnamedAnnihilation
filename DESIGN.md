@@ -116,8 +116,8 @@ wins the tenth second. A rotary unit caught cold is in trouble.
 
 ## Roster (v1: one faction, both sides mirror it)
 
-Names are placeholders we can rename freely, but each must be our own: check a new
-one against existing RTS games before it goes in. Range bands: short / medium / long /
+Each name must be our own: check a new one against existing RTS games before it goes in
+(`docs/names.md` has how, and what was taken). Range bands: short / medium / long /
 extreme (the superweapons reach most of the map).
 
 ### T1 Field
@@ -141,13 +141,13 @@ extreme (the superweapons reach most of the map).
 | Unit | Role | Rotary version |
 |---|---|---|
 | Advanced Builder Bot / Rover | Build T2 and the Crucible | — |
-| Slab | Heavy tank | **Shredder** — heavy gatling tank |
-| Howler | Mobile artillery truck | **Drumfire** — rotary mortar carrier |
+| Slab | Heavy tank | **Millstone** — heavy gatling tank |
+| Highball | Mobile artillery truck | **Drumroll** — rotary mortar carrier |
 | Volley | Long-range missile truck, kills structures | — |
 | Needle | Long-range laser bot, sniper | — |
 | Murk | Radar-jammer vehicle | — |
-| Bastion | Heavy laser tower | **Thresher** — heavy gatling emplacement |
-| **Longreach** | **The big long-range cannon.** Fixed. Shells targets about a third of the map away: slow, huge hit, big Power per shot | **Hailstorm** — six barrels, spins up, hurls a stream of smaller shells with wide scatter. Area denial |
+| Limelight | Heavy laser tower | **Turnstile** — heavy gatling emplacement |
+| **Longreach** | **The big long-range cannon.** Fixed. Shells targets about a third of the map away: slow, huge hit, big Power per shot | **Downpour** — six barrels, spins up, hurls a stream of smaller shells with wide scatter. Area denial |
 | Skyguard | Missile anti-air battery | — |
 | Long-range Radar, Jammer Tower | Radar war | — |
 | Deep Extractor, Fusion Plant, Isotope Tap, Synthesizer, big storage | Economy | — |
@@ -158,14 +158,14 @@ extreme (the superweapons reach most of the map).
 | Unit | Role | Rotary version |
 |---|---|---|
 | Crucible | The experimental factory | — |
-| Ironback | Giant assault walker, heavy cannons, steps over walls | **Ravager** — twin gatling arms |
-| Siegebreaker | Slow crawler carrying a long-range cannon: artillery that walks | — |
-| **Skybreaker** | Extreme-range cannon, most of the map | **Tempest** — the rotary Skybreaker. Enormous upkeep, wide scatter, terrifying |
-| Sunfall Silo / Aegis | Strategic missile / anti-missile | — |
-| Bulwark | Shield bubble: stops projectiles, drains Power per hit. The answer to the big guns | — |
+| Steeplejack | Giant assault walker, heavy cannons, steps over walls | **Carousel** — twin gatling arms |
+| Groundswell | Slow crawler carrying a long-range cannon: artillery that walks | — |
+| **Skybreaker** | Extreme-range cannon, most of the map | **Skywheel** — the rotary Skybreaker. Enormous upkeep, wide scatter, terrifying |
+| Sunfall Silo / Parasol | Strategic missile / anti-missile | — |
+| Bell Jar | Shield bubble: stops projectiles, drains Power per hit. The answer to the big guns | — |
 
 **Counters to artillery:** fast raids, Murk jammers (it can't hit what it can't see),
-Bulwark shields, and your own guns firing back.
+Bell Jar shields, and your own guns firing back.
 
 ## Under the hood
 
@@ -213,7 +213,7 @@ Each is roughly one session, and each ends with something you can run.
 | M2 | Combat | Weapons, projectiles, damage, death, wrecks, the rotary mechanic |
 | M3 | Economy and building | Alloy and Power flowing, builders, factories, construction, the neighbour bonus, reclaim, salvage. Three steps, in `TODO.md` |
 | M4 | **T1 playable** | Full T1 roster, AI opponent, win/lose, menu. **First upload to the site (alpha)** |
-| M5 | T2 | Tech-up, artillery, Longreach and Hailstorm, fog/radar/jamming, Isotope with capture and hold |
+| M5 | T2 | Tech-up, artillery, Longreach and Downpour, fog/radar/jamming, Isotope with capture and hold |
 | M6 | T3 | Crucible, experimentals, superweapons, shields |
 | M7 | Polish and release | Sound, balance passes via headless AI-vs-AI, more maps, hotkeys, performance |
 
@@ -294,7 +294,7 @@ their code yet.
 - **2026-12-23 — Rotary numbers** (Claude, M2). Cold rate 20% of full; 2.2 to 4 s
   to spin up; about 7 to 10 s of full-rate fire to overheat; 2.6 to 4.5 s venting.
   Measured face to face: 1.6 to 1.8 times the single barrel's damage over 40 s,
-  but only 70 to 85% of it in the first second (the Drumfire 28%), with 10 to 15%
+  but only 70 to 85% of it in the first second (the Drumroll 28%), with 10 to 15%
   less range and two to five times the spread. One against one the rotary wins;
   at equal cost (in the open, with Power) Chatters mostly beat Troopers, and between
   Anvils and Riveters whoever is standing its ground wins. Without Power the
@@ -324,7 +324,7 @@ their code yet.
   something it can't reach goes after it, up to 750 beyond its own range, then
   returns to its post; idle friends close by join in. The Prime, builders and units
   told to stop (now "stop and hold") stay put. Artillery does answer: when it didn't,
-  the last Howler of an attack could flatten a base while everybody watched.
+  the last Highball of an attack could flatten a base while everybody watched.
 - **2026-12-23 — Guns get Power first** (Claude, M3 step 2). Builders and factories
   share what guns leave. A Pulse Tower without Power doesn't shoot; a gatling falls
   back to its cold rate, a fifth of full. The Surge Shot now recharges in 15 s, for
@@ -370,6 +370,10 @@ their code yet.
 - **2026-12-24 — Easy stays as it is** (Matthew, after playing it): too easy for somebody who knows these games, a
   good start for completely new players.
 
+- **2026-12-24 — Twelve new names** (Matthew). The old ones were in other strategy games: Highball was Howler, Drumroll
+  Drumfire, Millstone Shredder, Limelight Bastion, Turnstile Thresher, Downpour Hailstorm, Steeplejack Ironback, Carousel Ravager,
+  Groundswell Siegebreaker, Skywheel Tempest, Parasol Aegis and Bell Jar Bulwark.
+
 ### The opponent's levels as of M4 step 1
 
 Computer against computer, on maps it wasn't tuned on. 98 of the 100 games had a winner within 40 minutes.
@@ -395,8 +399,8 @@ Spinner Posts but lose to the Anvils they're meant to counter; Gadflies are only
 | Gadfly | 110 | 175 | 4.5 | 0.32 s | | | |
 | Anvil | 460 | 250 | 40 | 1.75 s | 24 | | |
 | **Riveter** | 560 | 215 | 9 | 0.15 s | | 4 a second | rotary: 2.4 s up, 8 s of heat, 3 s vent |
-| Howler | 240 | 190–900 | 72 | 4.6 s | 54 | | strays 3.5% of the distance |
-| **Drumfire** | 270 | 190–760 | 30 | 0.6 s | 38 | 8 a second | strays 7.5%; rotary: 4 s up, 10 s of heat, 4.5 s vent |
+| Highball | 240 | 190–900 | 72 | 4.6 s | 54 | | strays 3.5% of the distance |
+| **Drumroll** | 270 | 190–760 | 30 | 0.6 s | 38 | 8 a second | strays 7.5%; rotary: 4 s up, 10 s of heat, 4.5 s vent |
 | Prime | 3500 | 265 | 24 | 0.6 s | | | dies with a blast: 900 over 260 |
 | Surge Shot | | 300 | 700 | 15 s | 75 | 600 a shot | the Prime's, on order only |
 | Pulse Tower | 650 | 330 | 45 | 1.5 s | | 20 a shot | turret |

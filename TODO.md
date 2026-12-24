@@ -4,7 +4,7 @@
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions, name)
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
 - [ ] Matthew: play Normal, then Hard. Easy is done (2026-12-24): too easy for Matthew, right for completely new players, so it stays. Still to hear: whether it runs smoothly, and how the sounds are
-- [ ] Matthew: pick new names. The names are checked (`docs/names.md`, 2026-12-24): ten planned ones are taken, two in the game are worth changing, and there is a suggestion for each
+- [x] Unit names checked against other strategy games, and twelve changed (`docs/names.md`, 2026-12-24)
 
 ## Milestones (see DESIGN.md)
 - [x] M0 Skeleton — canvas, camera, terrain, fixed-tick loop, Node headless runner (2026-12-15)
@@ -29,7 +29,7 @@
 - [ ] M4 T1 playable + AI, in two steps
   - [x] Step 1 (2026-12-23), **an opponent, and a game that ends**: winning and losing, a Prime-only start, the opponent on three levels, start page, game menu, pause and speed, warnings, result
   - [ ] Step 2, **ready for the site**: tuning from real play, the unit names checked against other RTS games, the game's own name, the first upload (Matthew, with WinSCP)
-- [ ] M5 T2 — artillery, Longreach/Hailstorm, fog/radar/jamming, Isotope with capture and hold at the Rift vents
+- [ ] M5 T2 — artillery, Longreach/Downpour, fog/radar/jamming, Isotope with capture and hold at the Rift vents
 - [ ] M6 T3 — Crucible, experimentals, superweapons, shields
 - [ ] M7 Polish and release
 
