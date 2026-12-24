@@ -282,3 +282,4 @@
   repository keep the old one. On the site it goes in `games/heavy-rotation/`.
 - Copied `game/` as it was at 3fe4c14 into the site's `games/heavy-rotation/` (69 files, 838 KB) and played it from there through the
   site's own server: everything loads. Not uploaded, and no card on the Games page yet. Copy it again after any change to `game/`.
+- The site's Games page has a card for it, with a six-barrelled logo. Committed in the site's own repository; not uploaded.
