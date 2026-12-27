@@ -23,22 +23,25 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
       go and who helps whom; `economy.js` income, spending and stalls;
       `construction.js` builders and factories (runs after combat); `wrecks.js` what lies
       about, who goes for which wreck, and stripping one for a mark (`world.wreckage`; the Alloy
-      builders take out is shared in `economy.js`); `repath.js` keeps orders walkable when
+      builders take out is shared in `economy.js`); `sight.js` fog, radar and jamming (below); `repath.js` keeps orders walkable when
       buildings change; `ending.js` winning and losing (`world.over`); `world.js` commands (listed at its top)
       and the tick. Buildings are in `world.buildings`, not `world.entities`;
       `world.byId` (a Map: `byId.get(id)`) finds both. `world.tally[team]` counts what the result page shows. Wrecks have ids of their own: `world.wreck(id)`.
+    - With `new World({ fog: true })` each side knows only what its own can see. `world.known(team)` is the world as one side knows it (without fog, or once the game is
+      over, the world itself): `entities`, `buildings` (remembered ones too, as they were), `blips`, `byId`, `wrecks`. The screen, the sounds and the opponent read that and
+      never the world itself, or the fog leaks; so does anything in the sim that answers a player, such as `canPlace`.
     - Tech level 2 is `tier: 2` in `BUILDING_DEFS`; only the two Advanced Builders have those in `builds`. Turrets take `attack`, `bombard` and `stop` (`b.fireAt`).
     - Nothing outside the sim changes units: the UI calls `world.submit(cmd)`,
       applied at the next tick and kept in `world.commandLog` for replays.
   - `src/ai/`: the computer opponent, by the sim's rules (deterministic, no DOM). `new Opponent(world, team, 'easy' | 'normal' | 'hard')`,
     then `think()` once before every `world.step()`. It acts only through `world.submit`, for its own side, and gets nothing for free.
-    `opponent.js` lists the other files at its top. How a level plays is numbers in `levels.js`, each explained there; start with those.
+    Its parts read `mind.world`, the world as its side knows it. `opponent.js` lists the other files at its top. How a level plays is numbers in `levels.js`, each explained there; start with those.
   - `src/render/`: drawing. `terrainPaint.js` stays DOM-free so Node can use it.
     `units.js` is the unit artwork (hull and turret apart), `buildings.js` the building
     artwork, `wrecks.js` wrecks and rubble (baked), their outlines, circles and labels,
     `bases.js` sites, gun tops, joined walls, beams, links and the placing ghost (building
     art has `body` baked, `live` every frame and `top` for guns; `renderer.ui.hover` is `{ id, kind }`), `minimap.js` the
-    minimap, `mapPaint.js`, `mapPicture.js` and `mapWorker.js` the small map on the start page, `effects.js` shots, fire, smoke and scorch: it's fed `world.events`
+    minimap, `fog.js` the dark, over the ground, wrecks and buildings and under the units, `mapPaint.js`, `mapPicture.js` and `mapWorker.js` the small map on the start page, `effects.js` shots, fire, smoke and scorch: it's fed `world.events`
     after every step and runs on simulation time.
   - `src/ui/`: input, selection, `placing.js` (and the Barricade line), `sweep.js`
     (the Reclaim and Salvage tools), `panel.js` (build menu; fighting units have a panel too),
@@ -53,13 +56,13 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
 
 ## Running and checking
 
-- Play: `node tools/serve.mjs`, then http://127.0.0.1:8765/ (`?seed=N&size=small|medium|large&foe=easy|normal|hard|none&start=prime|army`
+- Play: `node tools/serve.mjs`, then http://127.0.0.1:8765/ (`?seed=N&size=small|medium|large&foe=easy|normal|hard|none&start=prime|army&fog=on|off`
   starts that game straight away; without `seed` it's the start page).
   In the desktop app's browser pane: `preview_start` with name `game`.
 - After any sim change: `node tools/headless.mjs` (exits 1 on failure). It
-  splits into `move`, `combat`, `base`, `t1`, `t2`, `wrecks` and `end` (`node tools/headless.mjs base`), which
-  can run side by side: about 30 s together, well over a minute in one go. The last six are
-  `tools/combat-checks.mjs`, `base-checks.mjs`, `t1-checks.mjs`, `t2-checks.mjs`, `wreck-checks.mjs` and `end-checks.mjs`. After changing a weapon, read its `duel` and
+  splits into `move`, `combat`, `base`, `t1`, `t2`, `fog`, `wrecks` and `end` (`node tools/headless.mjs base`), which
+  can run side by side: about 30 s together, well over a minute in one go. The last seven are
+  `tools/combat-checks.mjs`, `base-checks.mjs`, `t1-checks.mjs`, `t2-checks.mjs`, `fog-checks.mjs`, `wreck-checks.mjs` and `end-checks.mjs`. After changing a weapon, read its `duel` and
   `rotary` lines, update the table in `DESIGN.md`, and measure `AGAINST` and `EDGE` again (`tools/trials.mjs`, below). After changing `RECLAIM_RATE` or `SALVAGE`, read the `field` line of `wrecks`:
   what a battle leaves, and how long either side of it takes.
 - After a change to the opponent, a weapon or a price: `node tools/headless.mjs ai` (`tools/ai-checks.mjs`) as well. Whole games, a minute
@@ -67,14 +70,15 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
 - Opponents against each other: `node tools/match.mjs hard normal --size small --seeds 1-30 --jobs 6` (options at its top; `--watch`
   tells one game minute by minute). Twelve games show only a gross difference: use 30 or more, on seeds not tuned on. How it is for a
   person is another matter: see how its attacks grow against an opponent whose `army.launch` does nothing.
-  `hard:heavy=2,siege=0` is a level with some of its numbers changed; `hard:masters=0` never goes for tech level 2.
+  `hard:heavy=2,siege=0` is a level with some of its numbers changed; `hard:masters=0` never goes for tech level 2; `hard:needle=3` likes to make Needles.
+  Games there are played in the fog unless told `--fog off`.
 - What units are worth, and whether a change to the opponent pays: `node tools/trials.mjs table | mix | units | paired` (at its top). `paired` plays the
   same seeds with and without a change, and says which games it turned round; `units` what each type earned for its price in whole games, which
   isn't what fights on open ground say.
 - See terrain without a browser: `node tools/map-preview.mjs <seed> <size> <outdir>`,
   then read the PNGs.
 - In the pane, `window.UA` exposes `start({ seed, size, foe, start })`, `toStart()`, `game`, `foe` (the opponent), `pause(on)`, `speed(n)`,
-  `frame(ms)` (one frame of the real loop), `alerts`, `tips`, `pages`, `world`, `camera`, `renderer`, `minimap`,
+  `frame(ms)` (one frame of the real loop), `alerts`, `tips`, `pages`, `world`, `known` (the world as the player's side knows it), `camera`, `renderer`, `minimap`,
   `selection`, `input`, `sound`, `armed`, `enemyAttack()`, `hold(true)`, `step(n)`, `draw()`, `select(ids)`,
   `order(x, y, queue)`, `screenOf(id)`, `fmathFingerprint()`, and for bases `armBuild(type)`,
   `aim(x, y)`, `place(x, y)`, `make(type, count)`, `rightClick(x, y)`, `under(x, y)` (what a right-click would do),

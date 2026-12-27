@@ -21,7 +21,7 @@ const seconds = (s) => s * TICK_RATE;
 //   tech      goes for tech level 2 once this much Alloy comes in a second, but not before `techAt`,
 //             and only while its army is worth this share of the enemy's: `lead`. Sooner costs Hard more games against
 //             itself than it wins. With Alloy to spare (see `savvy`) none of that matters but `techAt`
-//   masters   most Advanced Builders, `heavy` most Heavy Motor Yards (one more with Alloy to spare), and `siege` most Longreaches and Downpours
+//   masters   most Advanced Builders, `heavy` most Heavy Motor and Advanced Bot Yards together (one more with Alloy to spare), and `siege` most Longreaches and Downpours
 // The army:
 //   army      most fighting units
 //   lean      how far it builds what beats the enemy's units (0: not at all)

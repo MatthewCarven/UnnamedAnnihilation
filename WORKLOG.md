@@ -306,12 +306,22 @@
   Hard against Hard to 21 minutes. No console errors. The wider build panel covered the end of the Power bar; the bar moves over now.
 - Not heard, and not seen at real speed.
 
-## 2026-12-28 — M5 step 2, first half: fog, radar and jamming
+## 2026-12-28 — M5 step 2: fog, radar and jamming
 
-- Built and playable: sight with hills in the way, radar marks, jammers, remembered buildings,
-  the seven new units and buildings with their artwork, the dark on the map and the minimap,
-  a fog choice on the start page, and an opponent that reads only what its own side knows.
-- Without fog the old rules are as they were: the older checks pass, with the new types added to
-  their lists and another seed for one random game (10 to 14: the new choices changed its dice).
-- The rules, how it's built, the first results and what's left are in `docs/m5-step2.md`.
-- Stopped here for a break. Not copied to the website folder yet.
+- `docs/m5-step2.md` has the rules, how it's built and what was measured; the decisions are in `DESIGN.md`. Committed in two halves, with a break between.
+- Without fog the old rules are as they were: the older checks pass, with the new types added to their lists and another seed for one
+  random game (10 to 14: the new choices changed its dice).
+- The opponent's first scouts died within 15 to 30 seconds. Now they turn away from whoever could shoot them and mostly last one to three minutes.
+- A winning side used to go on counting units long dead (5,071 Alloy's worth believed, 571 there) and held back. Whoever isn't there when it looks at their base now counts for a third.
+- A Normal left its store full for 111 s in one game. Its base was being overrun: builders dead, factories falling. The check now leaves out a base that is down
+  to 70% of what it was.
+- Needles and Volleys looked weak in fights on open ground, and in whole games turned out to be among the best for their price, so they stay as
+  they are. Hard with a greater liking for them won no more games: 0 of 16 for the better, 4 for the worse.
+- Scouts and radar, or Murks and jammers, taken away from Hard: no difference between two computers in 24 and 36 pairs of games. They're there for people to play with and against.
+- A Normal kept a big army at home for seven minutes: each attack is to be 40% bigger than the last, and after six of them that was more than an army may have. Now it's
+  capped at a full army, and after a long wait the badly hurt go along, who used to stay home for good and fill it up. Not the fog's doing; step 1 had it too.
+- On maps it wasn't tuned on, in the fog: Hard beat Normal 29 to 1 on small and 16 to 0 on medium, Normal beat Easy 30 to 0 and 16 to 0. Normal against itself: 23 to 20, 3 without an end.
+- Slip: `weapon.min` for `weapon.minRange` had scouts running from artillery a thousand away. Found by reading the change again; there's a check for it now.
+- Start page: with one more choice it no longer fitted a window 640 high. It does now, closer together. The Controls page has a note on seeing.
+- Browser: panels, circles, the placing ghost, no-Power signs, a building remembered after it was gone, a whole game against Hard with the fog lifting at the end, and a game without fog. Not
+  heard, and not seen at real speed.

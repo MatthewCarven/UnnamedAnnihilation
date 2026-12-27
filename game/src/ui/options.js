@@ -25,7 +25,7 @@ export const STARTS = [
 ];
 
 export const FOGS = [
-  { key: 'on', name: 'On', about: 'You see what your own side sees, and they see what theirs does. Radar tells you of the rest' },
+  { key: 'on', name: 'On', about: 'You see what your own side sees, and so do they. Radar helps' },
   { key: 'off', name: 'Off', about: 'Everybody sees the whole map. Simpler, for a first game' },
 ];
 

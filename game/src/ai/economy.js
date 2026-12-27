@@ -234,17 +234,23 @@ export class Economy {
     });
   }
 
-  /** Heavy Motor Yards, as many as there's Alloy for. The first is what all this was for. */
+  /** Heavy Motor Yards, as many as there's Alloy for. The first is what all this was for. Every other one is an Advanced Bot Yard: all of them, where only bots get through. */
   heavyWants() {
-    const { skill } = this.mind, has = this.has.heavyYard ?? 0;
-    if (!this.land.linked.vehicle || has >= Math.floor(skill.heavy * this.greed()) + (this.spare ? 1 : 0) || this.income.alloy < (has + 1) * HEAVY_EATS * 1.25) return;
-    this.wantBuilding('heavyYard', has ? 60 : 84, this.land.home, (u) => this.placeFor('heavyYard', u));
+    const { skill } = this.mind, has = this.heavies();
+    if (has >= Math.floor(skill.heavy * this.greed()) + (this.spare ? 1 : 0) || this.income.alloy < (has + 1) * HEAVY_EATS * 1.25) return;
+    const { vehicle, bot } = this.land.linked, type = !vehicle || (bot && has % 2) ? 'advancedYard' : 'heavyYard';
+    if (vehicle || bot) this.wantBuilding(type, has ? 60 : 84, this.land.home, (u) => this.placeFor(type, u));
+  }
+
+  /** Factories of tech level 2, and those on the way. */
+  heavies() {
+    return (this.has.heavyYard ?? 0) + (this.has.advancedYard ?? 0);
   }
 
   /** A Longreach, then a Downpour: near enough to the enemy's base to hit it, and no nearer. */
   siegeWants() {
     const { skill, view } = this.mind, { land } = this, has = (this.has.longreach ?? 0) + (this.has.downpour ?? 0);
-    if (has >= Math.floor(skill.siege * this.greed()) || !this.has.heavyYard || this.income.alloy < SIEGE_INCOME || this.income.power < this.needPower) return;
+    if (has >= Math.floor(skill.siege * this.greed()) || !this.heavies() || this.income.alloy < SIEGE_INCOME || this.income.power < this.needPower) return;
     const type = has % 2 ? 'downpour' : 'longreach', { weapon } = BUILDING_DEFS[type];
     // Along the road, or beside something of ours out in the field: wherever there's most to hit.
     const spots = [0.06, 0.13, 0.2, 0.27, 0.34, 0.41, 0.48, 0.55].map((share) => land.onRoad(land.road.length * share));
@@ -296,7 +302,7 @@ export class Economy {
   /** How many factories the income feeds, on top of what goes into the base. */
   yardsWanted() {
     const { skill } = this.mind;
-    return Math.min(Math.floor(skill.yards * this.greed()), Math.max(1, Math.floor((this.income.alloy * 0.85 - (this.has.heavyYard ?? 0) * HEAVY_EATS) / YARD_EATS + (this.rich ? 1 + this.stock.alloy / PILE : 0))));
+    return Math.min(Math.floor(skill.yards * this.greed()), Math.max(1, Math.floor((this.income.alloy * 0.85 - this.heavies() * HEAVY_EATS) / YARD_EATS + (this.rich ? 1 + this.stock.alloy / PILE : 0))));
   }
 
   yardWants() {
@@ -398,7 +404,7 @@ export class Economy {
   placeFor(type, u) {
     const { places, view } = this.mind, def = BUILDING_DEFS[type], { home } = this.land;
     // Factories to one side and then the other, so the way to the front stays open.
-    const side = ((this.has.botYard ?? 0) + (this.has.motorYard ?? 0) + (this.has.heavyYard ?? 0)) % 2 ? 1 : -1;
+    const side = ((this.has.botYard ?? 0) + (this.has.motorYard ?? 0) + this.heavies()) % 2 ? 1 : -1;
     // A Fusion Plant takes everything near it along when it goes: out at the back, on its own.
     if (type === 'fusionPlant') return this.placeIn(type, u, [places.from(-12, 7 * side), 15], [home, FURTHER]);
     if (def.builds) {

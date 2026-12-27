@@ -5,6 +5,7 @@
 //     --alloy 2700 --rounds 8 --rows slab,millstone --cols limelight,turnstile
 //   node tools/trials.mjs mix slab millstone             what Alloy in one type holds up against, of a mix of tech level 1: EDGE in src/ai/view.js
 //   node tools/trials.mjs units hard hard                whole games: the damage each type did for its price, in Alloy's worth
+//                                                        (hard:needle=3,volley=3 for both, to see enough of something they seldom make)
 //   node tools/trials.mjs paired hard hard:heavy=2       the same seeds with side X as the first and then as the second: which games does it turn round?
 //     --foe hard:masters=0                               who plays the other side (the first, if it's left out)
 //     --size medium --seeds 1-30                         for both of those

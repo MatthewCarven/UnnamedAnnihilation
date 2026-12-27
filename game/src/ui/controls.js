@@ -6,7 +6,7 @@ import { button, el } from './pages.js';
 const HOW = [
   ['To win', 'Destroy their Prime. Lose yours, and you have lost.'],
   ['To build', 'Extractors on deposits dig Alloy. Solar Arrays, Wind Turbines and Geothermal Taps make Power. Everything you make uses both, bit by bit, and slows down when either runs short.'],
-  ['To see', 'Where nobody of yours can see it is dark. Hills hide what is behind them, and from up on one you see more. A Radar Mast marks whoever is near it, hills or not, but not who they are. Guns shoot at what somebody sees; artillery at marks on the radar too, but wide.'],
+  ['To see, with fog', 'Where none of yours can see is dark, and hills are in the way. A Radar Mast marks whoever is near it, but not who they are. Artillery shoots at marks too, but less well.'],
   ['To build well', 'Buildings that touch help each other. Pick one to place, and lines show what it would do there.'],
 ];
 

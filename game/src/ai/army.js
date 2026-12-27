@@ -174,17 +174,18 @@ export class Army {
     if (tick < this.first) return; // everybody gets a while to build in peace
     this.raid();
     this.reinforce();
-    const fit = this.reserve().filter((u) => u.hp > SCRATCHED * defOf(u).hp && near2(u, this.gather.x, this.gather.y) < 900 * 900);
+    // Those who are badly hurt stay behind, but not for good: they'd fill up the army.
+    const patience = skill.patience * temper.haste, waited = (tick - this.ready) / patience;
+    const fit = this.reserve().filter((u) => (waited > 1 || u.hp > SCRATCHED * defOf(u).hp) && near2(u, this.gather.x, this.gather.y) < 900 * 900);
     // Two good reasons not to wait, once it presses: this is all the army it may have, or the enemy's has just been broken.
     const all = total(fit, worth), full = fit.length > FULL * skill.army, press = this.pressing();
     const broken = press && this.winning(all);
     const strong = press && (full || broken);
     if ((this.mind.economy.settling && !strong) || (tick < this.rested && !strong) || this.groups.filter((g) => g.kind === 'attack' && !g.joins).length >= skill.prongs) return;
-    const patience = skill.patience * temper.haste;
-    // Each wave is bigger than the last. But whoever has waited long for more isn't going to get it, and with
-    // a full army there is no more to be had.
-    const waited = (tick - this.ready) / patience;
-    const least = strong ? skill.force : Math.max(0.6 * skill.force, (full ? Math.min(all, this.wave) : this.wave) * (1 - 0.5 * Math.max(0, waited - 1)));
+    // Each wave is bigger than the last, up to a full army of such units as these. But whoever has waited long for more isn't
+    // going to get it, and with a full army there is no more to be had.
+    const wave = Math.min(this.wave, (FULL * skill.army * all) / Math.max(1, fit.length));
+    const least = strong ? skill.force : Math.max(0.6 * skill.force, (full ? Math.min(all, wave) : wave) * (1 - 0.5 * Math.max(0, waited - 1)));
     if (all < least) return;
     const settled = Math.max(skill.settle, 1 - waited);
     const odds = !press || full ? 0 : skill.odds * (strong ? Math.min(0.7, settled) : settled);

@@ -38,6 +38,7 @@ export async function aiChecks(check) {
   for (const seed of [1, 2]) add('replay', { seed, levels: seed % 2 ? ['hard', 'normal'] : ['easy', 'hard'], start: seed % 2 ? 'prime' : 'army' });
   for (const k of Object.keys(STUCK)) add('stuck', { k, level: 'normal' });
   for (const k of ['ourWall', 'penned', 'nothing', 'noDeposits']) for (const level of ['easy', 'hard']) add('stuck', { k, level });
+  add('replay', { seed: 3, levels: ['normal', 'hard'], start: 'prime', fog: false });
   for (const k of Object.keys(SCENES)) add('scene', { k });
 
   const results = await share(jobs);
@@ -47,6 +48,7 @@ export async function aiChecks(check) {
   stepChecks(check, of);
   likeChecks(check, of('game', 'like'));
   idleChecks(check, of('game'));
+  fogChecks(check, of('game'));
   stuckChecks(check, of('stuck'));
   sceneChecks(check, of('scene'));
   varietyChecks(check);
@@ -55,8 +57,8 @@ export async function aiChecks(check) {
 
 // --- It plays by the rules. ---
 
-function replayJob({ seed, levels, start }) {
-  const TICKS = 13 * MINUTE, w = arenaFor({ seed, start }), foes = levels.map((level, team) => new Opponent(w, team, level));
+function replayJob({ seed, levels, start, fog = true }) {
+  const TICKS = 13 * MINUTE, w = arenaFor({ seed, start, fog }), foes = levels.map((level, team) => new Opponent(w, team, level));
   const sums = [], bad = [], idle = {}, given = {};
   // Every command, as it's applied: whose is it, does everybody it names exist and belong to him, and does it change anything?
   const apply = w.applyCommand.bind(w);
@@ -88,7 +90,7 @@ function replayJob({ seed, levels, start }) {
     if (w.tick % 500 === 0) sums.push(w.checksum());
   }
   // The same without it, from the log.
-  const v = arenaFor({ seed, start });
+  const v = arenaFor({ seed, start, fog });
   for (const { tick, cmd } of w.commandLog) v.schedule(tick, cmd);
   let apartAt = -1;
   while (v.tick < w.tick) {
@@ -97,12 +99,12 @@ function replayJob({ seed, levels, start }) {
   }
   if (apartAt < 0 && v.checksum() !== w.checksum()) apartAt = v.tick;
   // And the same with it, again.
-  const again = arenaFor({ seed, start }), twins = levels.map((level, team) => new Opponent(again, team, level));
+  const again = arenaFor({ seed, start, fog }), twins = levels.map((level, team) => new Opponent(again, team, level));
   while (again.tick < 5 * MINUTE) {
     for (const f of twins) f.think();
     again.step();
   }
-  return { seed, levels, bad: [...new Set(bad)], given, idle, ticks: w.tick, apartAt, twice: again.checksum() === sums[(5 * MINUTE) / 500 - 1], log: w.commandLog.length };
+  return { seed, levels, fog, bad: [...new Set(bad)], given, idle, ticks: w.tick, apartAt, twice: again.checksum() === sums[(5 * MINUTE) / 500 - 1], log: w.commandLog.length };
 }
 
 function rulesChecks(check, games) {
@@ -118,7 +120,7 @@ function rulesChecks(check, games) {
   const all = sum(Object.values(given)), none = sum(Object.values(idle));
   check(none < 0.04 * all, `${none} of ${all} orders did nothing: ${JSON.stringify(idle)}`);
   for (const type of ['build', 'help', 'produce', 'rally', 'move', 'attackMove', 'attack', 'reclaim', 'surge']) check(given[type] > 0, `nobody ever gave the order ${type}`);
-  console.log(`rules  ${games.length} games of ${games.map((g) => clock(g.ticks)).join(' and ')} replayed without the opponents, and played twice: the same; ${all} orders, all to their own, ${none} did nothing`);
+  console.log(`rules  ${games.length} games of ${games.map((g) => clock(g.ticks)).join(' and ')} replayed without the opponents, and played twice: the same; ${all} orders, all to their own, ${none} did nothing. One of them without fog`);
 }
 
 // --- Winning. ---
@@ -218,6 +220,29 @@ function idleChecks(check, games) {
     `anybody shut in ${worst.shut} s; ${(100 * together).toFixed(0)}% of an attack together when it met somebody (${attacks.length} attacks); Easy's first attacks ${(grown[0] ?? []).map((_, k) => median(grown.map((v) => v[k]))).join(', ')} Alloy`);
 }
 
+// --- In the fog. ---
+
+// Nearly all those games are played in it. Whoever looks about at all has a scout out and a Radar Mast up before long,
+// and its scouts live long enough to see something.
+const SCOUTS_BY = 8 * MINUTE, MAST_BY = 12 * MINUTE;
+
+function fogChecks(check, games) {
+  const lives = [], masts = [];
+  for (const g of games) {
+    g.levels.forEach((level, team) => {
+      if (!level || g.tick < MAST_BY) return;
+      const { attacks, radar } = g.sides[team], scouts = attacks.filter((a) => a.kind === 'scout'), tag = `${level}, side ${'AB'[team]}, seed ${g.seed} ${g.size} ${g.start}`;
+      check(SKILL[level].scouts > 0 === scouts.length > 0, `${tag}: ${scouts.length} scouts in ${clock(g.tick)}`);
+      check(!scouts.length || Math.min(...scouts.map((a) => a.at)) < SCOUTS_BY, `${tag}: nobody went to look before ${clock(SCOUTS_BY)}`);
+      check(SKILL[level].radars > 0 === radar >= 0, `${tag}: ${radar < 0 ? 'no Radar Mast' : 'a Radar Mast'} in ${clock(g.tick)}`);
+      if (radar >= 0) masts.push(radar);
+      lives.push(...scouts.map((a) => a.end - a.at));
+    });
+  }
+  check(median(lives) > 40 * TICK_RATE, `half the scouts are gone in ${clock(median(lives))}`);
+  console.log(`fog    ${lives.length} scouts sent out, half of them for more than ${clock(median(lives))}; the first Radar Mast up at ${clock(median(masts))} (never on Easy, which doesn't look about)`);
+}
+
 // --- Out of every corner. ---
 
 const SIZE = 96;
@@ -299,9 +324,9 @@ function stuckChecks(check, cases) {
 // --- What it does in a tight spot, set up by hand. ---
 
 /** A world without starting units, an opponent for side 0 with a base, and whatever `set` adds. */
-function scene(set, { level = 'normal', temper = 'steady', map = 'open', bases = [0] } = {}) {
-  const w = new World({ seed: 5, map: FIELDS[map], startingForces: false, bases }), extra = set(w);
-  const f = new Opponent(w, 0, level);
+function scene(set, { level = 'normal', temper = 'steady', map = 'open', bases = [0], fog = false, tweak = null } = {}) {
+  const w = new World({ seed: 5, map: FIELDS[map], startingForces: false, bases, fog }), extra = set(w);
+  const f = new Opponent(w, 0, level, tweak);
   f.temper = TEMPERS.find((t) => t.key === temper);
   // `due`: as if it were time for an attack, and had only just become so.
   return { w, f, ...extra, due: () => { f.army.first = f.army.rested = f.army.ready = 0; }, run: (seconds, each = () => {}) => {
@@ -585,6 +610,87 @@ const SCENES = {
     s.run(75);
     const left = ids.filter((id) => s.w.byId.has(id)).length;
     return left >= ids.length * 0.4 || `${left} of ${ids.length} came home from forty Anvils`;
+  },
+  // A scout turns away from Troopers about to have it in range, but not from a Highball half a screen off, or it would never see a thing.
+  lookout() {
+    const scared = (type, n, off) => {
+      const s = scene((w) => ({ g: w.spawnUnit('gadfly', 0, start.x + 300, start.y), p: w.spawnUnit('prime', 0, start.x, start.y + 100) }), { fog: true });
+      s.run(8);
+      if (!s.f.army.groups.some((g) => g.kind === 'scout')) return null;
+      for (const u of squad(s.w, type, 1, n, s.g.x + off, s.g.y)) u.hold = true;
+      s.run(2.5);
+      return s.f.intel.scares.length > 0;
+    };
+    const [troopers, highball] = [scared('trooper', 3, 300), scared('highball', 1, 550)];
+    if (troopers === null) return 'nobody went to look';
+    return (troopers && !highball) || `it ran from Troopers 300 off: ${troopers}; from a Highball 550 off: ${highball}`;
+  },
+  // What it can't see makes no difference to it: two games that differ only out of its sight, order for order the same.
+  blind() {
+    const orders = [['anvil', 'fusionPlant', 2700, 700], ['trooper', 'barricade', 2300, 2600]].map(([type, building, x, y]) => {
+      const s = scene((w) => {
+        w.spawnUnit('prime', 0, start.x + 160, start.y + 100);
+        squad(w, type, 1, 25, x, y);
+        w.spawnBuilding(building, 1, 78, 20);
+      }, { level: 'hard', fog: true, tweak: { scouts: 0, radars: 0, first: 1e9 } });
+      for (const u of living(s.w, 1)) u.hold = true; // or they would come and be seen
+      let seen = 0;
+      s.run(300, () => { if (s.w.tick % 20 === 0) seen += [...s.w.known(0).entities, ...s.w.known(0).buildings].filter((o) => o.team === 1).length; });
+      return { seen, log: s.w.commandLog.map(({ tick, cmd }) => `${tick} ${JSON.stringify(cmd)}`) };
+    });
+    const [a, b] = orders;
+    if (a.seen || b.seen) return 'the two games were to differ out of its sight only';
+    if (a.log.length < 60) return `only ${a.log.length} orders in five minutes`;
+    const k = a.log.findIndex((o, i) => o !== b.log[i]);
+    return (k < 0 && a.log.length === b.log.length) || `its order ${k} depends on what it can't see: ${a.log[k]} or ${b.log[k]}`;
+  },
+  // Their Prime isn't at their start, or by anything of theirs: it's looked for, and found.
+  seek() {
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x, start.y + 100);
+      squad(w, 'anvil', 0, 25, start.x + 300, start.y - 60);
+      squad(w, 'gadfly', 0, 4, start.x + 300, start.y + 120);
+      w.spawnUnit('prime', 1, 1500, 2850);
+    }, { fog: true });
+    s.due();
+    s.f.army.sent = 9;
+    let at = -1;
+    s.run(600, () => { if (at < 0 && !living(s.w, 1, 'prime').length) at = s.w.tick; });
+    return at >= 0 || 'a Prime in a far corner was still there after ten minutes';
+  },
+  // Somebody it saw and sees no more still counts, for a while; and an enemy it knows nothing of is taken to have an army too.
+  recall() {
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x + 160, start.y + 100);
+      squad(w, 'trooper', 0, 10, start.x + 200, start.y - 60);
+    }, { fog: true, tweak: { scouts: 0, radars: 0 } });
+    s.run(3);
+    const before = s.f.view.power;
+    if (!(before.theirs > 0.5 * before.mine)) return `never having seen anybody, it reckons with ${before.theirs.toFixed(0)} against its own ${before.mine.toFixed(0)}`;
+    const foes = squad(s.w, 'slab', 1, 4, start.x + 650, start.y - 60);
+    s.run(3);
+    const during = s.f.view.power.theirs;
+    s.w.submit({ type: 'move', team: 1, ids: foes.map((u) => u.id), x: 2700, y: 1500 });
+    s.run(50);
+    if (s.f.view.foe.fighters.length) return 'the Slabs are still in sight';
+    const after = s.f.view.power.theirs;
+    return after > 0.7 * during || `four Slabs are worth ${during.toFixed(0)} in sight and ${after.toFixed(0)} just after`;
+  },
+  // Artillery and the big guns shoot at what the radar shows: a Longreach with a Radar Mast by it, and nobody near enough to see.
+  farsight() {
+    const hits = (mast) => {
+      const s = scene((w) => {
+        w.spawnUnit('prime', 0, start.x, start.y + 100);
+        w.spawnBuilding('longreach', 0, 24, 40);
+        if (mast) w.spawnBuilding('longRadar', 0, 14, 30);
+        for (let k = 0; k < 4; k++) w.spawnBuilding('botYard', 1, 66, 30 + 6 * k);
+      }, { fog: true, tweak: { scouts: 0, radars: 0, first: 1e9 } });
+      const goal = s.w.buildings.filter((b) => b.team === 1), full = goal.reduce((sum, b) => sum + b.hp, 0);
+      s.run(90, () => { s.w.econ[0].power = s.w.econ[0].powerMax; });
+      return full - goal.reduce((sum, b) => sum + Math.max(0, b.hp), 0);
+    };
+    const [radar, none] = [hits(true), hits(false)];
+    return (radar > 500 && none === 0) || `a Longreach did ${radar.toFixed(0)} damage with radar, ${none.toFixed(0)} without`;
   },
   // A builder with the enemy upon it runs.
   scatter() {

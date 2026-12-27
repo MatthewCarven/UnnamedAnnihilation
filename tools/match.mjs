@@ -6,6 +6,7 @@
 //   --fog off      everybody sees everything
 //   --temper steady   the same temperament for both, to compare anything else fairly
 //   node tools/match.mjs hard hard:heavy=1,siege=0       a level against itself with some of its numbers (levels.js) changed
+//   node tools/match.mjs hard hard:needle=3              and with a unit's name, how much it likes to make those (`taste`)
 // `nobody` is a side that does nothing. For tuning and balance; the checks are in ai-checks.mjs.
 
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
@@ -18,6 +19,7 @@ import { Opponent } from '../game/src/ai/opponent.js';
 import { TEMPERS } from '../game/src/ai/levels.js';
 
 const MINUTE = 60 * TICK_RATE;
+const OVERRUN = 0.7; // a base down to this share of the most it ever was has other worries than a full store
 const BIG = 0.6; // an army with this share of all it may have has no business staying at home
 
 /** The world a game is played in. `start`: 'prime', or 'army' with a base each, as on the start page; and `fog`, unless it's false. */
@@ -27,12 +29,13 @@ export const arenaFor = ({ seed, size = 'small', start = 'prime', map = null, fo
 /** Keeps an eye on one side: how long anything stands about, and how its attacks go. */
 class Observer {
   constructor(world, team, foe) {
-    Object.assign(this, { world, team, foe, attacks: [], open: new Map(), army: 0 });
+    Object.assign(this, { world, team, foe, attacks: [], open: new Map(), army: 0, base: 0 });
     this.first = -1;                                           // tick of the first attack
     this.full = this.fullRun = this.idle = this.idleRun = 0;   // longest stretch, in seconds: a full store, a builder with nothing to do
     this.asleep = this.asleepRun = 0;                          // a factory with nothing to make while there's Alloy
     this.home = this.homeRun = 0;                              // a big army and no attack
     this.shut = this.shutRun = 0;                              // and somebody of ours who can't walk home
+    this.radar = -1;                                           // tick of the first Radar Mast
   }
 
   second() {
@@ -44,10 +47,12 @@ class Observer {
       this[what] = Math.max(this[what], this[`${what}Run`]);
     };
     // With all the army it may have there's nothing to make. What it does with that army is `home`.
-    const done = foe?.army && army.length >= 0.95 * foe.skill.army;
-    stretch('full', !done && e.alloy > 0.98 * e.alloyMax);
+    const done = foe?.army && army.length >= 0.95 * foe.skill.army, base = w.buildings.filter((b) => b.team === team).length;
+    this.base = Math.max(this.base, base);
+    stretch('full', !done && base > OVERRUN * this.base && e.alloy > 0.98 * e.alloyMax);
     stretch('idle', !done && mine.some((u) => UNIT_DEFS[u.type].builds && !u.orders.length));
     stretch('asleep', !done && e.alloy > 0.5 * e.alloyMax && w.buildings.some((b) => b.team === team && finished(b) && BUILDING_DEFS[b.type].builds && !b.queue.length));
+    if (this.radar < 0 && w.buildings.some((b) => b.team === team && b.type === 'radarMast' && finished(b))) this.radar = w.tick;
     if (!foe?.army) return;
     stretch('home', w.tick >= foe.army.first && army.length >= BIG * foe.skill.army && !foe.army.groups.some((g) => g.kind === 'attack'));
     if (w.tick % 200 === 0) this.shutIn = this.anyShutIn(mine);
@@ -86,19 +91,23 @@ class Observer {
 }
 
 /** An opponent by its level: 'hard', or 'hard:heavy=1,siege=0' for one with other numbers. */
-function opponentFor(world, team, level) {
+function opponentFor(world, team, level, temper) {
   if (!level || level === 'nobody') return null;
   const [key, more = ''] = level.split(':');
   const tweak = Object.fromEntries(more.split(',').filter(Boolean).map((s) => s.split('=')).map(([k, v]) => [k, Number(v)]));
+  const taste = Object.fromEntries(Object.entries(tweak).filter(([k]) => UNIT_DEFS[k]));
+  for (const k in taste) delete tweak[k];
   const foe = new Opponent(world, team, key, tweak);
+  const own = TEMPERS.find((t) => t.key === temper) ?? foe.temper;
+  foe.temper = { ...own, taste: { ...own.taste, ...taste } };
+  for (const k in taste) if (Number.isNaN(taste[k])) throw new Error(`${level}: ${k} isn't a number`);
   for (const k in tweak) if (Number.isNaN(tweak[k])) throw new Error(`${level}: ${k} isn't a number`);
   return foe;
 }
 
 /** Play one game. `ready(world, foes)` before it starts. `levels` by team, null for a side that does nothing. `each(world, foes, observers)` once a second. */
 export function playGame({ levels, minutes = 40, temper = '', ready = () => {}, each = () => {}, ...where }) {
-  const w = arenaFor(where), foes = levels.map((level, team) => opponentFor(w, team, level));
-  if (temper) for (const f of foes) if (f) f.temper = TEMPERS.find((t) => t.key === temper);
+  const w = arenaFor(where), foes = levels.map((level, team) => opponentFor(w, team, level, temper));
   ready(w, foes);
   const watch = foes.map((f, team) => new Observer(w, team, f));
   const spent = { think: 0, worstThink: 0, tick: 0, worstTick: 0 };
@@ -121,7 +130,7 @@ export function playGame({ levels, minutes = 40, temper = '', ready = () => {}, 
   return {
     ...where, levels, tick: w.tick, winner: w.over ? w.over.winner : -1, over: !!w.over, tally: w.tally,
     tempers: foes.map((f) => f?.temper.key), spent: { ...spent, think: spent.think / w.tick, tick: spent.tick / w.tick },
-    sides: watch.map(({ first, full, idle, asleep, home, shut, army, attacks }) => ({ first, full, idle, asleep, home, shut, army, attacks })),
+    sides: watch.map(({ first, full, idle, asleep, home, shut, radar, army, attacks }) => ({ first, full, idle, asleep, home, shut, radar, army, attacks })),
   };
 }
 

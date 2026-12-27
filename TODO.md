@@ -32,7 +32,7 @@
   - [ ] Step 2, **ready for the site**: tuning from real play and the first upload (Matthew, with WinSCP). The unit names are checked, and the game has its own: Heavy Rotation (2026-12-24)
 - [ ] M5 T2, in three steps
   - [x] Step 1 (2026-12-27), **tech level 2 and the big guns** (`docs/m5-step1.md`): Advanced Builders, the Heavy Motor Yard with Slab, Millstone, Highball and Drumroll, Limelight and Turnstile, Longreach and Downpour, Deep Extractor and Fusion Plant, orders for turrets, and an opponent that techs up
-  - [ ] Step 2, **fog, radar and jamming**: sight, Radar Mast, Long-range Radar, Jammer Tower, Murk, the Advanced Bot Yard with the Needle, Volley, and an opponent that plays under fog. Playable; what's left is at the end of `docs/m5-step2.md`
+  - [x] Step 2 (2026-12-28), **fog, radar and jamming** (`docs/m5-step2.md`): sight, Radar Mast, Long-range Radar, Jammer Tower, Murk, the Advanced Bot Yard with the Needle, Volley, and an opponent that plays under fog
   - [ ] Step 3, **Isotope**: Rift vents to capture and hold, Isotope Tap, Synthesizer, big storage. Nothing spends Isotope before T3, so this needs something that does
 - [ ] M6 T3 — Crucible, experimentals, superweapons, shields
 - [ ] **Breed a better Hard** (Matthew, 2026-12-24), once the units are finished: many computer games to find which combinations of units win, and numbers for `src/ai/levels.js` mutated and kept when they win. Matthew finds Hard next to unbeatable as it is, even slowed down, so the bred one may want to be a level of its own above it
@@ -52,7 +52,7 @@
 - [x] Reclaim: wrecks can be used up (M3 step 3)
 - [x] Idle units answer fire from beyond their range (M3 step 2). The trial that lost a base is now held on all 12 maps tried
 - [ ] Attack-move groups string out by speed and arrive piecemeal (see "move together" above). It decides battles now
-- [ ] Artillery sees the whole map until fog and radar (M5)
+- [x] Artillery sees the whole map until fog and radar (M5 step 2)
 - [ ] One weapon per unit, plus a special. Twin-armed T3 units will want a list
 - [x] The K key (send the enemy squad) only works against "Nobody" now (M4 step 1)
 
@@ -78,6 +78,12 @@
 - [ ] The worst tick with 1,000 wrecks and a battle is about 8 ms (0.4 on average). What it's spent on hasn't been looked into
 - [ ] At 1024×640 the build panel ends 8 pixels above the minimap. One more row of buildings won't fit
 
+## Follow-ups from M5 step 2
+- [ ] How the fog feels: is it dark enough, is sight long enough, do radar marks say enough? Nobody has played in it yet, or heard the Volley
+- [ ] For the breeding pass: scouts, radar, Murks and jammers make next to no difference between two computers (`docs/m5-step2.md`). Whoever breeds them should look at that, and at Needles and Volleys, which do well for their price but win no more games
+- [ ] The opponent doesn't aim to kill a radar or a jammer, or move its Prime out of an enemy radar's reach
+- [ ] There's no way to see how far your own side sees at a place before you build there
+
 ## Follow-ups from M5 step 1
 - [ ] Nobody has heard the new sounds: the Limelight's beam, and the big guns, which are heard wherever you're looking
 - [ ] How tech level 2 feels to play against: when Hard gets there, and whether a Longreach shelling your base from out of sight is fun or a nuisance
@@ -90,7 +96,7 @@
 - [ ] The steps between levels are big: Hard beat Normal 29 to 1 and Normal beat Easy 30 to 0. Fine if people find their level; see how it feels
 - [ ] Now and then one think takes 5 to 20 ms instead of under 4, seen while many games ran at once. Not looked into
 - [ ] An idle player with a starting army on a medium or large map can last 40 minutes against Easy (2 of 20 games)
-- [ ] The opponent sees the whole map until there's fog (M5), and its groups travel together rather than spread out
+- [ ] The opponent's groups travel together rather than spread out. (It plays in the fog since M5 step 2)
 - [ ] Control groups (Ctrl+1 and so on), and a volume control
 - [ ] The scene behind the start page starts over every 200 s, with a visible cut
 - [ ] A fight behind a panel counts as in view, so there's no warning for it

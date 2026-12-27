@@ -387,6 +387,28 @@ their code yet.
 - **2026-12-27 — A Deep Extractor takes the place of an Extractor** (Claude, M5 step 1), which is scrapped as work starts: 2.5 times as
   much Alloy, after a while with none.
 
+- **2026-12-28 — Fog hides who, not what the land is like** (Claude, M5 step 2). Hills, water and deposits are on the map from the start, so the first
+  choices don't hang on luck. Buildings stay on it as last seen. When the game is over everything is shown.
+- **2026-12-28 — Artillery can't see what it shoots at** (Claude, M5 step 2). Everybody else sees further than they shoot. A Highball
+  sees less than half as far as it shoots, a Longreach a fifth. So a big gun needs a radar or somebody out there, and a jammer, or killing the scout, is an answer to it.
+- **2026-12-28 — Shooting gives you away** (Claude, M5 step 2): five seconds of a mark on their radar, for whoever was hit. Otherwise being
+  shelled from out of the dark leaves nothing to do about it.
+- **2026-12-28 — Fog is on unless you turn it off** (Claude, M5 step 2), and without it nobody can build radars and jammers.
+- **2026-12-28 — The opponent plays in the same fog** (Claude, M5 step 2). It reads nothing but what its own side knows; it sends scouts, remembers and guesses. Easy doesn't look about.
+
+### The opponent's levels as of M5 step 2
+
+In the fog, computer against computer, on maps it wasn't tuned on.
+
+| | Games | Result | Median length |
+|---|---|---|---|
+| Hard v Normal, small | 30 | 29 to 1 | 16:52 |
+| Normal v Easy, small | 30 | 30 to 0 | 19:48 |
+| Normal v Normal, small | 30 | 16 to 12, 2 without an end in 40 minutes | 27:49 |
+| Hard v Normal, medium | 16 | 16 to 0 | 20:28 |
+| Normal v Easy, medium | 16 | 16 to 0 | 21:08 |
+| Normal v Normal, medium | 16 | 7 to 8, 1 without an end | 30:29 |
+
 ### The opponent's levels as of M5 step 1
 
 Computer against computer, on maps it wasn't tuned on. All 210 games had a winner within 40 minutes. "Without" is the same level, never
@@ -406,7 +428,7 @@ of units, a turret 1.6 times its price. For its price the Anvil is the best T1 u
 Spinner Posts but lose to the Anvils they're meant to counter; Gadflies are only good for raids. (Whole games say something else about Stovepipes: `tools/trials.mjs units`
 has them second only to the Highball for what they do for their price.)
 
-### Weapons as of M5 step 1
+### Weapons as of M5 step 2
 
 | Unit | Health | Range | Damage | Reload | Splash | Power | Notes |
 |---|---|---|---|---|---|---|---|
@@ -420,6 +442,8 @@ has them second only to the Highball for what they do for their price.)
 | **Drumroll** | 270 | 190–760 | 30 | 0.6 s | 38 | 8 a second | strays 7.5%; rotary: 4 s up, 10 s of heat, 4.5 s vent |
 | Slab | 1800 | 295 | 170 | 2.5 s | 34 | | |
 | **Millstone** | 2600 | 270 | 30 | 0.14 s | | 9 a second | rotary: 2.5 s up, 9 s of heat, 3.2 s vent |
+| Needle | 190 | 520 | 190 | 4.2 s | | 130 a shot | a beam; half damage to buildings; sees 460 |
+| Volley | 260 | 260–1050 | 8 × 34 | 9 s | 40 | | missiles; strays 3%; 150% damage to buildings, 35% to bots, 45% to vehicles |
 | Prime | 3500 | 265 | 24 | 0.6 s | | | dies with a blast: 900 over 260 |
 | Surge Shot | | 300 | 700 | 15 s | 75 | 600 a shot | the Prime's, on order only |
 | Pulse Tower | 650 | 330 | 45 | 1.5 s | | 20 a shot | turret |

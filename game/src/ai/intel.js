@@ -7,16 +7,19 @@
 
 import { TILE, TICK_RATE } from '../sim/constants.js';
 import { UNIT_DEFS } from '../sim/defs.js';
+import { near2 } from './view.js';
 
 const seconds = (s) => s * TICK_RATE;
 const THERE = seconds(45);      // somebody who has gone into the dark is taken to be about where he was for so long
 const FRESH = seconds(60);      // and counts in full for so long...
-const FORGET = seconds(420);    // ...then less and less, until he's forgotten
+const FORGET = seconds(300);    // ...then less and less, until he's forgotten
 const LEAST = 0.3;              // what he still counts for just before that
+const MISSED = 0.35;            // and so much less if we've just had a look at their base and he wasn't there: most likely he's dead
 const MOVED = 8;                // a mark on the radar that has gone further than this between two looks is on the move
 const MOVING = seconds(6);      // and has been, until it stands still for this long
 const SETTLED = seconds(20);    // a mark that hasn't moved for this long is most likely a building
 export const MARK = 110;        // what a mark counts for, in Alloy, when there's nothing better to go by
+const SHUN = 350;               // so far round it nobody else goes to look either
 const CELL = 4;                 // the map in squares of so many tiles, for when each was last looked at
 export const STALE = seconds(90); // a place nobody has looked at for this long may have changed
 const EQUALS = 0.75;            // until it knows better, the enemy has this share of the army it has itself
@@ -32,7 +35,7 @@ export class Intel {
     this.cw = Math.ceil(W / CELL);
     this.ch = Math.ceil(H / CELL);
     this.looked = new Int32Array(this.cw * this.ch).fill(-1); // when each square was last in sight, or -1
-    this.unseen = 0;            // what else the enemy probably has that we have no place for, in Alloy
+    this.scares = [];           // where scouts were driven off: { x, y, until }
   }
 
   get world() {
@@ -58,11 +61,13 @@ export class Intel {
       if (u.type === 'prime') this.prime = { x: u.x, y: u.y, at: now };
       else if (!UNIT_DEFS[u.type].builds) this.gone.set(u.id, { id: u.id, type: u.type, kind: 'unit', team: u.team, x: u.x, y: u.y, hp: u.hp, marks: u.marks, dead: false, at: now, placed: true, weight: 1 });
     }
+    const there = MISSED + (1 - MISSED) * this.dark();
     for (const [id, u] of this.gone) {
       const age = now - u.at;
       if (age > FORGET) this.gone.delete(id);
       u.weight = age < FRESH ? 1 : 1 - ((1 - LEAST) * (age - FRESH)) / (FORGET - FRESH);
       if (age && (age > THERE || w.sight.sees(team, u.x, u.y))) u.placed = false;
+      if (!u.placed) u.weight *= there;
     }
     if (this.prime && this.prime.at < now && w.sight.sees(team, this.prime.x, this.prime.y)) this.prime = null;
 
@@ -81,6 +86,16 @@ export class Intel {
       const tx = Math.min(W - 1, (i % cw) * CELL + CELL / 2), ty = Math.min(H - 1, Math.floor(i / cw) * CELL + CELL / 2);
       if (w.fog[ty * W + tx] > 0) looked[i] = now;
     }
+  }
+
+  /** Not there for a while: a scout was driven off, or didn't come back. */
+  shun({ x, y }, until) {
+    this.scares = this.scares.filter((s) => s.until > this.world.tick);
+    this.scares.push({ x, y, until });
+  }
+
+  shunned(p) {
+    return this.scares.some((s) => s.until > this.world.tick && near2(s, p.x, p.y) < SHUN * SHUN);
   }
 
   /** Enemy units out of sight whose place we can guess at. */
@@ -114,8 +129,13 @@ export class Intel {
    */
   guess(known, mine) {
     if (!this.fog) return known;
-    const { away } = this.mind.land, dark = Math.min(1, this.since(away.x, away.y) / BLIND);
-    return Math.max(known, known + (EQUALS * mine - known) * dark);
+    return Math.max(known, known + (EQUALS * mine - known) * this.dark());
+  }
+
+  /** How little we know of their base: 0 with somebody looking at it now, 1 when nobody has for long. */
+  dark() {
+    const { away } = this.mind.land;
+    return Math.min(1, this.since(away.x, away.y) / BLIND);
   }
 
   /**
