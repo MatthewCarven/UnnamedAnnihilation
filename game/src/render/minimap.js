@@ -110,8 +110,25 @@ export class Minimap {
     }
   }
 
-  /** pings, calm: see `drawPings`. */
-  draw(world, cam, selected, pings = [], calm = false) {
+  /** How far the big guns reach, and how near they can't: [{ x, y, range, minRange }]. */
+  drawReach(list, kx, ky) {
+    const g = this.ctx;
+    g.beginPath();
+    for (const { x, y, range, minRange } of list) {
+      for (const r of [range, minRange]) {
+        g.moveTo((x + r) * kx, y * ky);
+        g.ellipse(x * kx, y * ky, r * kx, r * ky, 0, 0, Math.PI * 2);
+      }
+    }
+    for (const [width, style] of [[3 * this.dpr, 'rgba(8,10,14,0.5)'], [1.2 * this.dpr, 'rgba(255,230,170,0.85)']]) {
+      g.lineWidth = width;
+      g.strokeStyle = style;
+      g.stroke();
+    }
+  }
+
+  /** pings, calm: see `drawPings`. reach: see `drawReach`. */
+  draw(world, cam, selected, pings = [], calm = false, reach = []) {
     const g = this.ctx, W = this.canvas.width, H = this.canvas.height;
     if (!this.base || !world) return;
     const m = world.map, kx = W / m.worldW, ky = H / m.worldH;
@@ -136,6 +153,7 @@ export class Minimap {
         g.fillRect(Math.round(u.x * kx - s / 2), Math.round(u.y * ky - s / 2), s, s);
       }
     }
+    if (reach.length) this.drawReach(reach, kx, ky);
 
     // The camera's view.
     const hw = cam.viewW / 2 / cam.zoom, hh = cam.viewH / 2 / cam.zoom;

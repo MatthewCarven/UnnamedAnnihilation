@@ -3,9 +3,12 @@
 
 import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
 import { AGAINST } from './levels.js';
+import { advanced } from './view.js';
 
 const LEAN = 1.6;         // how strongly the table in levels.js counts, at full `lean`
 const HUNGRY = 90;        // Alloy in store below which the base comes first, if all is quiet
+const HEAVY_FIRST = 160;  // Alloy in store below which light units wait while there are heavy ones to make, if all is quiet
+const HEAVY_ROOM = 1.2;   // heavy units may take the army this far over its size
 
 export class Factories {
   constructor(mind) {
@@ -36,11 +39,16 @@ export class Factories {
   /** What one factory should make next, or null if it had better wait. */
   next(yard, making, economy) {
     const { view, army } = this.mind, { me } = view, can = BUILDING_DEFS[yard.type].builds;
-    const pressed = economy.pressed(), builder = can.find((t) => UNIT_DEFS[t].builds);
-    const builders = me.builders.filter((u) => u.type !== 'prime').length + (making.builderBot ?? 0) + (making.builderRover ?? 0);
+    const pressed = economy.pressed(), heavy = BUILDING_DEFS[yard.type].tier > 1;
+    const builder = can.find((t) => UNIT_DEFS[t].builds), master = can.find((t) => advanced({ type: t }));
+    const masters = me.builders.filter(advanced).length + (making.advancedBot ?? 0) + (making.advancedRover ?? 0);
+    const builders = me.builders.filter((u) => u.type !== 'prime' && !advanced(u)).length + (making.builderBot ?? 0) + (making.builderRover ?? 0);
     const wanted = economy.buildersWanted();
-    if (builders < wanted && (!pressed || builders === 0) && !making[builder]) return builder;
-    if (me.fighters.length + total(making) >= this.mind.skill.army) return null;
+    if (builder && builders < wanted && (!pressed || builders === 0) && !making[builder]) return builder;
+    if (master && masters < economy.mastersWanted() && !pressed && !making[master]) return master;
+    if (me.fighters.length + total(making) >= this.mind.skill.army * (heavy ? HEAVY_ROOM : 1)) return null;
+    // The same Alloy does more as heavy units.
+    if (!heavy && !pressed && economy.stock.alloy < HEAVY_FIRST && me.yards.some((b) => BUILDING_DEFS[b.type].tier > 1 && b.queue.length)) return null;
     // Quiet, and hardly any Alloy: finish what's going up first, unless the enemy is getting ahead.
     if (!pressed && economy.stock.alloy < HUNGRY && economy.owed.alloy > 60 && view.power.mine >= army.wanted()) return null;
     return this.fighter(can, making);
@@ -79,7 +87,7 @@ export class Factories {
     const { view, temper, skill } = this.mind;
     let good = 0, all = 0;
     for (const [foe, alloy] of Object.entries(view.mix)) {
-      const v = AGAINST[type][foe];
+      const v = AGAINST[type]?.[foe];
       if (v === undefined) continue;
       good += v * alloy;
       all += alloy;

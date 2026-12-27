@@ -18,7 +18,8 @@ const TAU = Math.PI * 2;
 const GOOD = '#7dff9a', BAD = '#ff5b4d', RALLY = '#9fd0ff';
 /** What a builder is doing, or would do, for something: the colour it's shown in. */
 export const TASK_COLORS = { build: '#e8f1ff', repair: '#74f09a', assist: '#ffd98a', reclaim: '#c6ee5a', salvage: '#cdb6ff' };
-const TASK_WORDS = { build: 'Help build', repair: 'Repair', assist: 'Help make units' };
+const TASK_WORDS = { build: 'Help build', repair: 'Repair', assist: 'Help make units', far: 'Out of range' };
+const FAR = '#b8c4d2';
 const RANGE = 'rgba(255,255,255,0.3)';
 const WALL_SKIN = [['rgba(10,12,16,0.9)', 16.6, 0], ['#515a65', 14, 0], ['rgba(255,255,255,0.2)', 2.4, -4.6], ['rgba(0,0,0,0.22)', 2.6, 4.8]];
 const RULES = Object.fromEntries(NEIGHBOUR_RULES.map((r) => [r.key, r]));
@@ -229,7 +230,7 @@ export function drawBuildings(ctx, world, v, alpha, now, { icons, dpr, fx, selec
   }
   for (const b of list) {
     if (selected?.has(b.id)) corners(ctx, b, GOOD, px, 2.4 * px);
-    else if (hover?.id === b.id) corners(ctx, b, TASK_COLORS[hover.kind] ?? BAD, px, 2.4 * px);
+    else if (hover?.id === b.id) corners(ctx, b, hover.kind === 'far' ? FAR : TASK_COLORS[hover.kind] ?? BAD, px, 2.4 * px);
   }
 }
 
@@ -299,7 +300,7 @@ export function drawBeams(ctx, world, v, alpha, now, dpr) {
 }
 
 /** How far out builders hold their tool, in radii. */
-const TIP = { builderBot: 1.06, builderRover: 1.2 };
+const TIP = { builderBot: 1.06, builderRover: 1.2, advancedBot: 1.24, advancedRover: 1.24 };
 
 function stroke(ctx, x0, y0, x1, y1, width, colour, strength) {
   ctx.globalAlpha = strength;
@@ -501,12 +502,45 @@ function rangeRings(ctx, list, colour, px) {
   ctx.stroke();
 }
 
+/** What selected turrets have been told to shoot: a line to it, and a sight on it; round a spot on the ground, as wide as the blast. told: (turret) => its order, or null. */
+export function drawFireOrders(ctx, world, v, selected, told, colours, dpr) {
+  const px = dpr / v.z, seenAt = new Set();
+  for (const b of world.buildings) {
+    const wp = selected?.has(b.id) && BUILDING_DEFS[b.type].weapon, order = wp && told(b);
+    if (!order) continue;
+    const foe = order.target ? world.byId.get(order.target) : null, { x, y } = foe ?? order;
+    ctx.strokeStyle = colours[foe ? 'attack' : 'bombard'];
+    ctx.globalAlpha = 0.5;
+    ctx.lineWidth = 1.5 * px;
+    ctx.setLineDash([6 * px, 5 * px]);
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const spot = `${x} ${y}`;
+    if (seenAt.has(spot)) continue; // one sight will do for a whole battery
+    seenAt.add(spot);
+    const half = foe ? (foe.kind === 'building' ? Math.max(...halves(foe)) : UNIT_DEFS[foe.type].radius) + 5 * px : wp.splash, r = Math.max(half, 11 * px);
+    ctx.globalAlpha = 0.9;
+    ctx.lineWidth = 1.8 * px;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      ctx.moveTo(x + dx * (r - 5 * px), y + dy * (r - 5 * px));
+      ctx.lineTo(x + dx * (r + 6 * px), y + dy * (r + 6 * px));
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
 /** Say what a right-click would do, over whatever the pointer is on. */
 export function drawHoverTag(ctx, world, v, hover, dpr) {
   const o = TASK_WORDS[hover.kind] && world.byId.get(hover.id);
   if (!o) return;
   const up = o.kind === 'building' ? (o.h * TILE) / 2 : UNIT_DEFS[o.type].radius;
-  tag(ctx, v, dpr, o.x, o.y - up - (34 * dpr) / v.z, TASK_WORDS[hover.kind], TASK_COLORS[hover.kind], []);
+  tag(ctx, v, dpr, o.x, o.y - up - (34 * dpr) / v.z, TASK_WORDS[hover.kind], TASK_COLORS[hover.kind] ?? FAR, []);
 }
 
 // --- overlays: placing, links, rally points ---

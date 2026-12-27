@@ -16,7 +16,7 @@ import { reclaimPace, soundness } from './render/bases.js';
 import { Minimap } from './render/minimap.js';
 import { bakeTerrain } from './render/terrain.js';
 import { Alerts, SHOW_MS } from './ui/alerts.js';
-import { comingUp, queueOf } from './ui/coming.js';
+import { comingUp, fireAtOf, queueOf } from './ui/coming.js';
 import { controlsPage } from './ui/controls.js';
 import { Demo } from './ui/demo.js';
 import { Ending } from './ui/ending.js';
@@ -325,7 +325,10 @@ function onKey(e) {
     else openMenu();
   } else if (/^(Digit|Numpad)\d$/.test(e.code)) pressNumber(Number(e.code.at(-1)) || 10, e.shiftKey);
   else if (e.code === 'KeyB') pressNumber(11, e.shiftKey);
-  else if (e.code === 'Delete') askScrap();
+  else if (e.code === 'Tab') {
+    updatePanel();
+    if (panel.nextTier()) sound.cue('tick');
+  } else if (e.code === 'Delete') askScrap();
   else if (e.code === 'KeyF') armAttackMove();
   else if (e.code === 'KeyX') issueStop();
   else if (e.code === 'KeyC') armSurge();
@@ -366,12 +369,34 @@ function issue(type, queue, { look = type, wreck = null, ...extra }, ids = idsOf
 const issueMove = (x, y, queue) => issue('move', queue, { x, y });
 function issueStop() {
   if (issue('stop', false, {})) say('Stopped, and holding here until their next order');
+  else if (issue('stop', false, {}, idsOf(turrets()))) say('Picking targets for themselves');
 }
 
-/** The enemy under a screen point, if any of the selected units has a gun to shoot it with. */
+/** The selected buildings with a gun. */
+const turrets = () => selection.buildings(world).filter((b) => BUILDING_DEFS[b.type].weapon);
+
+/** The enemy under a screen point, if anything selected has a gun to shoot it with. */
 function foeAt(at) {
-  if (!at || (armed !== 'surge' && !selection.units(world).some((u) => UNIT_DEFS[u.type].weapon))) return null;
+  if (!at || (armed !== 'surge' && !selection.units(world).some((u) => UNIT_DEFS[u.type].weapon) && !turrets().length)) return null;
   return selection.pick(world, camera, at.x, at.y, true);
+}
+
+/** Tell the selected turrets to shoot the enemy at a screen point; or, if they're artillery, to go on shelling that spot. */
+function orderGuns(guns, p, at) {
+  const foe = foeAt(at), able = foe ? guns : guns.filter((b) => BUILDING_DEFS[b.type].weapon.arc);
+  if (!able.length) {
+    say('Right-click an enemy to have it shot first', 2500);
+    return;
+  }
+  const reach = able.filter((b) => world.inReach(b, foe?.id ?? 0, p.x, p.y));
+  if (!reach.length) {
+    const near = able.every((b) => BUILDING_DEFS[b.type].weapon.minRange > Math.hypot(p.x - b.x, p.y - b.y));
+    say(near ? 'Too near for artillery' : 'Out of range', 2000);
+    sound.cue('deny');
+  } else {
+    issue(foe ? 'attack' : 'bombard', false, foe ? { target: foe.id } : { x: p.x, y: p.y }, idsOf(reach));
+    panel.refresh();
+  }
 }
 
 /**
@@ -395,19 +420,22 @@ function reclaimAt(at) {
 
 /**
  * What a right-click at a screen point would do to what's there: { id, kind }, or null for a
- * plain move. An enemy comes first, then a friend who needs help, then a wreck (`wreck` is
+ * plain move. ('far': nothing, as it's out of the selected turrets' reach.) An enemy comes first, then a friend who needs help, then a wreck (`wreck` is
  * it, and `id` its id among wrecks).
  */
 function underPointer(at) {
   const foe = foeAt(at);
+  if (foe && !armed && !selection.units(world).length && !turrets().some((b) => world.inReach(b, foe.id))) return { id: foe.id, kind: 'far' };
   return foe ? { id: foe.id, kind: 'attack' } : armed ? null : helpAt(at) ?? reclaimAt(at);
 }
 
-/** Right click: attack the enemy there, help with what's there, reclaim a wreck, or move. With factories selected, set the rally point. */
+/** Right click: attack the enemy there, help with what's there, reclaim a wreck, or move. With factories selected, set the rally point; with turrets, pick what they shoot. */
 function onOrder(p, queue, at) {
   if (!inCharge()) return;
   if (!selection.units(world).length) {
+    const guns = turrets();
     issue('rally', false, { x: p.x, y: p.y }, idsOf(selection.factories(world)));
+    if (guns.length) orderGuns(guns, p, at);
     return;
   }
   const on = underPointer(at);
@@ -695,8 +723,8 @@ function prompt() {
   const name = BUILDING_DEFS[placing.type].name.toUpperCase();
   if (placing.line) return `${placing.line.text}. Let go to order ${placing.line.good > 1 ? 'them' : 'it'} (right-click or Esc: call it off)`;
   if (placing.drawn) return `${name}: click for one, or drag to draw a line (Shift: keep going, right-click or Esc: cancel)`;
-  const on = BUILDING_DEFS[placing.type].on; // 'deposit' or 'vent': the only places it will go
-  return `${name}: click a ${on ?? 'place'} for it (Shift: place several, right-click or Esc: cancel)`;
+  const { on, replaces } = BUILDING_DEFS[placing.type]; // 'deposit' or 'vent': the only places it will go
+  return `${name}: click a ${on ?? 'place'}${replaces ? `, or one of your ${BUILDING_DEFS[replaces].name}s,` : ''} for it (Shift: place several, right-click or Esc: cancel)`;
 }
 
 /** The wind, once the player has a turbine for it to turn. */
@@ -715,6 +743,13 @@ function wreckUnder(at, under) {
   return k && tellWreck(world, units, k);
 }
 
+/** How far selected siege guns reach, and the one being placed: they shoot further than there is screen, so the minimap shows it. [{ x, y, range, minRange }] */
+function farReach() {
+  const list = turrets().map((b) => ({ x: b.x, y: b.y, wp: BUILDING_DEFS[b.type].weapon }));
+  if (placing.ghost) list.push({ ...placing.centre, wp: BUILDING_DEFS[placing.type].weapon });
+  return list.filter((g) => g.wp?.siege).map(({ x, y, wp }) => ({ x, y, range: wp.range, minRange: wp.minRange }));
+}
+
 function drawAll(alpha, now) {
   while (markers.length && now - markers[0].t > 1000) markers.shift();
   if (armed === 'build' && !placers().length) disarm(); // the builder died
@@ -726,17 +761,18 @@ function drawAll(alpha, now) {
     else if (input.mouse.inside) aim(p, input.shift);
     else placing.lose();
   }
-  const pointing = input.mouse.inside && !input.box && armed !== 'build' && (armed || selection.units(world).length);
+  const pointing = input.mouse.inside && !input.box && armed !== 'build' && (armed || selection.units(world).length || turrets().length);
   const under = pointing ? underPointer(input.mouse) : null;
   const wreck = pointing && !sweep.circle ? wreckUnder(input.mouse, under) : null;
   const plans = armed === 'build' || selection.builders(world).length ? plannedBuilds(world, PLAYER_TEAM) : [];
   const lived = clock + acc / speed; // between ticks as well, or what goes by it would jerk
   while (pings.length && lived - pings[0].at > SHOW_MS) pings.shift();
+  const coming = comingUp(world, PLAYER_TEAM);
   renderer.draw(world, camera, alpha, now, {
     selected: selection.ids, markers, box: input.box, hover: under?.wreck ? null : under, armed, ghost: placing.ghost, line: placing.line, plans, team: PLAYER_TEAM,
-    wreck, circle: sweep.circle, panel: panel.corner, coming: comingUp(world, PLAYER_TEAM)?.orders,
+    wreck, circle: sweep.circle, panel: panel.corner, coming: coming?.orders, guns: (b) => fireAtOf(coming, b),
   });
-  minimap.draw(world, camera, selection.ids, pings.map((p) => ({ ...p, age: lived - p.at })), calm());
+  minimap.draw(world, camera, selection.ids, pings.map((p) => ({ ...p, age: lived - p.at })), calm(), farReach());
   topbar.update(world.econ[PLAYER_TEAM], windNow(), lived, reclaimPace(world, PLAYER_TEAM));
   updatePanel(now);
   const { last: warned } = alerts;
@@ -927,6 +963,8 @@ window.UA = {
   make,
   /** What a right-click at a world point would do. */
   rightClick(x, y, queue = false) { onOrder({ x, y }, queue, camera.worldToScreen(x, y)); },
+  /** Show the other tech level's buildings, as Tab does. */
+  tab() { panel.refresh(); updatePanel(); return panel.nextTier(); },
   /** What a right-click at a world point would do to what's there: { id, kind, wreck }, or null for a move. */
   under(x, y) { return underPointer(camera.worldToScreen(x, y)); },
   /** Draw a line of what's armed (Barricades) between two world points, as a drag would, and return it. */

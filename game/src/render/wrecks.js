@@ -340,9 +340,9 @@ export function drawAreas(ctx, world, v, selected, dpr, coming = null) {
   ctx.globalAlpha = 1;
 }
 
-/** The wrecks in the way of what's being placed, a ghost or a line of Barricades, and what's to be said about them, below it. */
+/** The wrecks in the way of what's being placed, a ghost or a line of Barricades, and what's to be said about them (or about what else goes), below it. */
 export function drawClearing(ctx, v, plan, dpr) {
-  if (!plan.wrecks.length) return;
+  if (!plan.clearing) return;
   const px = dpr / v.z, def = BUILDING_DEFS[plan.type], end = plan.tiles[plan.tiles.length - 1], { tx, ty } = plan.tx === undefined ? end : plan;
   outline(ctx, plan.wrecks, TASK_COLORS.reclaim, px, false);
   tag(ctx, v, dpr, (tx + def.w / 2) * TILE, (ty + def.h) * TILE + 16 * px, plan.clearing, TASK_COLORS.reclaim, []);

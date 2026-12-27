@@ -4,7 +4,8 @@
 // the sim checks it all again when the builder gets there.
 
 import { TILE } from '../sim/constants.js';
-import { BUILDING_DEFS } from '../sim/defs.js';
+import { BUILDING_DEFS, SCRAP_SHARE } from '../sim/defs.js';
+import { soundness } from '../render/bases.js';
 import { comingUp, ordersOf } from './coming.js';
 import { whole } from './topbar.js';
 
@@ -81,7 +82,7 @@ export class Placing {
   }
 
   startLine(world, x, y) {
-    this.from = world.footprintAt(this.type, x, y);
+    this.from = world.footprintAt(this.type, x, y); // walls only: they take nobody's place
   }
 
   dropLine() {
@@ -130,10 +131,11 @@ export class Placing {
   aim(world, team, x, y, queueing) {
     const type = this.type;
     if (!type) return null;
-    const { tx, ty } = world.footprintAt(type, x, y);
-    const { ok, why, tiles, strip } = this.check(world, team, type, tx, ty, queueing ? plannedBuilds(world, team) : []);
+    const { tx, ty } = world.footprintAt(type, x, y, team);
+    const { ok, why, tiles, strip, old } = this.check(world, team, type, tx, ty, queueing ? plannedBuilds(world, team) : []);
     const wrecks = ok ? world.wrecksUnder(type, tx, ty) : [];
-    this.ghost = { type, tx, ty, ok, why, tiles, strip: strip ?? [], links: world.neighbourPreview(team, type, tx, ty), wrecks, clearing: clearing(world, team, wrecks) };
+    this.ghost = { type, tx, ty, ok, why, tiles, strip: strip ?? [], links: world.neighbourPreview(team, type, tx, ty), wrecks,
+      clearing: old ? `Takes the place of your ${BUILDING_DEFS[old.type].name}, for ${whole(Math.round(SCRAP_SHARE * BUILDING_DEFS[old.type].cost.alloy * soundness(old)))} of its Alloy back` : clearing(world, team, wrecks) };
     return this.ghost;
   }
 

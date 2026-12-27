@@ -110,7 +110,7 @@ export class Places {
     if (!this.world.canPlace(this.team, type, tx, ty).ok || this.cuts(tx, ty, w, h)) return false;
     if (e) {
       // What it makes has to be able to walk out, and home.
-      const { grids } = this.world, cls = type === 'motorYard' ? 'vehicle' : 'bot';
+      const { grids } = this.world, { cls } = UNIT_DEFS[BUILDING_DEFS[type].builds[0]];
       const out = grids[cls].compAt((tx + e.dx + e.w / 2) * TILE, (ty + e.dy + e.h + 0.5) * TILE);
       if (out < 0 || out !== this.homeRegion(cls)) return false;
     }

@@ -19,12 +19,12 @@ const TIPS = [
   {
     key: 'dig',
     when: (s) => s.prime,
-    done: (s) => s.has.extractor > 0,
+    done: (s) => s.digs > 0,
     text: (s) => `First, Alloy. ${s.building ? 'Pick' : 'Click your Prime (or press Q), pick'} the Extractor, then click one of the pale deposits nearby.`,
   },
   {
     key: 'power',
-    when: (s) => s.has.extractor > 0,
+    when: (s) => s.digs > 0,
     done: (s) => s.generators > 0,
     text: (s) => (s.windy
       ? 'Now Power, or the work slows down. It blows hard here, so Wind Turbines do well.'
@@ -33,12 +33,12 @@ const TIPS = [
   {
     key: 'more',
     when: (s) => s.generators > 0,
-    done: (s) => s.has.extractor >= 3,
+    done: (s) => s.digs >= 3,
     text: () => 'Dig up the other deposits too. Hold Shift to place several in one go.',
   },
   {
     key: 'yard',
-    when: (s) => s.has.extractor >= 2 && s.generators >= 1 && s.alloy > 250,
+    when: (s) => s.digs >= 2 && s.generators >= 1 && s.alloy > 250,
     done: (s) => s.has.botYard + s.has.motorYard > 0,
     text: () => 'Time for a Bot Yard. It makes builders to help you, and troops to fight.',
   },
@@ -59,6 +59,12 @@ const TIPS = [
     when: (s) => s.wrecks >= 3 && s.builders > 0,
     done: (s) => s.did.has('reclaim') || s.did.has('salvage'),
     text: () => 'Wrecks hold Alloy. Select a builder and right-click one to take it.',
+  },
+  {
+    key: 'level2',
+    when: (s) => s.yards > 0 && s.digs >= 6 && s.generators >= 4 && s.fighters >= 6,
+    done: (s) => s.advanced,
+    text: () => 'Ready for bigger things? Your yard can make an Advanced Builder. It puts up tech level 2: heavy tanks, stronger towers, and guns that reach a third of the map.',
   },
 ];
 
@@ -99,7 +105,9 @@ export class Tips {
       prime: units.some((u) => u.type === 'prime'),
       building: selection.builders(world).length > 0,
       windy: (wind.wind * (min + max)) / 2 / wind.cost.alloy > solar.makes.power / solar.cost.alloy,
-      generators: has.solar + has.wind + has.geo,
+      digs: has.extractor + has.deepExtractor,
+      generators: has.solar + has.wind + has.geo + has.fusionPlant,
+      advanced: units.some((u) => UNIT_DEFS[u.type].builds?.some((t) => BUILDING_DEFS[t].tier > 1)) || yards.some((b) => b.queue.some((t) => t.startsWith('advanced'))),
       alloy: world.econ[PLAYER_TEAM].alloy,
       yards: yards.length,
       making: yards.some((b) => b.queue.length),

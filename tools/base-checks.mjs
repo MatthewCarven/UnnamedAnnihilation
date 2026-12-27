@@ -43,7 +43,8 @@ export function baseChecks(check) {
 // --- What things cost, how long they take, and what a stall does. ---
 function economyChecks(check) {
   const DIG = madeMap(64, () => 60, { deposits: [spot(41, 41, { richness: 1.3 })], vents: [spot(49, 41)] });
-  // One Prime, one of each building: paid for to the last unit, however little there is to pay with.
+  // One of each building, put up by a Prime, or by an Advanced Builder Bot if that's too much for it (the
+  // Prime lives on then, for its trickle): paid for to the last unit, however little there is to pay with.
   // With plenty, the stock is topped up as it goes: some cost more than a side can hold.
   const times = [];
   for (const type of BUILDING_TYPES) {
@@ -52,13 +53,14 @@ function economyChecks(check) {
       const w = arena(DIG), e = w.econ[0];
       const at = def.on === 'deposit' ? 40 : def.on === 'vent' ? 48 : 32;
       const ty = def.on ? 40 : at;
-      const p = w.spawnUnit('prime', 0, at * TILE - 120, ty * TILE);
+      const prime = w.spawnUnit('prime', 0, at * TILE - 120, ty * TILE);
+      const p = def.tier > 1 ? w.spawnUnit('advancedBot', 0, at * TILE - 120, ty * TILE + 60) : prime;
       e.alloy = start;
       e.power = def.cost.power ? start : 0;
       w.submit({ type: 'build', team: 0, ids: [p.id], building: type, tx: at, ty });
       let from = 0, to = 0, b = null, low = Infinity, over = 0, falls = 0, lastHp = 0;
       const spent = { alloy: 0, power: 0 };
-      for (let k = 0; k < 20000 && !to; k++) {
+      for (let k = 0; k < Math.max(20000, 30 * def.cost.alloy) && !to; k++) {
         if (!from) e.alloy = e.power = 0;              // nothing saved up on the way there
         if (!start && e.power > 900) e.power = 500; // what overflows would look like spending
         if (start) Object.assign(e, { alloy: start, power: start });
@@ -153,8 +155,11 @@ function economyChecks(check) {
 function mayPlace(w, type, tx, ty) {
   const { map } = w, def = BUILDING_DEFS[type];
   const at = (x, y) => w.buildings.some((b) => x >= b.tx && y >= b.ty && x < b.tx + b.w && y < b.ty + b.h);
-  const DOORS = { botYard: 3, motorYard: 4 }; // factories, and how many rows down their exit strip starts: 4 wide, 2 deep
-  const strip = (x, y) => w.buildings.some((b) => DOORS[b.type] && x >= b.tx && x < b.tx + 4 && y >= b.ty + DOORS[b.type] && y < b.ty + DOORS[b.type] + 2);
+  const DOORS = { botYard: 3, motorYard: 4, heavyYard: 4 }; // factories, and how many rows down their exit strip starts: as wide as they are, 2 deep
+  const strip = (x, y) => w.buildings.some((b) => DOORS[b.type] && x >= b.tx && x < b.tx + b.w && y >= b.ty + DOORS[b.type] && y < b.ty + DOORS[b.type] + 2);
+  if (type === 'deepExtractor') { // in the place of one of its own side's Extractors, or anywhere one could go
+    return w.buildings.some((b) => b.type === 'extractor' && b.team === 0 && b.tx === tx && b.ty === ty && b.built === 1) || mayPlace(w, 'extractor', tx, ty);
+  }
   const on = (list, x, y) => list.some((p) => Math.abs(p.tx - x) < 1 && Math.abs(p.ty - y) < 1);
   let dug = false;
   for (let y = ty; y < ty + def.h; y++) {
@@ -173,8 +178,8 @@ function mayPlace(w, type, tx, ty) {
   if ((type === 'extractor' || type === 'geo') && !dug) return false;
   if (DOORS[type]) {
     for (let y = ty + DOORS[type]; y < ty + DOORS[type] + 2; y++) {
-      for (let x = tx; x < tx + 4; x++) {
-        if (y >= map.H || at(x, y) || map.heights[y * map.W + x] < SEA_LEVEL || map.slope[y * map.W + x] > 0.6) return false;
+      for (let x = tx; x < tx + def.w; x++) {
+        if (y >= map.H || x >= map.W || at(x, y) || map.heights[y * map.W + x] < SEA_LEVEL || map.slope[y * map.W + x] > 0.6) return false;
       }
     }
   }
@@ -1101,7 +1106,7 @@ function govern(w, team, rng) {
     const count = (t) => sites.filter((b) => b.type === t).length;
     const left = sites.find((b) => b.built < 1);
     if (left && !prime.orders.length) w.submit({ type: 'help', team, ids: [prime.id], target: left.id });
-    const type = count('extractor') < 2 ? 'extractor' : count('solar') < 2 ? 'solar' : !count('botYard') ? 'botYard' : rng.pick(BUILDING_TYPES);
+    const type = count('extractor') < 2 ? 'extractor' : count('solar') < 2 ? 'solar' : !count('botYard') ? 'botYard' : rng.pick(BUILDING_TYPES.filter((t) => BUILDING_DEFS[t].tier === 1));
     for (let k = 0; k < 30; k++) {
       const at = w.footprintAt(type, s.x + rng.int(-9, 9) * TILE, s.y + rng.int(-9, 9) * TILE);
       if (!w.canPlace(team, type, at.tx, at.ty).ok) continue;

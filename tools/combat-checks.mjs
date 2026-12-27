@@ -233,7 +233,7 @@ export function combatChecks(check) {
   }
 
   // --- Rotary: ramps up, overheats, vents, recovers. ---
-  for (const type of ['chatter', 'riveter', 'drumroll']) {
+  for (const type of ['chatter', 'riveter', 'drumroll', 'millstone']) {
     const wp = UNIT_DEFS[type].weapon, r = wp.rotary, full = 1 / wp.reload;
     const w = arena();
     const u = w.spawnUnit(type, 0, MID - 100, MID, EAST), foe = dummy(w, 'anvil', 1, MID + (wp.arc ? 200 : 60), MID);
@@ -284,7 +284,7 @@ export function combatChecks(check) {
   }
 
   // --- Single against rotary, face to face: who deals more, when. ---
-  for (const [single, rotary, gap] of [['trooper', 'chatter', 120], ['anvil', 'riveter', 150], ['highball', 'drumroll', 500]]) {
+  for (const [single, rotary, gap] of [['trooper', 'chatter', 120], ['anvil', 'riveter', 150], ['highball', 'drumroll', 500], ['slab', 'millstone', 180]]) {
     const N = 20;
     // Damage from what each fires in the first `seconds` after its first shot.
     const duel = (seconds) => {
@@ -411,7 +411,7 @@ function orderChecks(check) {
       check(wp.swingT < 32768 ? (wp.swing < 90 ? hull > 0 : true) : hull === 0, `turret: ${type} hull turned ${hull}`);
       check(Math.abs(angleDiff(u.turret, 16384)) < 1500, `turret: ${type} never came to bear`);
     }
-    check(armed.length === 9, `turret: expected 9 unit types with a gun, saw ${armed.length}`);
+    check(armed.length === 11, `turret: expected 11 unit types with a gun, saw ${armed.length}`);
   }
 
   // Surge Shot: one shot when ordered, ahead of the current orders, then a long wait.

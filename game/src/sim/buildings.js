@@ -59,8 +59,8 @@ export class Plots {
 
   // --- where a building may go ---
 
-  /** The footprint's top-left tile for a cursor at a world point. */
-  footprintAt(type, x, y) {
+  /** The footprint's top-left tile for a cursor at a world point. `team`: whose, for what may replace a building of its own. */
+  footprintAt(type, x, y, team = -1) {
     const def = BUILDING_DEFS[type];
     const fit = (tx, ty) => ({
       tx: Math.min(this.W - def.w, Math.max(0, tx)),
@@ -78,7 +78,7 @@ export class Plots {
         for (let tx = p.tx - def.w + 1; tx <= p.tx; tx++) {
           const at = fit(tx, ty);
           const cx = (at.tx + def.w / 2) * TILE - x, cy = (at.ty + def.h / 2) * TILE - y;
-          const d = cx * cx + cy * cy, ok = this.canPlace(type, at.tx, at.ty).ok;
+          const d = cx * cx + cy * cy, ok = this.canPlace(type, at.tx, at.ty, team).ok;
           if (ok === bestOk ? d < bestD : ok) {
             best = at;
             bestOk = ok;
@@ -93,18 +93,19 @@ export class Plots {
   /**
    * May a building go here? `tiles` has a yes or no for every tile of the
    * footprint, row by row; `strip` the same for its exit strip (empty if it has
-   * none); `why` is the first thing wrong, in words for the player.
+   * none); `why` is the first thing wrong, in words for the player. `old` is the
+   * building of this team's own that would make way for it, or null.
    */
-  canPlace(type, tx, ty) {
+  canPlace(type, tx, ty, team = -1) {
     const def = BUILDING_DEFS[type];
-    if (!def || !Number.isInteger(tx) || !Number.isInteger(ty)) return { ok: false, why: 'No such building', tiles: [], strip: [] };
-    const tiles = [], strip = [];
+    if (!def || !Number.isInteger(tx) || !Number.isInteger(ty)) return { ok: false, why: 'No such building', tiles: [], strip: [], old: null };
+    const tiles = [], strip = [], old = this.makesWay(type, tx, ty, team);
     let why = '';
     if (def.on && !this.sourceUnder(def, tx, ty)) why = def.on === 'deposit' ? 'Needs an Alloy deposit' : 'Needs a geothermal vent';
     const bare = why !== '';
     for (let y = ty; y < ty + def.h; y++) {
       for (let x = tx; x < tx + def.w; x++) {
-        const wrong = this.tileTrouble(x, y, def.on);
+        const wrong = this.tileTrouble(x, y, def.on, old);
         tiles.push(!wrong && !bare);
         why ||= wrong;
       }
@@ -119,14 +120,20 @@ export class Plots {
         }
       }
     }
-    return { ok: why === '', why, tiles, strip };
+    return { ok: why === '', why, tiles, strip, old };
   }
 
-  /** What stops a building using this tile, or ''. `on`: what it is meant to cover, if anything. */
-  tileTrouble(x, y, on) {
+  /** The finished building of this team's own that one of this type may replace, if it stands in exactly this place; or null. */
+  makesWay(type, tx, ty, team) {
+    const { replaces } = BUILDING_DEFS[type], id = replaces ? this.at(tx, ty) : 0, b = id ? this.world.byId.get(id) : null;
+    return b && b.type === replaces && b.team === team && b.tx === tx && b.ty === ty && finished(b) ? b : null;
+  }
+
+  /** What stops a building using this tile, or ''. `on`: what it is meant to cover, if anything. `old`: a building that makes way for it. */
+  tileTrouble(x, y, on, old = null) {
     if (!this.inMap(x, y)) return 'Off the map';
     const { map } = this.world, i = y * this.W + x;
-    if (this.owner[i]) return 'Something is built there';
+    if (this.owner[i] && this.owner[i] !== old?.id) return 'Something is built there';
     if (this.strips[i]) return 'In the way of a factory';
     if (map.heights[i] < SEA_LEVEL) return 'Under water';
     if (map.slope[i] > BUILD_SLOPE) return 'Too steep';
@@ -235,6 +242,7 @@ export class Plots {
       b.target = b.scanAt = 0;
       b.cool = def.weapon.rotary ? 0 : def.weapon.reloadT;
       b.spin = b.heat = b.vent = 0;
+      b.fireAt = null; // what it has been told to shoot: { target, x, y, z }, target 0 for a spot on the ground
     }
     if (def.exit) {
       // Just past the strip, unless that is off the map.

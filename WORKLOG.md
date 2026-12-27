@@ -283,3 +283,25 @@
 - Copied `game/` as it was at 3fe4c14 into the site's `games/heavy-rotation/` (69 files, 838 KB) and played it from there through the
   site's own server: everything loads. Not uploaded, and no card on the Games page yet. Copy it again after any change to `game/`.
 - The site's Games page has a card for it, with a six-barrelled logo, and its About page lists it. Committed in the site's own repository; not uploaded.
+
+## 2026-12-24 to 27 — M5 step 1: tech level 2 and the big guns
+
+- M5 is split in three: this, then fog, radar and jamming, then Isotope. `docs/m5-step1.md` has the rules.
+- New: Advanced Builders, the Heavy Motor Yard (Slab, Millstone, Highball, Drumroll), Limelight, Turnstile, Longreach, Downpour, Deep Extractor
+  and Fusion Plant; turrets take orders; tabs in the build panel; and an opponent that uses all of it.
+- Most of the time went into making it worth it. Going for tech level 2 at the first chance, Hard lost 59 of 60 to itself without. What was wrong, in the
+  order it came out:
+  - It paid for a yard in the middle of a fight. Now it goes when it's ahead, stays home behind more turrets meanwhile, and isn't put off by the first setback.
+  - It wouldn't touch tech level 2 unless it was ahead, not even with a full store: two of them sat on 5,500 Alloy for 15 minutes, to a draw. Now spare
+    Alloy always goes there, and with that the same game ended at 21 minutes.
+  - Given the yard for nothing at 8 minutes it still didn't win more. The heavy tanks were hardly better for their price than Anvils. Slab: 1,500 to 1,800
+    health and 115 to 170 damage; Millstone: 2,100 to 2,600 and 22 to 30; both heavy towers sturdier to match.
+  - Highballs earn three times their price in whole games, behind a front line, though on open ground they lose to nearly everything. It makes more of them.
+  - It never built a big gun on a medium map: from its own side nothing was in reach. Now it goes up to 55% of the way, if its army holds the ground.
+- On maps it wasn't tuned on: Hard against Hard without tech level 2, 32 to 28 on small and 18 to 12 on medium; the same for Normal, 25 to 5; Hard beat Normal 29 to 1 and Normal
+  beat Easy 30 to 0. Normal against itself went 14 to 16, and every game had a winner.
+- Easy stays as Matthew left it: it waits 25 minutes before tech level 2, and its small attacks no longer end with a heavy tank because one stood nearest.
+- Checks: a new part, `t2`. All eight pass. The check on Easy's attacks counted reinforcements as attacks, and missed those still under way at the end. New: `tools/trials.mjs`.
+- Browser: a Deep Extractor over an Extractor, both tabs, orders for turrets, all three factories and the Controls page at 1024×640, Hard against somebody who stands still, and
+  Hard against Hard to 21 minutes. No console errors. The wider build panel covered the end of the Power bar; the bar moves over now.
+- Not heard, and not seen at real speed.

@@ -13,16 +13,17 @@ import { PLAYER_TEAM } from './selection.js';
 const MAX_VOICES = 28;        // one-shot sounds at a time
 const PER_TICK = {
   crack: 3, thump: 2, mortar: 2, rocket: 2, boom: 3, surge: 1, hiss: 1, blast: 1, clank: 2, done: 1, ready: 1, crumble: 2, burst: 3,
-  zap: 3, fizz: 2, strip: 2, mend: 1, weld: 2, gnash: 2, ratchet: 2, emptied: 1, marked: 1,
+  zap: 3, lance: 2, siege: 2, fizz: 2, strip: 2, mend: 1, weld: 2, gnash: 2, ratchet: 2, emptied: 1, marked: 1,
 };
 const GAP_MS = {
   crack: 28, thump: 45, mortar: 60, rocket: 60, boom: 55, surge: 0, hiss: 200, blast: 0,
   clank: 120, done: 150, ready: 150, crumble: 90, burst: 70, tick: 20, settle: 40, deny: 120, warn: 1000,
-  zap: 40, fizz: 45, strip: 90, mend: 300, weld: 260, falter: 1000, gnash: 240, ratchet: 220, emptied: 180, marked: 220,
+  zap: 40, lance: 60, siege: 90, fizz: 45, strip: 90, mend: 300, weld: 260, falter: 1000, gnash: 240, ratchet: 220, emptied: 180, marked: 220,
   alarm: 1000, mayday: 1000, victory: 3000, defeat: 3000, standoff: 3000,
 };
 const WHINES = 5;             // rotary loops at a time
 const QUIET = 0.02;           // don't bother below this
+const FAR_OFF = 0.13;         // a Longreach going off is heard at least this loud, wherever you're looking
 const MASTER = 0.55;
 
 export class Sound {
@@ -89,8 +90,9 @@ export class Sound {
   play(world, cam) {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
     const wanted = {};
-    const want = (kind, x, y, size) => {
+    const want = (kind, x, y, size, least = 0) => {
       const p = this.place(cam, x, y);
+      p.gain = Math.max(least, p.gain);
       const loud = p.gain * (0.5 + 0.5 * size);
       if (loud >= QUIET) (wanted[kind] ??= []).push({ ...p, loud, size });
     };
@@ -103,11 +105,13 @@ export class Sound {
         else if (wp.look === 'mortar') want('mortar', e.x, e.y, wp.rotary ? 0.5 : 1);
         else if (wp.look === 'rocket') want('rocket', e.x, e.y, heavy);
         else if (wp.look === 'pulse') want('zap', e.x, e.y, heavy);
+        else if (wp.look === 'lance') want('lance', e.x, e.y, 0.8);
+        else if (wp.look === 'siege') want('siege', e.x, e.y, wp.rotary ? 0.35 : 1, wp.rotary ? FAR_OFF / 2 : FAR_OFF);
         else want('surge', e.x, e.y, 1);
       } else if (e.type === 'hit') {
         const { splash: s, look } = WEAPONS[e.weapon];
-        if (look === 'pulse') want('fizz', e.x, e.y, 0.5);
-        else if (s && e.what !== 'water') want('boom', e.x, e.y, Math.min(1, s / 60));
+        if (look === 'pulse' || look === 'lance') want('fizz', e.x, e.y, look === 'lance' ? 0.9 : 0.5);
+        else if (s && e.what !== 'water') want('boom', e.x, e.y, Math.min(1, s / 60), look === 'siege' ? FAR_OFF / 2 : 0);
       } else if (e.type === 'death') {
         want(UNIT_DEFS[e.unit].blast ? 'blast' : 'boom', e.x, e.y, Math.min(1, UNIT_DEFS[e.unit].radius / 14));
       } else if (e.type === 'vent') {
@@ -274,6 +278,27 @@ export class Sound {
     this.tone(t, out, 'sine', f * 0.5, 120, 0.18);
     this.hush(t, out, 'highpass', 5200, 2400, 0.8, 0.06, 0.45);
     this.hush(t + 0.05, out, 'bandpass', 1500, 500, 2, 0.13, 0.3, true);
+  }
+
+  /** Limelight: a hard buzz that sags, under a ringing top. */
+  lance(t, s) {
+    const out = this.voice(t, s, 0.34, 0.004, 0.42);
+    if (!out) return;
+    const f = 330 + 30 * Math.random();
+    this.tone(t, out, 'sawtooth', f, 84, 0.3);
+    this.tone(t, out, 'triangle', f * 6.5, f * 2.2, 0.24);
+    this.hush(t, out, 'bandpass', 4200, 900, 1.6, 0.42, 0.4, true);
+  }
+
+  /** A big gun: a crack, a push in the chest, and the roll of it coming back off the hills. */
+  siege(t, s) {
+    const big = s.size, out = this.voice(t, s, 0.55 + 0.4 * big, 0.004, 0.7 + 1.2 * big);
+    if (!out) return;
+    this.hush(t, out, 'highpass', 1800, 700, 0.6, 0.07, 0.5);
+    this.tone(t, out, 'sine', 92 - 30 * big, 24, 0.5 + 0.5 * big);
+    this.tone(t + 0.02, out, 'triangle', 150 - 50 * big, 40, 0.24);
+    if (big > 0.5) this.hush(t + 0.55, out, 'lowpass', 420, 90, 0.7, 1.2, 0.7);
+    this.hush(t, out, 'lowpass', 1500, 70, 0.4, 0.7 + 1.2 * big, 1, true);
   }
 
   /** A pulse landing: fat in a hot pan. */
@@ -541,7 +566,7 @@ export class Sound {
       const fresh = w.id !== s.u.id;
       w.id = s.u.id;
       // Bigger guns turn lower. Pitch climbs with the spin.
-      const base = { chatter: 128, riveter: 88, drumroll: 46, spinnerPost: 74 }[s.u.type] ?? 90;
+      const base = { chatter: 128, riveter: 88, drumroll: 46, spinnerPost: 74, millstone: 62, turnstile: 55, downpour: 34 }[s.u.type] ?? 90;
       const f = base * (0.55 + 2.1 * s.u.spin);
       const lag = fresh ? 0.001 : 0.05;
       w.a.frequency.setTargetAtTime(f, now, lag);

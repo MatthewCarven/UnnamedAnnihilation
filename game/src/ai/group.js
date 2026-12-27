@@ -8,7 +8,7 @@
 import { TILE, TICK_RATE } from '../sim/constants.js';
 import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
 import { apart } from './land.js';
-import { SOFT, near2, nearest, total, worth } from './view.js';
+import { SOFT, soft, near2, nearest, total, worth } from './view.js';
 
 export const PREY_GUARD = 0.5;       // a raid leaves alone what is guarded by more than this share of its own strength
 
@@ -209,7 +209,7 @@ export class Group {
 
   /** What to take down first, the least first: how far off it is, and what they live on counts as nearer. */
   softness(b) {
-    return apart(b, this.at) / (SOFT[BUILDING_DEFS[b.type].role] ?? 1);
+    return apart(b, this.at) / (SOFT[BUILDING_DEFS[b.type].role] ?? soft(BUILDING_DEFS[b.type]));
   }
 
   /** That's done, or not to be had. Somewhere else in the same go, or home? */

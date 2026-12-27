@@ -222,6 +222,8 @@ export class Construction {
       this.clearOff(u.team, inTheWay, tx, ty, def.w, def.h);
       return false;
     }
+    const old = w.plots.makesWay(building, tx, ty, u.team);
+    if (old) this.bringDown([old]);
     const b = w.plots.raise(building, u.team, tx, ty, 0);
     b.hp = siteHealth(def, 0);
     order.kind = 'help';
@@ -313,8 +315,13 @@ export class Construction {
    * shot to pieces first gives nothing, and before anybody works on it again.
    */
   takeDown() {
+    this.bringDown(this.world.scrapping);
+    this.world.scrapping.length = 0;
+  }
+
+  bringDown(list) {
     const w = this.world, gone = [];
-    for (const b of w.scrapping) {
+    for (const b of list) {
       if (b.dead) continue; // or it was in the list twice
       b.dead = true;
       gone.push(b);
@@ -322,7 +329,6 @@ export class Construction {
       w.econ[b.team].alloy += SCRAP_SHARE * def.cost.alloy * b.built * Math.min(1, b.hp / siteHealth(def, b.built));
       w.events.push({ type: 'scrapped', id: b.id, team: b.team, building: b.type, x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, built: b.built });
     }
-    w.scrapping.length = 0;
     if (gone.length) w.plots.clear(gone);
   }
 

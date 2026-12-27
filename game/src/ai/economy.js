@@ -11,12 +11,28 @@ import { TILE, TICK_RATE } from '../sim/constants.js';
 import { BUILDING_DEFS, UNIT_DEFS, START_ROOM } from '../sim/defs.js';
 import { defOf, edgeDist2, finished } from '../sim/common.js';
 import { apart } from './land.js';
-import { near2, total, worth } from './view.js';
+import { EDGE, advanced, near2, total, worth } from './view.js';
+import { shelling } from './bigguns.js';
 
 const POWER_EACH = 6.5;      // Power a second it takes to spend one Alloy a second
 const KEEPS_UP = 0.8;        // with less than this share of the Power it takes, more Alloy is no use yet
 const SAVING = 12;           // seconds of income to count on when starting something
 const YARD_EATS = 5.5;       // Alloy a second a busy factory uses
+const HEAVY_EATS = 9.6;      // and a Heavy Motor Yard
+const DEEP_AT_ONCE = 2;      // Extractors being replaced at any one time: each digs nothing until it's done
+const FUSION_FROM = 110;     // with less use for Power than this, Solar Arrays will do...
+const FUSION_INCOME = 35;    // ...and with less Alloy a second, there are better things to spend it on
+const MASTER_FEEDS = 40;     // Alloy a second that keeps one Advanced Builder busy
+const ARMY_FIRST = 3;        // no tech level 2 with an army smaller than so many times the least it attacks with
+const RESOLVE = 0.8;         // once there's an Advanced Builder, it goes on with this share of the army it took to start
+const SETTLES = 240 * TICK_RATE; // it stays home that long at most...
+const HEAVIES_FIRST = 2;     // ...or until there are so many heavy tanks...
+const SETTLING_GUNS = 2;     // ...with so many more turrets
+const SIEGE_INCOME = 26;     // Alloy a second that it takes to think of a big gun
+const SIEGE_PRIZE = 2500;    // and what there must be for it to shoot at
+const SIEGE_SHARE = 0.6;     // no further than this share of the way to the enemy
+const SIEGE_CARE = 1.5;      // and it takes so much more than what's about to keep it safe
+const MASTER_WORK = 25;      // what only an Advanced Builder can do is so much more urgent to it than anything else
 const OPENING_ENDS = 300 * TICK_RATE; // whatever is missing from the opening by then has had its chance
 const PRIME_REACH = 26;      // tiles by the way from home that the Prime goes for a job
 const WALK_COST = 0.7;       // urgency lost for each second of walking
@@ -48,13 +64,14 @@ export class Economy {
   /** What comes in a second when nothing unusual is going on: average wind, no wrecks; sites count as finished. */
   measure() {
     const { world: w, team } = this, { me } = this.mind.view, { wind } = w.map;
-    let alloy = 0, power = 0, guns = 0;
+    let alloy = 0, power = 0, guns = 0, big = 0;
     const owed = { alloy: 0, power: 0 };
     for (const b of me.buildings) {
       const def = BUILDING_DEFS[b.type];
       alloy += def.makes.alloy * (b.richness || 1) * (1 + (b.bonus.extractorAlloy ?? 0));
       power += (def.makes.power + (def.wind * (wind.min + wind.max)) / 2) * (1 + (b.bonus.generatorPower ?? 0));
-      if (def.weapon) guns++;
+      if (def.weapon?.siege) big += def.weapon.powerT * TICK_RATE * 0.8; // they never stop
+      else if (def.weapon) guns++;
       owed.alloy += def.cost.alloy * (1 - b.built);
       owed.power += def.cost.power * (1 - b.built);
     }
@@ -68,7 +85,7 @@ export class Economy {
     }
     this.income = { alloy, power };
     this.owed = owed;
-    this.needPower = alloy * POWER_EACH + guns * 3;
+    this.needPower = alloy * POWER_EACH + guns * 3 + big;
     const e = w.econ[team];
     this.rich = e.alloy > 0.6 * e.alloyMax;
     this.poor = e.alloy < 60;
@@ -77,13 +94,24 @@ export class Economy {
     // Our buildings of a type, and those a builder is on the way to put up.
     this.has = { ...this.mind.view.count };
     for (const u of me.builders) if (u.orders[0]?.kind === 'build') this.has[u.orders[0].building] = (this.has[u.orders[0].building] ?? 0) + 1;
+    this.digs = (this.has.extractor ?? 0) + (this.has.deepExtractor ?? 0);
+    this.masters = me.builders.some(advanced);
+    // While the first of tech level 2 goes up there's less for the army: it stays home, behind more turrets, until there's something to show for it.
+    if (!this.masters) this.mastersSince = w.tick;
+    this.settling = this.masters && w.tick - this.mastersSince < SETTLES && me.fighters.filter((u) => EDGE[u.type]).length < HEAVIES_FIRST;
+    // Tech level 2 pays for itself in minutes, not at once: only for whoever can hold out that long, or has more Alloy
+    // than he knows what to do with. And what has been begun isn't dropped at the first setback.
+    const { view: { power: army }, skill } = this.mind, resolve = this.masters ? RESOLVE : 1;
+    this.spare = this.rich && skill.savvy;
+    this.safe = !this.pressed() && (this.spare || army.mine >= resolve * Math.max(ARMY_FIRST * skill.force, skill.lead * army.theirs));
   }
 
   /** Could we pay for this before long? */
   affords(type) {
-    const { alloy, power } = BUILDING_DEFS[type].cost, e = this.stock, { income, owed } = this;
-    return e.alloy + income.alloy * SAVING - owed.alloy >= alloy * 0.6 &&
-      (!power || e.power + income.power * SAVING - owed.power >= power * 0.6);
+    const { cost: { alloy, power }, tier, work } = BUILDING_DEFS[type], e = this.stock, { income, owed } = this;
+    const saving = tier > 1 ? Math.max(SAVING, work / 2) : SAVING; // big things are paid for as they go up
+    return e.alloy + income.alloy * saving - owed.alloy >= alloy * 0.6 &&
+      (!power || e.power + income.power * saving - owed.power >= power * 0.6);
   }
 
   plan() {
@@ -95,6 +123,11 @@ export class Economy {
     this.digWants();
     this.powerWants();
     if (!opening) this.yardWants();
+    if (this.masters && this.safe) {
+      this.deepWants();
+      this.heavyWants();
+      this.siegeWants();
+    }
     this.storeWants();
     this.gunWants();
     this.mendWants();
@@ -104,6 +137,7 @@ export class Economy {
   /** Something to put up. `at` is roughly where; `place` finds the exact spot when somebody is to go there. */
   wantBuilding(type, urgency, at, place) {
     if (urgency <= 0 || (this.nowhere[type] ?? 0) > this.world.tick || !this.affords(type)) return;
+    if (BUILDING_DEFS[type].tier > 1 && !this.masters) return;
     this.wants.push({ urgency, at, type, place });
   }
 
@@ -125,9 +159,9 @@ export class Economy {
     let left = 0;
     for (const type of this.mind.temper.opening) {
       seen[type] = (seen[type] ?? 0) + 1;
-      if (seen[type] <= (this.has[type] ?? 0) || (this.nowhere[type] ?? 0) > this.world.tick) continue;
+      if (seen[type] <= (type === 'extractor' ? this.digs : this.has[type] ?? 0) || (this.nowhere[type] ?? 0) > this.world.tick) continue;
       if (type === 'extractor') {
-        const d = this.freeDeposits()[seen.extractor - (this.has.extractor ?? 0) - 1];
+        const d = this.freeDeposits()[seen.extractor - this.digs - 1];
         if (!d) continue;
         this.wantDig(d, 100 - 6 * left);
       } else {
@@ -167,7 +201,7 @@ export class Economy {
   }
 
   digWants() {
-    if ((this.has.extractor ?? 0) >= (this.mind.skill.digs * this.greed() * this.land.W) / SMALL) return;
+    if (this.digs >= (this.mind.skill.digs * this.greed() * this.land.W) / SMALL) return;
     const short = this.income.power < KEEPS_UP * this.needPower || this.dark;
     this.freeDeposits().slice(0, 6).forEach((d, k) => this.wantDig(d, (short ? 62 : 84) + 10 * (d.p.richness - 1) - 2 * k));
   }
@@ -178,6 +212,44 @@ export class Economy {
       if (!spot) this.dropped.set(d.p, this.world.tick + NOWHERE_TICKS);
       return spot;
     });
+  }
+
+  /** Extractors to replace with Deep ones, the richest first. */
+  deepWants() {
+    const { view, places } = this.mind, { me } = view, { byId } = this.world;
+    const busy = me.sites.filter((b) => b.type === 'deepExtractor').length + me.builders.filter((u) => u.orders[0]?.building === 'deepExtractor').length;
+    if (busy >= DEEP_AT_ONCE) return;
+    const short = this.income.power < KEEPS_UP * this.needPower || this.dark, spoken = new Set(me.builders.map((u) => u.orders[0]).filter((o) => o?.kind === 'build').map((o) => `${o.tx},${o.ty}`));
+    const list = me.buildings.filter((b) => b.type === 'extractor' && finished(b) && !spoken.has(`${b.tx},${b.ty}`) && !view.risky(b.x, b.y, 1.2));
+    list.sort((a, b) => (b.richness || 1) - (a.richness || 1) || a.id - b.id).slice(0, 4).forEach((b, k) => {
+      this.wantBuilding('deepExtractor', (short ? 34 : 66) + 10 * ((b.richness || 1) - 1) - 2 * k, b,
+        (u) => (byId.has(b.id) && places.canReach('deepExtractor', b.tx, b.ty, u) ? { tx: b.tx, ty: b.ty } : null));
+    });
+  }
+
+  /** Heavy Motor Yards, as many as there's Alloy for. The first is what all this was for. */
+  heavyWants() {
+    const { skill } = this.mind, has = this.has.heavyYard ?? 0;
+    if (!this.land.linked.vehicle || has >= Math.floor(skill.heavy * this.greed()) + (this.spare ? 1 : 0) || this.income.alloy < (has + 1) * HEAVY_EATS * 1.25) return;
+    this.wantBuilding('heavyYard', has ? 60 : 84, this.land.home, (u) => this.placeFor('heavyYard', u));
+  }
+
+  /** A Longreach, then a Downpour: near enough to the enemy's base to hit it, and no nearer. */
+  siegeWants() {
+    const { skill, view } = this.mind, { land } = this, has = (this.has.longreach ?? 0) + (this.has.downpour ?? 0);
+    if (has >= Math.floor(skill.siege * this.greed()) || !this.has.heavyYard || this.income.alloy < SIEGE_INCOME || this.income.power < this.needPower) return;
+    const type = has % 2 ? 'downpour' : 'longreach', { weapon } = BUILDING_DEFS[type];
+    // Along the road, or beside something of ours out in the field: wherever there's most to hit.
+    const spots = [0.06, 0.13, 0.2, 0.27, 0.34, 0.41, 0.48, 0.55].map((share) => land.onRoad(land.road.length * share));
+    for (const b of view.me.buildings) if (BUILDING_DEFS[b.type].role === 'extractor' && finished(b)) spots.push(b);
+    let best = null, most = SIEGE_PRIZE;
+    for (const at of spots) {
+      const { all } = shelling(view, weapon, at.x, at.y);
+      if (all <= most || land.share(at.x, at.y) > SIEGE_SHARE || view.risky(at.x, at.y, SIEGE_CARE)) continue;
+      most = all;
+      best = at;
+    }
+    if (best) this.wantBuilding(type, 58, best, (u) => this.placeIn(type, u, [best, 9]));
   }
 
   powerWants() {
@@ -195,6 +267,8 @@ export class Economy {
         return spot;
       });
     }
+    // It takes a lot of Power to put up, too: a way to stay ahead, not a way out of the dark.
+    if (this.needPower > FUSION_FROM && this.income.alloy >= FUSION_INCOME && !this.dark && this.safe && e.power > 0.4 * e.powerMax && this.income.power > 0.8 * this.needPower) this.wantBuilding('fusionPlant', urgency + 12, this.land.home, (u) => this.placeFor('fusionPlant', u));
     const type = this.generator();
     this.wantBuilding(type, urgency, this.land.home, (u) => this.placeFor(type, u));
     if (urgency > 60) this.wantBuilding(type, urgency - 20, this.land.home, (u) => this.placeFor(type, u));
@@ -215,7 +289,7 @@ export class Economy {
   /** How many factories the income feeds, on top of what goes into the base. */
   yardsWanted() {
     const { skill } = this.mind;
-    return Math.min(Math.floor(skill.yards * this.greed()), Math.max(1, Math.floor((this.income.alloy * 0.85) / YARD_EATS + (this.rich ? 1 + this.stock.alloy / PILE : 0))));
+    return Math.min(Math.floor(skill.yards * this.greed()), Math.max(1, Math.floor((this.income.alloy * 0.85 - (this.has.heavyYard ?? 0) * HEAVY_EATS) / YARD_EATS + (this.rich ? 1 + this.stock.alloy / PILE : 0))));
   }
 
   yardWants() {
@@ -243,20 +317,22 @@ export class Economy {
   gunWants() {
     const { skill, temper, view } = this.mind, { me } = view, { income } = this;
     if (!me.yards.length || (this.dark && !this.rich)) return;
-    const guns = [...me.guns, ...me.sites.filter((b) => BUILDING_DEFS[b.type].weapon)];
+    const guns = [...me.guns, ...me.sites].filter((b) => BUILDING_DEFS[b.type].weapon && !BUILDING_DEFS[b.type].weapon.siege);
     const pressed = view.bands.some((b) => b.gap < 700);
     const home = guns.filter((b) => apart(b, this.land.home) < 20 * TILE).length;
-    const wanted = Math.min(skill.guns * temper.guns, (income.alloy / 7) * temper.guns + (this.rich ? home + 1 : 0), 12);
+    const wanted = Math.min(skill.guns * temper.guns, (income.alloy / 7) * temper.guns + (this.rich ? home + 1 : 0), 12) + (this.settling ? SETTLING_GUNS : 0);
     if (home < wanted) {
       const k = home;
-      this.wantBuilding(this.gunFor(k), pressed ? 66 : 42, this.land.home, (u) => {
-        const aside = (k % 2 ? 1 : -1) * (3 + 2 * Math.floor(k / 2));
-        return this.placeNear(this.gunFor(k), this.mind.places.from(9, aside), 7, u);
-      });
+      for (const [type, urgency] of [[this.gunFor(k), 42], [k % 3 === 1 ? 'turnstile' : 'limelight', 44]]) { // the better one, for whoever can put it up
+        this.wantBuilding(type, urgency + (pressed ? 24 : 0), this.land.home, (u) => {
+          const aside = (k % 2 ? 1 : -1) * (3 + 2 * Math.floor(k / 2));
+          return this.placeNear(type, this.mind.places.from(9, aside), 7, u);
+        });
+      }
     }
     if (!skill.posts || income.alloy < 9) return;
     for (const b of me.buildings) {
-      if (b.type !== 'extractor' || !finished(b) || this.land.distance(b.x + b.w * TILE, b.y) < 16 * TILE) continue;
+      if (BUILDING_DEFS[b.type].role !== 'extractor' || !finished(b) || this.land.distance(b.x + b.w * TILE, b.y) < 16 * TILE) continue;
       if (guns.some((g) => near2(g, b.x, b.y) < 400 * 400) || view.risky(b.x, b.y)) continue;
       const type = this.gunFor(guns.length);
       this.wantBuilding(type, 40, b, (u) => this.placeNear(type, this.mind.places.from(3, 0, b), 5, u));
@@ -301,7 +377,9 @@ export class Economy {
   placeFor(type, u) {
     const { places, view } = this.mind, def = BUILDING_DEFS[type], { home } = this.land;
     // Factories to one side and then the other, so the way to the front stays open.
-    const side = ((this.has.botYard ?? 0) + (this.has.motorYard ?? 0)) % 2 ? 1 : -1;
+    const side = ((this.has.botYard ?? 0) + (this.has.motorYard ?? 0) + (this.has.heavyYard ?? 0)) % 2 ? 1 : -1;
+    // A Fusion Plant takes everything near it along when it goes: out at the back, on its own.
+    if (type === 'fusionPlant') return this.placeIn(type, u, [places.from(-12, 7 * side), 15], [home, FURTHER]);
     if (def.builds) {
       // The first one goes wherever there is room, however far: without a factory nothing else matters.
       return this.placeIn(type, u, [places.from(-1, 8 * side), 18], [places.from(-1, -8 * side), 18], [home, view.me.yards.length ? FURTHER : 45]);
@@ -362,7 +440,7 @@ export class Economy {
   employ(u) {
     const def = UNIT_DEFS[u.type], busy = u.orders.length > 0;
     const ranked = this.wants
-      .map((want, k) => ({ want, k, score: want.urgency - (WALK_COST * Math.max(0, apart(u, want.at) - def.buildRange)) / def.speed }))
+      .map((want, k) => ({ want, k, score: want.urgency + (want.type && BUILDING_DEFS[want.type].tier > 1 ? MASTER_WORK : 0) - (WALK_COST * Math.max(0, apart(u, want.at) - def.buildRange)) / def.speed }))
       .filter(({ want, score }) => score > (busy ? HELP_BELOW : 0) && this.mayGo(u, want))
       .sort((a, b) => b.score - a.score || a.k - b.k);
     for (const { want } of ranked.slice(0, 4)) {
@@ -375,7 +453,7 @@ export class Economy {
 
   /** Is this somewhere for this builder to go? The Prime stays near home. */
   mayGo(u, want) {
-    if (want.target === u.id) return false;
+    if (want.target === u.id || (want.type && !UNIT_DEFS[u.type].builds.includes(want.type))) return false;
     if (u.type !== 'prime') return true;
     const { at } = want;
     return apart(at, this.land.home) < 9 * TILE || (this.land.distance(at.x, at.y) < PRIME_REACH * TILE && this.land.share(at.x, at.y) < 0.4 && this.mind.view.theirs(at.x, at.y, 900) === 0);
@@ -441,6 +519,14 @@ export class Economy {
   buildersWanted() {
     const { skill } = this.mind, work = 1 + this.freeDeposits().length / 2.5 + this.income.alloy / 9;
     return Math.min(skill.builders, Math.max(1, Math.round(work)));
+  }
+
+  /** How many Advanced Builders: none until it's time for tech level 2, and then more as there's more to spend. */
+  mastersWanted() {
+    const { skill } = this.mind;
+    if (this.world.tick < skill.techAt || (this.income.alloy < skill.tech && !this.spare) || !this.safe) return 0;
+    if (!this.masters && this.mind.army.winning()) return 0; // no time for that now
+    return Math.min(skill.masters, 1 + Math.floor(this.income.alloy / MASTER_FEEDS));
   }
 
   /** Is what we own worth less in a fight than what's coming for it? */

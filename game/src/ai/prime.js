@@ -32,6 +32,7 @@ export class PrimeMind {
     }
     // Somebody who can shoot at it, or is just about to?
     const near = [...view.foe.fighters, ...view.foe.guns].some((o) => {
+      if (defOf(o).weapon.siege) return false; // there's no staying out of that either
       const r = Math.min(RANGE_MOST, defOf(o).weapon.range) + skill.shy;
       return !o.dead && near2(o, p.x, p.y) < r * r;
     });

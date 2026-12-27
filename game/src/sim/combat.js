@@ -45,6 +45,7 @@ const LOS_STEP = 10;              // world units between line-of-sight samples
 const SHOT_STEP = 9;              // and between terrain samples along a shot's path
 const OVERFLY = 1.2;              // a direct shot that hits nothing goes this far past its range
 const RIM = 0.2;                  // share of splash damage left at the rim
+const SIEGE_UNITS = 2;            // for a siege gun a unit counts as this many times as far off as a building, and more when it moves
 const STEADY_SPEED = 0.05;        // slower than this (per tick) counts as standing still
 
 const isWall = (t) => t.kind === 'building' && BUILDING_DEFS[t.type].role === 'wall';
@@ -186,15 +187,43 @@ export class Combat {
   /** Point the gun at a target, or home, and shoot if it bears. A turret picks its target here, and leaves its gun where it was after. */
   engage(u, wp, t, standing) {
     const turret = u.kind === 'building';
-    if (turret) t = this.autoTarget(u, wp, null);
+    let spot = null;
+    if (turret) {
+      t = this.toldTo(u, wp);
+      if (!t && u.fireAt && !u.fireAt.target) spot = u.fireAt;
+      else t ??= this.autoTarget(u, wp, null);
+    }
     let aimed = false;
-    if (t) {
-      this.aimAt(u, wp, t);
+    if (t || spot) {
+      if (t) this.aimAt(u, wp, t);
+      else this.aimAtPoint(u, spot.x, spot.y, spot.z);
       aimed = this.traverse(u, wp, this.aim.angle, standing);
     } else if (!turret) {
       this.traverse(u, wp, u.angle, false);
     }
     this.trigger(u, wp, aimed && (!wp.steady || turret || u.speed <= STEADY_SPEED));
+  }
+
+  /** The target a turret has been given, if it can be hit just now. With one that's gone, the order is over. */
+  toldTo(b, wp) {
+    if (!b.fireAt) return null;
+    const { target } = b.fireAt, foe = target ? this.world.byId.get(target) : null;
+    if (!foe) {
+      b.target = 0;
+      if (target) b.fireAt = null;
+      return null;
+    }
+    if (!this.canHit(b, wp, foe)) return null;
+    b.target = foe.id;
+    return foe;
+  }
+
+  /** Could a turret ever hit a building (by its id), or a spot on the ground? Units come and go, so of them: yes. */
+  inReach(b, target, x, y) {
+    const wp = BUILDING_DEFS[b.type].weapon, foe = target ? this.world.byId.get(target) : null;
+    if (foe) return foe.kind === 'unit' || this.canHit(b, wp, foe);
+    const ground = groundZ(this.world.map, x, y);
+    return !target && !!wp.arc && this.canReach(b, wp, x, y, ground, ground, 0, 1);
   }
 
   /**
@@ -381,13 +410,15 @@ export class Combat {
           // Under way, a gun that can't turn all the way round only looks where it can point.
           if (limited && Math.abs(angleDiff(u.angle, atan2(dy, dx))) > wp.swingT) continue;
           if (wp.vs) s /= wp.vs[od.cls] ?? 1;
-          if (wp.arc) s *= 1 + o.speed * 0.2; // shells are slow: prefer what stands still
+          if (wp.siege) s *= SIEGE_UNITS * (1 + o.speed);
+          else if (wp.arc) s *= 1 + o.speed * 0.2; // shells are slow: prefer what stands still
           if (o === current) s *= KEEP_TARGET;
           n = this.shortlist(o, s, n);
         }
       }
     }
     n = this.listBuildings(this.turrets, u, wp, limited, current, n);
+    if (wp.siege) n = this.listBuildings(this.others, u, wp, limited, current, n); // to a siege gun a building is a building
     for (let k = 0; k < n; k++) if (this.canHit(u, wp, best[k])) return best[k];
 
     // Nobody who shoots back: a building, then. A Barricade only for want of anything better to do.

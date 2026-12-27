@@ -69,6 +69,21 @@ function makeSprites() {
 const [MENDED, RECLAIMED, SALVAGED] = ['repair', 'reclaim', 'salvage'].map((task) => [1, 3, 5].map((k) => parseInt(TASK_COLORS[task].slice(k, k + 2), 16)).join(','));
 const rand = (a, b) => hash2i(a, b, 4242) / 4294967296; // looks only
 
+/** A Limelight's beam, from the gun to where it has got to: an edge in the team's colour (none once it's fading), yellow, and a white core. */
+function drawBeam(ctx, x0, y0, x1, y1, p, width, strength) {
+  ctx.lineCap = 'round';
+  for (const [w, colour] of [[4.4, p ? `${p.base}66` : 'rgba(255,214,110,0.22)'], [2.1, 'rgba(255,222,120,0.85)'], [1, '#ffffff']]) {
+    ctx.globalAlpha = strength;
+    ctx.lineWidth = width * w;
+    ctx.strokeStyle = colour;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
 export class Effects {
   constructor() {
     if (!sprites.flash) makeSprites();
@@ -79,6 +94,7 @@ export class Effects {
     this.bits = [];       // { kind, x, y, t, life, size, ... }
     this.scorch = [];
     this.landing = [];    // shots that ended on the last tick: drawn up to where they hit
+    this.beams = new Map(); // a Limelight's shot -> where it left the gun: it's drawn as a beam from there
     this.kick = new Map();  // unit id -> time of its last shot
     this.phase = new Map(); // rotary gun's id -> { a, prev }: how far its barrels have turned
     this.wind = { a: 0, prev: 0 }; // how far every wind rotor has turned: they share one wind
@@ -101,7 +117,9 @@ export class Effects {
     for (const e of world.events) {
       if (e.type === 'shot') this.shot(e, now);
       else if (e.type === 'hit') {
-        this.landing.push(e);
+        const from = this.beams.get(e.shot);
+        this.landing.push(from ? { ...e, from } : e);
+        if (from) this.beam(e, from, now + e.f * TICK_MS);
         this.hit(world, e, now + e.f * TICK_MS);
       } else if (e.type === 'death') this.death(e, now + TICK_MS);
       else if (e.type === 'collapse') this.collapse(e, now + TICK_MS);
@@ -115,6 +133,11 @@ export class Effects {
       else if (e.type === 'vent') {
         for (let k = 0; k < 7; k++) this.add('steam', e.x, e.y, now + k * 230, 900, 9 + 5 * rand(this.n, 1), { vx: (rand(this.n, 2) - 0.5) * 16, vy: -18 - 10 * rand(this.n, 3) });
       }
+    }
+    for (const p of world.shots) { // a Longreach's shell leaves a trail across the sky
+      if (!p.wp.siege || p.wp.rotary) continue;
+      const up = Math.max(0, p.z - groundZ(world.map, p.x, p.y) - FLAT_Z) * LIFT;
+      this.add('smoke', p.x, p.y - up, now + TICK_MS, 700, 7, { fade: 0.4 });
     }
     // Barrels turn with the spin; the angle is ours alone.
     for (const u of world.entities) this.roll(u, UNIT_DEFS[u.type].weapon);
@@ -146,15 +169,40 @@ export class Effects {
     const wp = WEAPONS[e.weapon];
     this.kick.set(e.id, now);
     const v = Math.sqrt(e.vx * e.vx + e.vy * e.vy) || 1, dx = e.vx / v, dy = e.vy / v;
-    const big = { bullet: 7, shell: 13, mortar: 20, rocket: 11, surge: 34, pulse: 15 }[wp.look] ?? 9;
-    const kind = wp.look === 'surge' || wp.look === 'pulse' ? wp.look : 'flash';
-    this.add(kind, e.x + dx * big * 0.3, e.y + dy * big * 0.3, now, { surge: 260, pulse: 130 }[wp.look] ?? 75, big, { dx, dy });
+    const big = { bullet: 7 + (wp.damage > 12 ? 4 : 0), shell: wp.damage > 80 ? 20 : 13, mortar: 20, rocket: 11, surge: 34, pulse: 15, lance: 22, siege: wp.rotary ? 34 : 62 }[wp.look] ?? 9;
+    const kind = { surge: 'surge', pulse: 'pulse', lance: 'pulse' }[wp.look] ?? 'flash';
+    this.add(kind, e.x + dx * big * 0.3, e.y + dy * big * 0.3, now, { surge: 260, pulse: 130, lance: 200, siege: 170 }[wp.look] ?? 75, big, { dx, dy });
+    if (wp.look === 'lance') this.beams.set(e.shot, { x: e.x, y: e.y });
+    if (wp.look === 'siege') this.blast(e, dx, dy, now, wp.rotary ? 0.45 : 1);
     if (wp.look === 'mortar' || wp.look === 'rocket') {
       const back = wp.look === 'rocket' ? -1 : 1; // rockets blow out behind
       for (let k = 0; k < 3; k++) {
         this.add('smoke', e.x + dx * back * 8, e.y + dy * back * 8, now, 800 + 300 * k, 12, { vx: dx * back * (26 + 14 * k), vy: dy * back * (26 + 14 * k), fade: 0.5 });
       }
     }
+  }
+
+  /** A big gun going off: fire at the muzzle, smoke out ahead of it, and dust thrown up all round the gun. */
+  blast(e, dx, dy, now, size) {
+    const seed = this.n, puffs = Math.round(9 * size) + 1, ox = e.x - dx * 46, oy = e.y - dy * 46; // the middle of the gun
+    this.add('fire', e.x + dx * 12, e.y + dy * 12, now, 260, 30 * size);
+    for (let k = 0; k < puffs; k++) {
+      const a = (rand(seed, k) - 0.5) * 1.1, c = Math.cos(a), q = Math.sin(a), v = (50 + 110 * rand(seed, k + 20)) * size, x = dx * c - dy * q, y = dy * c + dx * q;
+      this.add('smoke', e.x + dx * 8, e.y + dy * 8, now + 40 * rand(seed, k + 40), 1100 + 900 * rand(seed, k + 60) * size, 17 + 12 * size, { vx: x * v, vy: y * v - 8, fade: 0.6 });
+    }
+    if (size < 1) return;
+    this.add('ring', ox, oy, now, 420, 95, { colour: '214,200,172', width: 4 });
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * TAU, x = Math.cos(a), y = Math.sin(a);
+      this.add('dust', ox + x * 46, oy + y * 46, now + 30, 900 + 400 * rand(seed, k + 80), 19, { vx: x * 52, vy: y * 52, fade: 0.5 });
+    }
+  }
+
+  /** What is left of a beam once it has landed: it fades where it was. */
+  beam(e, from, at) {
+    this.beams.delete(e.shot);
+    const dx = e.x - from.x, dy = e.y - from.y;
+    this.add('beam', (e.x + from.x) / 2, (e.y + from.y) / 2, at, 260, Math.hypot(dx, dy) / 2, { from, to: { x: e.x, y: e.y }, team: e.team ?? 0 });
   }
 
   hit(world, e, at) {
@@ -171,18 +219,26 @@ export class Effects {
       this.add('ring', x, y, at, 600, 8 + wp.splash * 0.7, { colour: '225,240,250', width: 1.6 });
       return;
     }
-    if (wp.look === 'pulse') {
+    if (wp.look === 'pulse' || wp.look === 'lance') {
       // A white-hot spot, a thin ring, and sparks thrown back the way it came.
-      const back = Math.atan2(e.py - y, e.px - x);
-      this.add('pulse', x, y, at, 240, 17);
-      this.add('ring', x, y, at, 260, 15, { colour: '255,236,160', width: 2.4 });
-      for (let k = 0; k < 6; k++) this.add('spark', x, y, at, 190 + 170 * rand(seed, k), 0, { ang: back + (rand(seed, k + 9) - 0.5) * 2.6, speed: 100 + 130 * rand(seed, k + 5), colour: 0 });
+      const back = Math.atan2(e.py - y, e.px - x), heavy = wp.look === 'lance';
+      this.add('pulse', x, y, at, heavy ? 340 : 240, heavy ? 30 : 17);
+      this.add('ring', x, y, at, heavy ? 340 : 260, heavy ? 25 : 15, { colour: '255,236,160', width: heavy ? 3.4 : 2.4 });
+      for (let k = 0; k < (heavy ? 12 : 6); k++) this.add('spark', x, y, at, 190 + 170 * rand(seed, k), 0, { ang: back + (rand(seed, k + 9) - 0.5) * 2.6, speed: 100 + 130 * rand(seed, k + 5), colour: 0 });
       if (e.what === 'ground') this.mark(x, y, 8, at);
       return;
     }
     if (wp.splash) {
       const s = wp.splash;
       this.boom(x, y, at, s * 0.95);
+      if (wp.siege) { // and earth thrown up round it
+        const n = wp.rotary ? 6 : 14;
+        this.add('ring', x, y, at, 460, s, { colour: '255,226,170', width: wp.rotary ? 3 : 6 });
+        for (let k = 0; k < n; k++) {
+          const a = (k / n) * TAU + rand(seed, k + 90), v = s * (0.5 + 0.6 * rand(seed, k + 110));
+          this.add('dust', x, y, at + 40, 1000 + 700 * rand(seed, k + 130), 20 + s * 0.08, { vx: Math.cos(a) * v, vy: Math.sin(a) * v - 10, fade: 0.6 });
+        }
+      }
       if (e.what === 'ground') this.mark(x, y, s * 0.6, at);
       return;
     }
@@ -418,23 +474,30 @@ export class Effects {
     const px = 1 / v.z, map = world.map;
     const thin = Math.max(1, 1.1 * dpr * px), fat = Math.max(1.8, 1.8 * dpr * px);
     const layers = {}; // look + team -> list of segments
-    const lobbed = [], orbs = [];
-    const put = (wp, team, x, y, z, vx, vy) => {
-      if (x < v.x0 - 60 || x > v.x1 + 60 || y < v.y0 - 200 || y > v.y1 + 60) return;
-      if (wp.look === 'mortar') lobbed.push([x, y, Math.max(0, z - groundZ(map, x, y) - FLAT_Z) * LIFT, team, wp]);
+    const lobbed = [], orbs = [], beams = [];
+    const put = (wp, team, x, y, z, vx, vy, from) => {
+      if (from) {
+        beams.push([from.x, from.y, x, y, team]);
+        return;
+      }
+      if (x < v.x0 - 60 || x > v.x1 + 60 || y < v.y0 - 60) return;
+      const up = wp.arc ? Math.max(0, z - groundZ(map, x, y) - FLAT_Z) * LIFT : 0;
+      if (y - up > v.y1 + 60) return;
+      if (wp.arc) lobbed.push([x, y, up, team, wp]);
       else if (wp.look === 'surge') orbs.push([x, y, vx, vy]);
       else (layers[wp.look + team] ??= []).push(x, y, vx, vy);
     };
     for (const p of world.shots) {
       const x = p.prevX + (p.x - p.prevX) * alpha, y = p.prevY + (p.y - p.prevY) * alpha, z = p.prevZ + (p.z - p.prevZ) * alpha;
-      put(p.wp, p.team, x, y, z, p.x - p.prevX, p.y - p.prevY);
+      put(p.wp, p.team, x, y, z, p.x - p.prevX, p.y - p.prevY, this.beams.get(p.id));
     }
     for (const e of this.landing) {
       if (alpha >= e.f) continue;
       const k = alpha / e.f;
       const step = 1 / Math.max(0.05, e.f);
-      put(WEAPONS[e.weapon], e.team ?? 0, e.px + (e.x - e.px) * k, e.py + (e.y - e.py) * k, e.pz + (e.z - e.pz) * k, (e.x - e.px) * step, (e.y - e.py) * step);
+      put(WEAPONS[e.weapon], e.team ?? 0, e.px + (e.x - e.px) * k, e.py + (e.y - e.py) * k, e.pz + (e.z - e.pz) * k, (e.x - e.px) * step, (e.y - e.py) * step, e.from);
     }
+    for (const [x0, y0, x1, y1, team] of beams) drawBeam(ctx, x0, y0, x1, y1, palettes[team], fat, 1);
 
     ctx.lineCap = 'round';
     const streak = (list, len, width, colour, from = 0) => {
@@ -540,6 +603,9 @@ export class Effects {
           ctx.beginPath();
           ctx.arc(b.x, b.y, b.size * (0.15 + 0.85 * Math.sqrt(k)), 0, TAU);
           ctx.stroke();
+          break;
+        case 'beam':
+          drawBeam(ctx, b.from.x, b.from.y, b.to.x, b.to.y, null, Math.max(1.8, 1.8 * dpr * px) * (1 - 0.6 * k), (1 - k) * (1 - k));
           break;
         case 'spark':
           if (!far) sparks[b.colour].push(b, k);

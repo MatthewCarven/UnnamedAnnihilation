@@ -4,6 +4,7 @@
 //   node tools/match.mjs normal hard --watch --seeds 7   one game, minute by minute
 //   --minutes 40   when to call a game a draw       --list   a line for every game
 //   --temper steady   the same temperament for both, to compare anything else fairly
+//   node tools/match.mjs hard hard:heavy=1,siege=0       a level against itself with some of its numbers (levels.js) changed
 // `nobody` is a side that does nothing. For tuning and balance; the checks are in ai-checks.mjs.
 
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
@@ -52,7 +53,7 @@ class Observer {
     stretch('shut', this.shutIn);
     for (const g of foe.army.groups) {
       if (!this.open.has(g)) {
-        this.open.set(g, { kind: g.kind, at: w.tick, n: g.ids.length, worth: Math.round(g.worth()), to: g.target.prime ? 'Prime' : 'base', homeward: 0, close: -1 });
+        this.open.set(g, { kind: g.kind, joins: !!g.joins, at: w.tick, n: g.ids.length, worth: Math.round(g.worth()), to: g.target.prime ? 'Prime' : 'base', homeward: 0, close: -1 });
         if (g.kind === 'attack' && this.first < 0) this.first = w.tick;
       }
       const a = this.open.get(g);
@@ -67,6 +68,12 @@ class Observer {
     }
   }
 
+  /** The game is over: so are the attacks still under way. */
+  close() {
+    for (const [g, a] of this.open) this.attacks.push({ ...a, end: this.world.tick, left: g.ids.filter((id) => this.world.byId.has(id)).length });
+    this.open.clear();
+  }
+
   /** Is there anybody who can't walk to the middle of the base, though the ground would let him? */
   anyShutIn(mine) {
     const { ways } = this.foe.land, { grids } = this.world;
@@ -77,9 +84,19 @@ class Observer {
   }
 }
 
+/** An opponent by its level: 'hard', or 'hard:heavy=1,siege=0' for one with other numbers. */
+function opponentFor(world, team, level) {
+  if (!level || level === 'nobody') return null;
+  const [key, more = ''] = level.split(':');
+  const tweak = Object.fromEntries(more.split(',').filter(Boolean).map((s) => s.split('=')).map(([k, v]) => [k, Number(v)]));
+  const foe = new Opponent(world, team, key, tweak);
+  for (const k in tweak) if (Number.isNaN(tweak[k])) throw new Error(`${level}: ${k} isn't a number`);
+  return foe;
+}
+
 /** Play one game. `ready(world, foes)` before it starts. `levels` by team, null for a side that does nothing. `each(world, foes, observers)` once a second. */
 export function playGame({ levels, minutes = 40, temper = '', ready = () => {}, each = () => {}, ...where }) {
-  const w = arenaFor(where), foes = levels.map((level, team) => (level && level !== 'nobody' ? new Opponent(w, team, level) : null));
+  const w = arenaFor(where), foes = levels.map((level, team) => opponentFor(w, team, level));
   if (temper) for (const f of foes) if (f) f.temper = TEMPERS.find((t) => t.key === temper);
   ready(w, foes);
   const watch = foes.map((f, team) => new Observer(w, team, f));
@@ -99,6 +116,7 @@ export function playGame({ levels, minutes = 40, temper = '', ready = () => {}, 
       each(w, foes, watch);
     }
   }
+  for (const o of watch) o.close();
   return {
     ...where, levels, tick: w.tick, winner: w.over ? w.over.winner : -1, over: !!w.over, tally: w.tally,
     tempers: foes.map((f) => f?.temper.key), spent: { ...spent, think: spent.think / w.tick, tick: spent.tick / w.tick },
@@ -148,8 +166,8 @@ function report(options) {
     const prime = mine.find((u) => u.type === 'prime');
     return `  ${team ? 'B' : 'A'} alloy ${e.alloy.toFixed(0).padStart(4)}/${e.alloyMax} +${e.alloyIn.toFixed(0).padStart(2)} -${e.alloyOut.toFixed(0).padStart(3)}  ` +
       `power ${e.power.toFixed(0).padStart(4)}/${e.powerMax} +${e.powerIn.toFixed(0).padStart(3)} -${e.powerOut.toFixed(0).padStart(3)}  ` +
-      `ext ${has('extractor')} gen ${has('solar')}s${has('wind')}w${has('geo')}g yards ${has('botYard')}b${has('motorYard')}m guns ${has('pulseTower') + has('spinnerPost')} store ${has('silo')}s${has('battery')}b  ` +
-      `builders ${mine.filter((u) => UNIT_DEFS[u.type].builds && u !== prime).length}  prime ${prime ? Math.round(prime.hp / 35) : 0}% ${prime?.orders[0]?.kind ?? '-'}  ` +
+      `ext ${has('extractor')}+${has('deepExtractor')}d gen ${has('solar')}s${has('wind')}w${has('geo')}g${has('fusionPlant')}f yards ${has('botYard')}b${has('motorYard')}m${has('heavyYard')}h guns ${has('pulseTower') + has('spinnerPost')}+${has('limelight') + has('turnstile')} big ${has('longreach')}l${has('downpour')}d store ${has('silo')}s${has('battery')}b  ` +
+      `builders ${mine.filter((u) => UNIT_DEFS[u.type].builds && u !== prime && !u.type.startsWith('adv')).length}+${mine.filter((u) => u.type.startsWith('adv')).length}  prime ${prime ? Math.round(prime.hp / 35) : 0}% ${prime?.orders[0]?.kind ?? '-'}  ` +
       `army ${Object.entries(army).map(([k, n]) => `${k}${n}`).join(' ') || '-'}  ` +
       `${foe ? foe.army.groups.map((g) => `${g.kind}(${g.ids.length} ${g.state} ${g.stop + 1}/${g.stops.length})`).join(' ') : ''}`;
   };

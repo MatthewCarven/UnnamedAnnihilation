@@ -6,12 +6,12 @@
 //
 // Up to five things to choose from get a row each, with a line on what they're for.
 // More than that go two abreast, and that line shows at the bottom for whichever the
-// pointer is on.
+// pointer is on. An Advanced Builder's buildings come in two lots, a tab for each tech level.
 
 import { TICK_RATE } from '../sim/constants.js';
 import { BUILDING_DEFS, NEIGHBOUR_RULES, SALVAGE, UNIT_DEFS } from '../sim/defs.js';
 import { held, loaded, reclaimPace, ruleText } from '../render/bases.js';
-import { comingUp, queueOf } from './coming.js';
+import { comingUp, fireAtOf, queueOf } from './coming.js';
 import { resourceIcon, typePicture } from './icons.js';
 import { TopBar, rate, setText, whole } from './topbar.js';
 import { plannedBuilds } from './placing.js';
@@ -25,7 +25,10 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'B'];
 const GUNS = {
   rifle: 'Rifle', chainRifle: 'Rotary rifle', cannon: 'Cannon', chainCannon: 'Rotary cannon', howitzer: 'Long-range artillery',
   chainMortar: 'Rotary mortar', rockets: 'Rockets', autogun: 'Light gun', primeRifle: 'Heavy rifle', pulse: 'Pulse gun', spinner: 'Rotary gun',
+  heavyCannon: 'Heavy cannon', heavyChain: 'Heavy rotary cannon', lance: 'Beam gun', heavySpinner: 'Heavy rotary gun', siegeGun: 'Siege gun', chainSiege: 'Rotary siege gun',
 };
+/** Names too long for a row. */
+const SHORT = { advancedBot: 'Adv. Builder', advancedRover: 'Adv. Builder' };
 
 /** The tools for wrecks: name, key, and the tooltip. */
 const TOOLS = {
@@ -49,15 +52,18 @@ const list = (names, or = 'and') => (names.length > 1 ? `${names.slice(0, -1).jo
 /** Power a second a gun draws while it's at it: a rotary at full spin, any other while it loads. */
 const drawOf = (w, bonus = 0) => w.powerT * TICK_RATE * (1 - bonus);
 
-/** One line on what a thing is for. */
-function blurb(type, world) {
+/** How far a gun reaches: "300", or "500 to 2,200" if it can't shoot at what's near. */
+const reach = (w) => (w.minRange ? `${whole(w.minRange)} to ${whole(w.range)}` : whole(w.range));
+
+/** One line on what a thing is for. pace: how fast whoever makes it works, for units. */
+function blurb(type, world, pace = 1) {
   const b = BUILDING_DEFS[type];
   if (!b) {
     const u = UNIT_DEFS[type], what = u.weapon ? `${GUNS[u.weapon.key] ?? 'Gun'}${u.weapon.power ? ', uses Power' : ''}` : 'Builds and repairs';
-    return `${what}, ${u.work} s to make`;
+    return `${Math.round(u.work / pace)} s to make. ${what}`; // the time first: in a low window the rest may be cut short
   }
   switch (b.role) {
-    case 'extractor': return `${rate(b.makes.alloy)} Alloy/s, on a deposit`;
+    case 'extractor': return `${rate(b.makes.alloy)} Alloy/s, on a deposit${b.replaces ? ` or in place of an ${nameOf(b.replaces)}` : ''}`;
     case 'generator': {
       const { min, max } = world.map.wind;
       const makes = b.wind ? `${rate(b.wind * min)} to ${rate(b.wind * max)}` : rate(b.makes.power);
@@ -65,18 +71,18 @@ function blurb(type, world) {
     }
     case 'silo': return `Stores ${whole(b.stores.alloy)} Alloy`;
     case 'battery': return `Stores ${whole(b.stores.power)} Power${b.blast ? ' · explodes' : ''}`;
-    case 'gun': return `${GUNS[b.weapon.key]}, range ${b.weapon.range}, draws up to ${rate(drawOf(b.weapon))} Power/s`;
+    case 'gun': return `${GUNS[b.weapon.key]}, range ${reach(b.weapon)}, draws up to ${rate(drawOf(b.weapon))} Power/s`;
     case 'wall': return 'Blocks the way and stops enemy shots. Drag to draw a line';
     default: return `Makes ${list(b.builds.map((t) => UNIT_DEFS[t].name))}`;
   }
 }
 
 /** The longer version, for the tooltip: time, health and which neighbours it likes. */
-function details(type) {
+function details(type, pace = 1) {
   const b = BUILDING_DEFS[type];
   if (!b) {
-    const u = UNIT_DEFS[type], w = u.weapon, lines = [`${u.name}: ${u.work} s to make, health ${whole(u.hp)}`];
-    if (w) lines.push(`Range ${w.range}${w.power ? `, draws ${rate(drawOf(w))} Power a second at full speed` : ''}`);
+    const u = UNIT_DEFS[type], w = u.weapon, lines = [`${u.name}: ${Math.round(u.work / pace)} s to make, health ${whole(u.hp)}`];
+    if (w) lines.push(`Range ${reach(w)}${w.power ? `, draws ${rate(drawOf(w))} Power a second at full speed` : ''}`);
     if (u.builds) lines.push(`No gun. Builds at ${rate(u.workRate * 100)}% of a Prime's pace`);
     return lines.join('\n');
   }
@@ -121,6 +127,8 @@ export class Panel {
     this.shape = '';         // what the rows were built for
     this.rows = [];          // [{ type, button, ... }], in number-key order
     this.mode = null;        // 'build', 'make', 'info', 'fight' (units, none of them builders) or null
+    this.tier = 0;           // the tech level the player last picked a tab for: 0 is the highest there is
+    this.tiers = [];         // the ones there are tabs for just now, if any
     this.next = 0;
     this.over = null;        // the row the pointer is on: a type, or null
     this.pictures = new Map();
@@ -144,6 +152,16 @@ export class Panel {
       button.addEventListener('pointerdown', (e) => { if (e.button === 0 && !button.classList.contains('off')) onSweep(kind); });
       return { kind, button, who };
     });
+    this.tabRow = el('div', 'tabs', root);
+    this.tabs = [1, 2, 3].map((tier) => {
+      const button = el('button', 'tab', this.tabRow);
+      button.type = 'button';
+      button.tabIndex = -1;
+      el('span', 'name', button, `Tech level ${tier}`);
+      el('kbd', '', button, 'Tab');
+      button.addEventListener('pointerdown', (e) => { if (e.button === 0) this.pickTier(tier); });
+      return { tier, button };
+    });
     this.list = el('div', 'list', root);
     this.about = el('div', 'about', root);
     this.aboutName = el('b', '', this.about);
@@ -166,6 +184,19 @@ export class Panel {
     return r && !r.button.classList.contains('off') ? r.type : null;
   }
 
+  pickTier(tier) {
+    this.tier = tier;
+    this.refresh();
+  }
+
+  /** The next tab along, if there are any: the Tab key. */
+  nextTier() {
+    const { tiers } = this;
+    if (tiers.length < 2) return false;
+    this.pickTier(tiers[(tiers.indexOf(this.shown) + 1) % tiers.length]);
+    return true;
+  }
+
   /** Where it is, for whatever has to keep clear of it: { left, bottom } in CSS pixels, or null. */
   get corner() {
     const { root } = this;
@@ -183,7 +214,7 @@ export class Panel {
    */
   update(world, selection, team, { placing, tool, asked, refund }, now) {
     if (asked && !this.root.hidden) this.scrapFuse.style.width = `${Math.round(asked * 1000) / 10}%`; // every frame, or it jerks
-    const key = `${[...selection.ids].join()}|${placing}|${tool}|${asked > 0}|${this.over}`;
+    const key = `${[...selection.ids].join()}|${placing}|${tool}|${asked > 0}|${this.over}|${this.tier}`;
     if (now < this.next && key === this.key) return;
     this.next = now + EVERY_MS;
     this.key = key;
@@ -196,9 +227,19 @@ export class Panel {
     if (!mode) return;
 
     const group = mode === 'build' ? builders : mode === 'fight' ? units : buildings;
-    const types = mode === 'info' || mode === 'fight' ? [] : [...new Set(group.flatMap((x) => defOf(x).builds))];
-    const shape = `${mode}:${types}`;
-    if (shape !== this.shape) this.makeRows(types, shape, mode, world);
+    const all = mode === 'info' || mode === 'fight' ? [] : [...new Set(group.flatMap((x) => defOf(x).builds))];
+    const tiers = mode === 'build' ? [...new Set(all.map((t) => BUILDING_DEFS[t].tier))].sort() : [];
+    this.tiers = tiers.length > 1 ? tiers : [];
+    this.shown = tiers.includes(this.tier) ? this.tier : tiers.at(-1);
+    const types = this.tiers.length ? all.filter((t) => BUILDING_DEFS[t].tier === this.shown) : all;
+    const pace = mode === 'make' ? defOf(group[0]).workRate : 1;
+    const shape = `${mode}:${types}:${pace}`;
+    if (shape !== this.shape) this.makeRows(types, shape, mode, world, pace);
+    this.tabRow.hidden = !this.tiers.length;
+    for (const { tier, button } of this.tabs) {
+      button.hidden = !tiers.includes(tier);
+      button.classList.toggle('on', tier === this.shown);
+    }
 
     const first = group[0], same = group.every((x) => x.type === first.type);
     const lone = group.length === 1;
@@ -224,7 +265,7 @@ export class Panel {
   /** What the row under the pointer is, or the building being placed, where rows are too small to say. Else the hint, if there is one: there's no room for both. */
   describe(type, mode, world) {
     setText(this.aboutName, type ? nameOf(type) : '');
-    setText(this.aboutText, type ? blurb(type, world) : this.hint.textContent || `Point at a ${mode === 'build' ? 'building' : 'unit'} to see what it does`);
+    setText(this.aboutText, type ? blurb(type, world, this.pace) : this.hint.textContent || `Point at a ${mode === 'build' ? 'building' : 'unit'} to see what it does`);
     this.hint.hidden = true;
   }
 
@@ -250,8 +291,9 @@ export class Panel {
     }
   }
 
-  makeRows(types, shape, mode, world) {
+  makeRows(types, shape, mode, world, pace) {
     this.shape = shape;
+    this.pace = pace;
     this.over = null;
     this.wide = types.length > ONE_COLUMN;
     this.root.classList.toggle('wide', this.wide);
@@ -261,19 +303,19 @@ export class Panel {
       const button = el('button', 'row', this.list);
       button.type = 'button';
       button.tabIndex = -1; // or Enter would press it again after a click
-      button.title = details(type);
+      button.title = details(type, pace);
       const picture = `${type} ${size}`;
       if (!this.pictures.has(picture)) this.pictures.set(picture, typePicture(type, this.color, size));
       el('span', 'pic', button).append(this.pictures.get(picture));
       const text = el('span', 'text', button);
-      el('span', 'name', text, nameOf(type));
+      el('span', 'name', text, SHORT[type] ?? nameOf(type));
       const costs = el('span', 'cost', text), cost = {};
       for (const k of ['alloy', 'power']) {
         cost[k] = el('span', k, costs);
         cost[k].append(resourceIcon(k, 11));
         cost[`${k}Text`] = el('span', '', cost[k]);
       }
-      const says = this.wide ? '' : blurb(type, world);
+      const says = this.wide ? '' : blurb(type, world, pace);
       const what = el('span', 'blurb', text, says);
       if (KEYS[i]) el('kbd', '', button, KEYS[i]);
       const count = el('span', 'count', button);
@@ -321,11 +363,12 @@ export class Panel {
       deposit: world.map.deposits.some((d) => !world.plots.at(d.tx, d.ty)),
       vent: world.map.vents.some((v) => !world.plots.at(v.tx, v.ty)),
     };
+    const makesWay = (type) => !!type && world.buildings.some((b) => b.team === team && b.type === type && b.built >= 1);
     for (const r of this.rows) {
       const def = BUILDING_DEFS[r.type];
       this.setRow(r, {
         ...def.cost, on: placing === r.type, count: plans.filter((p) => p.building === r.type).length,
-        off: def.on && !free[def.on] ? `No free ${def.on}` : '',
+        off: def.on && !free[def.on] && !makesWay(def.replaces) ? `No free ${def.on}` : '',
       });
     }
     this.queue.hidden = this.helpers.hidden = true;
@@ -353,7 +396,7 @@ export class Panel {
       const least = Math.min(...units.map((x) => x.marks ?? 0)), most = Math.max(...units.map((x) => x.marks ?? 0));
       const each = least < most ? `${hits(w, least)} to ${hits(w, most)}` : hits(w, least);
       facts.push(w.rotary ? `${each} damage a shot, ${rate(1 / w.reload)} shots a second at full spin` : `${each} damage, every ${rate(w.reload)} s`);
-      facts.push(`Range ${w.range}${w.power ? `, draws up to ${rate(drawOf(w))} Power/s` : ''}`);
+      facts.push(`Range ${reach(w)}${w.power ? `, draws up to ${rate(drawOf(w))} Power/s` : ''}`);
       if (w.power && TopBar.gunsShort(econ)) facts.push('! Short of Power');
     }
     if (lone && u.marks) facts.push(`+ ${marksText(u.marks)}`);
@@ -405,21 +448,21 @@ export class Panel {
 
   showBuildings(world, buildings, makers, econ, mode) {
     const lone = buildings.length === 1 ? buildings[0] : null;
-    const unfinished = buildings.filter((b) => b.built < 1).length;
+    const unfinished = buildings.filter((b) => b.built < 1).length, coming = comingUp(world, buildings[0].team); // what's been clicked counts at once, paused or not
+    const guns = buildings.filter((b) => BUILDING_DEFS[b.type].weapon), told = guns.filter((b) => fireAtOf(coming, b)).length;
     if (lone && unfinished) {
       setText(this.state, `Under construction, ${Math.floor(lone.built * 100)}%`);
       this.setMeter(lone.built);
     } else if (mode === 'make') {
       this.showMaking(lone, makers);
     } else if (lone && BUILDING_DEFS[lone.type].weapon) {
-      this.showGun(world, lone);
+      this.showGun(world, lone, fireAtOf(coming, lone));
     } else {
-      setText(this.state, unfinished ? `${unfinished} not finished` : lone ? (BUILDING_DEFS[lone.type].role === 'wall' ? 'Standing' : 'Working') : '');
+      setText(this.state, unfinished ? `${unfinished} not finished` : told ? `${told} following your orders` : lone ? (BUILDING_DEFS[lone.type].role === 'wall' ? 'Standing' : 'Working') : '');
       this.setMeter(-1);
     }
     this.setFacts(lone && !unfinished ? this.factsAbout(world, lone, econ) : []);
 
-    const coming = makers.length ? comingUp(world, makers[0].team) : null; // what's been clicked counts at once, paused or not
     const ready = makers.filter((b) => b.built >= 1);
     for (const r of this.rows) {
       const { cost } = UNIT_DEFS[r.type], bonus = lone?.bonus ?? {};
@@ -436,6 +479,10 @@ export class Panel {
     let hint = '';
     if (lone && unfinished) hint = 'With a builder selected, right-click it to carry on';
     else if (mode === 'make') hint = 'Click: one more. Shift: five. Right-click: one less. Right-click the map: rally point';
+    else if (guns.length === buildings.length) {
+      hint = guns.some((b) => BUILDING_DEFS[b.type].weapon.arc) ? 'Right-click an enemy, or anywhere in range, to shell it' : 'Right-click an enemy to have it shot first';
+      if (told) hint += `. X: back to choosing for ${lone ? 'itself' : 'themselves'}`;
+    }
     setText(this.hint, hint);
     this.hint.classList.toggle('how', mode === 'make'); // the first thing to go in a short window
   }
@@ -469,10 +516,12 @@ export class Panel {
   }
 
   /** What a turret is up to. The bar is how nearly it's loaded, or for a rotary how hot. */
-  showGun(world, b) {
+  showGun(world, b, order) {
     const w = BUILDING_DEFS[b.type].weapon, foe = b.target ? world.byId.get(b.target) : null;
-    const full = loaded(b, w);
+    const full = loaded(b, w), wanted = order?.target ? world.byId.get(order.target) : null;
     let state = foe ? `Shooting at: ${nameOf(foe.type)}` : full < 1 ? `Loading, ${percent(full)}` : 'Watching';
+    if (wanted) state = foe === wanted ? `${state}, as told` : `Waiting to shoot: ${nameOf(wanted.type)}`;
+    else if (order && !order.target) state = 'Shelling the spot you picked';
     if (b.vent > 0) state = 'Too hot: letting it cool';
     setText(this.state, state);
     this.setMeter(w.rotary ? b.heat : full);
@@ -489,7 +538,7 @@ export class Panel {
     }
     if (def.weapon) {
       const w = def.weapon, short = w.power && TopBar.gunsShort(econ), draw = rate(drawOf(w, b.bonus.gunPower));
-      facts.push(w.rotary ? `${rate(1 / w.reload)} shots a second at full spin, ${rate(w.damage)} damage each` : `${rate(w.damage)} damage, every ${rate(w.reload)} s`, `Range ${w.range}, more from high ground`);
+      facts.push(w.rotary ? `${rate(1 / w.reload)} shots a second at full spin, ${rate(w.damage)} damage each` : `${rate(w.damage)} damage, every ${rate(w.reload)} s`, w.arc ? `Range ${reach(w)}, over hills` : `Range ${reach(w)}, more from high ground`);
       if (w.power) facts.push(`Draws ${draw} Power a second ${w.rotary ? 'at full spin' : 'while it loads'}`);
       if (short) facts.push(`! Short of Power: ${w.rotary ? 'firing' : 'loading'} at ${percent(w.rotary ? w.rotary.minRate + (1 - w.rotary.minRate) * econ.gunShare : econ.gunShare)} speed`);
     }

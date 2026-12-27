@@ -3,7 +3,7 @@
 // in a group is the reserve: it stands in front of the base and defends it.
 
 import { TILE, TICK_RATE } from '../sim/constants.js';
-import { UNIT_DEFS } from '../sim/defs.js';
+import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
 import { defOf } from '../sim/common.js';
 import { apart } from './land.js';
 import { near2, total, worth } from './view.js';
@@ -26,6 +26,7 @@ const SECOND_WAVE = 0.3;     // reserves worth this share of an attack go after 
 const PRONGS_APART = 40 * TICK_RATE;
 const WAVES_APART = 30 * TICK_RATE;
 const WAVE_MORE = 1.4;       // each attack is this many times the one before
+const FITS = 1.25;           // a small attack is at most this many times what it should be
 const FULL = 0.8;            // with this share of all it may have, an army is as good as full
 const SCRATCHED = 0.4;       // below this share of its health a unit stays home
 
@@ -54,13 +55,19 @@ export class Army {
     return this.sent >= skill.mercy || view.power.theirs > skill.match * view.power.mine;
   }
 
+  /** Is this much, or all we have, enough to break whatever they have left? */
+  winning(force = this.mind.view.power.mine) {
+    const { view } = this.mind;
+    return force > CRUSHING * (view.power.theirs + total(view.foe.guns, worth) * 0.5);
+  }
+
   // --- the reserve ---
 
   /** In front of the base, and further out once there are Extractors further out to guard. */
   gatherAt() {
     const { land, view, places } = this.mind, road = land.road.length;
     let far = 0;
-    for (const b of view.me.buildings) if (b.type === 'extractor') far = Math.max(far, land.distance(b.x + b.w * TILE, b.y) / TILE);
+    for (const b of view.me.buildings) if (BUILDING_DEFS[b.type].role === 'extractor') far = Math.max(far, land.distance(b.x + b.w * TILE, b.y) / TILE);
     const at = land.onRoad(Math.min(road * GATHER[1], Math.max(GATHER[0], far * 0.6)));
     // Not where they already are, in numbers: then at home, among the turrets.
     return view.theirs(at.x, at.y, 800) > view.ours(at.x, at.y, 800) ? places.from(3, 0) : at;
@@ -162,9 +169,9 @@ export class Army {
     const fit = this.reserve().filter((u) => u.hp > SCRATCHED * defOf(u).hp && near2(u, this.gather.x, this.gather.y) < 900 * 900);
     // Two good reasons not to wait, once it presses: this is all the army it may have, or the enemy's has just been broken.
     const all = total(fit, worth), full = fit.length > FULL * skill.army, press = this.pressing();
-    const broken = press && all > CRUSHING * (view.power.theirs + total(view.foe.guns, worth) * 0.5);
+    const broken = press && this.winning(all);
     const strong = press && (full || broken);
-    if ((tick < this.rested && !strong) || this.groups.filter((g) => g.kind === 'attack' && !g.joins).length >= skill.prongs) return;
+    if ((this.mind.economy.settling && !strong) || (tick < this.rested && !strong) || this.groups.filter((g) => g.kind === 'attack' && !g.joins).length >= skill.prongs) return;
     const patience = skill.patience * temper.haste;
     // Each wave is bigger than the last. But whoever has waited long for more isn't going to get it, and with
     // a full army there is no more to be had.
@@ -208,12 +215,17 @@ export class Army {
 
   /** The strongest for their speed that make up the force, as one group. */
   send(kind, units, need, target, joins = null) {
-    const { x, y } = this.gather, picked = [];
+    const { x, y } = this.gather, picked = [], neat = kind === 'attack' && !this.pressing();
     let sum = 0;
     for (const u of units.sort((a, b) => near2(a, x, y) - near2(b, x, y))) {
       if (sum >= need) break;
+      if (neat && sum + worth(u) > FITS * need) continue; // a small attack doesn't end with a heavy tank
       picked.push(u);
       sum += worth(u);
+    }
+    if (!picked.length && units.length) {
+      picked.push(units[0]);
+      sum = worth(units[0]);
     }
     if (!picked.length) return;
     this.groups.push(new Group(this, kind, picked, target, joins));
@@ -251,7 +263,7 @@ export class Army {
   prey(force, from) {
     const { view } = this.mind;
     let best = null, bestScore = 0;
-    for (const b of [...view.foe.buildings.filter((o) => o.type === 'extractor'), ...view.foe.builders.filter((o) => o.type !== 'prime')]) {
+    for (const b of [...view.foe.buildings.filter((o) => BUILDING_DEFS[o.type].role === 'extractor'), ...view.foe.builders.filter((o) => o.type !== 'prime')]) {
       if (b.dead) continue;
       const foes = view.theirs(b.x, b.y, 700);
       if (foes > PREY_GUARD * force || !this.mind.land.ways.vehicle.home.reachable(this.mind.land.tileAt(b.x + (b.w ?? 0) * TILE, b.y))) continue;

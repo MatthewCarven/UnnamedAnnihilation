@@ -13,9 +13,10 @@ const KEYS = [
   ['Orders', [
     ['Right-click', 'Go there. On an enemy: attack. On your own: help build it or repair it. On a wreck: take its Alloy'],
     ['F, then click', 'Go there, and fight whatever is on the way'],
-    ['X', 'Stop, and stay put'],
+    ['X', 'Stop, and stay put. Turrets go back to choosing their own targets'],
     ['C, then click', "Surge Shot, your Prime's one huge shot"],
     ['Shift', 'With any order: do it after the others'],
+    ['Right-click, with a turret', 'Shoot that one first. A Longreach or a Downpour: shell that spot, on the minimap too'],
   ]],
   ['Select', [
     ['Click, or drag', 'One, or all the units in a box'],
@@ -27,6 +28,7 @@ const KEYS = [
   ]],
   ['Build', [
     ['1 to 9, 0, B', 'With a builder or a factory selected: what to make'],
+    ['Tab', 'With an Advanced Builder: tech level 1 or 2'],
     ['Shift+click', 'Place several, one after another'],
     ['Drag', 'Barricades, in a line'],
     ['Right-click', 'With a factory selected: where its units gather'],

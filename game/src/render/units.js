@@ -224,6 +224,92 @@ export const UNIT_SHAPES = {
     },
   },
 
+  /**
+   * Advanced Builder Bot: a Builder Bot grown up. Broad and eight-sided, two spools on its
+   * back, and four arms, the outer pair holding a yellow frame round the welding tip.
+   */
+  advancedBot: {
+    hull(g, r, p) { feet(g, r, p, -0.08, 0.66); },
+    top(g, r, p) {
+      for (const side of [-1, 1]) {
+        ellipse(g, -0.74 * r, side * 0.36 * r, 0.3 * r, 0.3 * r);
+        fillStroke(g, BUILDER, 0.9);
+        ellipse(g, -0.74 * r, side * 0.36 * r, 0.12 * r, 0.12 * r);
+        fillStroke(g, p.deep, 0.5);
+      }
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      for (const [out, mid, tip, width, colour] of [[0.7, 0.86, 0.52, 0.34, OUTLINE], [0.7, 0.86, 0.52, 0.19, p.light], [0.32, 0.38, 0.12, 0.28, OUTLINE], [0.32, 0.38, 0.12, 0.14, '#c3ccd6']]) {
+        g.lineWidth = width * r;
+        g.strokeStyle = colour;
+        g.beginPath();
+        for (const side of [-1, 1]) {
+          g.moveTo(0.1 * r, side * out * r);
+          g.lineTo(0.7 * r, side * mid * r);
+          g.lineTo(1.12 * r, side * tip * r);
+        }
+        g.stroke();
+      }
+      rrect(g, 1.02 * r, -0.56 * r, 0.16 * r, 1.12 * r, 0.05 * r);
+      fillStroke(g, BUILDER, 0.7);
+      poly(g, [0.42 * r, -0.36 * r, 0.42 * r, 0.36 * r, 0.12 * r, 0.7 * r, -0.4 * r, 0.7 * r, -0.62 * r, 0.4 * r, -0.62 * r, -0.4 * r, -0.4 * r, -0.7 * r, 0.12 * r, -0.7 * r]);
+      fillStroke(g, p.base, 1.1);
+      g.fillStyle = BUILDER;
+      g.fillRect(0.14 * r, -0.36 * r, 0.18 * r, 0.72 * r);
+      g.fillStyle = p.dark;
+      g.fillRect(-0.34 * r, -0.3 * r, 0.26 * r, 0.6 * r);
+      ellipse(g, 1.24 * r, 0, 0.17 * r, 0.17 * r);
+      fillStroke(g, '#f2fbff', 0.6);
+    },
+  },
+
+  /**
+   * Advanced Builder Rover: eight wheels under a long flat bed with a slab of stock on it, and
+   * two booms that come together over the nose like a crab's claws.
+   */
+  advancedRover: {
+    hull(g, r, p) {
+      g.fillStyle = p.deep;
+      for (const fx of [-0.8, -0.28, 0.24, 0.76]) for (const side of [-1, 1]) {
+        rrect(g, (fx - 0.2) * r, side * 0.66 * r - 0.16 * r, 0.4 * r, 0.32 * r, 0.08 * r);
+        g.fill();
+      }
+      poly(g, [1.02 * r, -0.4 * r, 1.02 * r, 0.4 * r, 0.8 * r, 0.58 * r, -1.02 * r, 0.58 * r, -1.02 * r, -0.58 * r, 0.8 * r, -0.58 * r]);
+      fillStroke(g, p.base, 1.2);
+      g.fillStyle = BUILDER;
+      for (const x of [0.62, 0.82]) g.fillRect(x * r, -0.46 * r, 0.09 * r, 0.92 * r);
+      rrect(g, -0.94 * r, -0.44 * r, 0.52 * r, 0.88 * r, 0.05 * r);
+      fillStroke(g, '#8e99a5', 0.8);
+      g.fillStyle = 'rgba(20,24,30,0.4)';
+      for (const x of [-0.78, -0.62]) g.fillRect(x * r, -0.4 * r, 0.05 * r, 0.8 * r);
+    },
+    top(g, r, p) {
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      for (const [width, colour] of [[0.3 * r, OUTLINE], [0.17 * r, BUILDER]]) {
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        for (const side of [-1, 1]) {
+          g.moveTo(-0.06 * r, side * 0.2 * r);
+          g.lineTo(0.6 * r, side * 0.5 * r);
+          g.lineTo(1.18 * r, side * 0.1 * r);
+        }
+        g.stroke();
+      }
+      for (const side of [-1, 1]) {
+        ellipse(g, 0.6 * r, side * 0.5 * r, 0.12 * r, 0.12 * r);
+        fillStroke(g, p.dark, 0.6);
+      }
+      rrect(g, -0.34 * r, -0.36 * r, 0.6 * r, 0.72 * r, 0.12 * r);
+      fillStroke(g, p.light, 1);
+      ellipse(g, -0.04 * r, 0, 0.16 * r, 0.16 * r);
+      fillStroke(g, p.dark, 0.6);
+      ellipse(g, 1.24 * r, 0, 0.17 * r, 0.17 * r);
+      fillStroke(g, '#f2fbff', 0.6);
+    },
+  },
+
   /** Trooper: a light two-footed bot. Pack on its back, round torso, visor, long rifle on the right. */
   trooper: {
     hull(g, r, p) { feet(g, r, p); },
@@ -341,6 +427,70 @@ export const UNIT_SHAPES = {
     },
   },
 
+  /** Slab: a heavy tank. Low, wide and flat-sided, skirts over its tracks, the turret set well back behind one long gun with a block at the muzzle. */
+  slab: {
+    hull(g, r, p) {
+      tracks(g, r, p, 1.0, 0.56);
+      poly(g, [1.02 * r, -0.44 * r, 1.02 * r, 0.44 * r, 0.7 * r, 0.7 * r, -0.98 * r, 0.7 * r, -0.98 * r, -0.7 * r, 0.7 * r, -0.7 * r]);
+      fillStroke(g, p.base, 1.4);
+      g.fillStyle = p.dark;
+      for (const side of [-1, 1]) { // skirt plates
+        for (let k = 0; k < 4; k++) g.fillRect((-0.9 + k * 0.41) * r, side > 0 ? 0.53 * r : -0.66 * r, 0.35 * r, 0.13 * r);
+      }
+      poly(g, [0.98 * r, -0.36 * r, 0.98 * r, 0.36 * r, 0.76 * r, 0.44 * r, 0.76 * r, -0.44 * r]);
+      g.fillStyle = p.light;
+      g.fill();
+      g.fillStyle = p.deep; // engine louvres
+      for (let k = 0; k < 3; k++) g.fillRect((-0.92 + k * 0.1) * r, -0.34 * r, 0.05 * r, 0.68 * r);
+    },
+    top(g, r, p, a) {
+      const x = (0.2 - 0.26 * a.kick) * r;
+      rrect(g, x, -0.13 * r, 1.36 * r, 0.26 * r, 0.03 * r);
+      fillStroke(g, '#3c444f', 0.9);
+      rrect(g, x + 1.22 * r, -0.22 * r, 0.28 * r, 0.44 * r, 0.05 * r);
+      fillStroke(g, p.deep, 0.9);
+      poly(g, [0.42 * r, -0.26 * r, 0.42 * r, 0.26 * r, 0.16 * r, 0.5 * r, -0.62 * r, 0.46 * r, -0.74 * r, 0.24 * r, -0.74 * r, -0.24 * r, -0.62 * r, -0.46 * r, 0.16 * r, -0.5 * r]);
+      fillStroke(g, p.light, 1.2);
+      rrect(g, -0.52 * r, -0.28 * r, 0.42 * r, 0.56 * r, 0.05 * r);
+      fillStroke(g, p.dark, 0.8);
+      ellipse(g, 0.06 * r, 0.26 * r, 0.1 * r, 0.1 * r);
+      g.fillStyle = p.deep;
+      g.fill();
+    },
+  },
+
+  /** Millstone: the Slab's hull with its corners cut, and on it a great round grooved turret like the stone it's called after, with a barrel cluster as thick as a drum. */
+  millstone: {
+    hull(g, r, p) {
+      tracks(g, r, p, 1.0, 0.58);
+      poly(g, [1.0 * r, -0.3 * r, 1.0 * r, 0.3 * r, 0.62 * r, 0.72 * r, -0.72 * r, 0.72 * r, -1.0 * r, 0.44 * r, -1.0 * r, -0.44 * r, -0.72 * r, -0.72 * r, 0.62 * r, -0.72 * r]);
+      fillStroke(g, p.base, 1.4);
+      g.fillStyle = p.light;
+      poly(g, [0.94 * r, -0.24 * r, 0.94 * r, 0.24 * r, 0.8 * r, 0.38 * r, 0.8 * r, -0.38 * r]);
+      g.fill();
+      g.fillStyle = p.dark;
+      for (const side of [-1, 1]) g.fillRect(-0.6 * r, side > 0 ? 0.56 * r : -0.68 * r, 1.1 * r, 0.12 * r);
+    },
+    top(g, r, p, a) {
+      barrels(g, 0.34 * r, 0, 1.08 * r, 0.33 * r, 7, a.phase, a.hot);
+      rrect(g, 0.24 * r, -0.42 * r, 0.3 * r, 0.84 * r, 0.08 * r);
+      fillStroke(g, p.dark, 0.9);
+      ellipse(g, -0.16 * r, 0, 0.6 * r, 0.6 * r);
+      fillStroke(g, p.light, 1.2);
+      g.strokeStyle = p.dark; // grooves, cut slantwise like a millstone's
+      g.lineWidth = 0.07 * r;
+      g.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const b = (k / 8) * TAU, c = b + 0.55;
+        g.moveTo(-0.16 * r + Math.cos(b) * 0.24 * r, Math.sin(b) * 0.24 * r);
+        g.lineTo(-0.16 * r + Math.cos(c) * 0.52 * r, Math.sin(c) * 0.52 * r);
+      }
+      g.stroke();
+      ellipse(g, -0.16 * r, 0, 0.19 * r, 0.19 * r);
+      fillStroke(g, p.deep, 0.8);
+    },
+  },
+
   /** Highball: an artillery truck. Cab in front, open bed behind, one long tube over the lot. */
   highball: {
     hull(g, r, p) {
@@ -407,6 +557,8 @@ const BANDS = {
   riveter: { x: 1.14, gap: 0.24, y: 0, w: 0.28, kick: 0 },
   highball: { x: 0.78, gap: 0.26, y: 0, w: 0.16, kick: 0.3 },
   drumroll: { x: 0.72, gap: 0.24, y: 0, w: 0.3, kick: 0 },
+  slab: { x: 1.16, gap: 0.22, y: 0, w: 0.14, kick: 0.26 },
+  millstone: { x: 1.26, gap: 0.22, y: 0, w: 0.34, kick: 0 },
 };
 
 /**
@@ -436,8 +588,9 @@ export function drawMarks(g, type, r, n, kick, px) {
  * Strategic icons for zoomed-out views: fixed size on screen, no facing.
  * Shapes echo the silhouettes: hexagon Prime, round bots, a plus for the
  * rocket bot, square tanks, arrowhead buggy, wide bars for artillery. A dark
- * middle marks the rotary version, a yellow one a builder. s is one CSS pixel in
- * world units.
+ * middle marks the rotary version, a yellow one a builder. Heavy tanks are square with
+ * the corners cut and bigger than the light ones; so are Advanced Builders, next to the
+ * plain ones. s is one CSS pixel in world units.
  */
 export function drawIcon(g, type, x, y, s, p) {
   g.fillStyle = p.base;
@@ -475,6 +628,22 @@ export function drawIcon(g, type, x, y, s, p) {
         x + a, y + b, x - a, y + b, x - a, y + a, x - b, y + a, x - b, y - a, x - a, y - a]);
       break;
     }
+    case 'advancedBot':
+      middle = BUILDER;
+      ellipse(g, x, y, 4.4 * s, 4.4 * s);
+      break;
+    case 'advancedRover':
+      middle = BUILDER;
+      g.beginPath();
+      g.rect(x - 4.3 * s, y - 4.3 * s, 8.6 * s, 8.6 * s);
+      break;
+    case 'millstone':
+      middle = '#10141a'; // falls through
+    case 'slab': {
+      const a = 4.6 * s, c = 2.5 * s;
+      poly(g, [x - c, y - a, x + c, y - a, x + a, y - c, x + a, y + c, x + c, y + a, x - c, y + a, x - a, y + c, x - a, y - c]);
+      break;
+    }
     case 'riveter':
       middle = '#10141a'; // falls through
     case 'anvil':
@@ -498,7 +667,7 @@ export function drawIcon(g, type, x, y, s, p) {
   g.fill();
   g.stroke();
   if (middle) {
-    const R = (middle === BUILDER ? 1.7 : 1.3) * s;
+    const R = (middle === BUILDER ? 1.7 : 1.3) * (type.startsWith('advanced') ? 1.4 : type === 'millstone' ? 1.5 : 1) * s;
     g.fillStyle = middle;
     ellipse(g, x, y, R, R);
     g.fill();

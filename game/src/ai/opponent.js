@@ -6,6 +6,7 @@
 //   view.js       what it sees at each look: who is where, and how strong
 //   places.js     where buildings go
 //   economy.js    what to put up next, and who does it
+//   bigguns.js    what a Longreach or a Downpour shoots at
 //   factories.js  what to make
 //   army.js       the reserve, defence, when and where to attack
 //   group.js      an attack or a raid under way
@@ -28,6 +29,7 @@ import { Economy } from './economy.js';
 import { Factories } from './factories.js';
 import { Army } from './army.js';
 import { PrimeMind } from './prime.js';
+import { aimBigGuns } from './bigguns.js';
 
 /** Easiest first. `about` is for the menu. */
 export const LEVELS = Object.freeze([
@@ -40,11 +42,13 @@ const SURVEY = 3 * TICK_RATE;       // between looks at what changes slowly
 const SCARED = 360;                 // a builder runs from fighters this near
 
 export class Opponent {
-  constructor(world, team, level = 'normal') {
+  /** tweak: numbers of levels.js to play with instead of the level's own, for trying things out (tools/match.mjs). */
+  constructor(world, team, level = 'normal', tweak = null) {
     this.world = world;
     this.team = team;
     this.level = level;
-    this.skill = SKILL[level] ?? SKILL.normal;
+    const skill = SKILL[level] ?? SKILL.normal;
+    this.skill = tweak ? { ...skill, ...tweak } : skill;
     const rank = LEVELS.findIndex((l) => l.key === level);
     this.rng = new Rng(hash2i(team + 1, rank + 2, world.seed ^ 0x3a7e51c9));
     this.temper = this.rng.pick(TEMPERS);
@@ -100,6 +104,7 @@ export class Opponent {
       this.nextSurvey = this.world.tick + SURVEY;
       chores.push(() => view.survey());
       chores.push(() => this.openUp());
+      chores.push(() => aimBigGuns(this));
     }
     chores.push(() => economy.plan());
     for (let k = 0; k < skill.hands; k++) chores.push(() => economy.hand(1));

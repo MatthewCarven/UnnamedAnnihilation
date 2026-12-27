@@ -27,6 +27,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
       buildings change; `ending.js` winning and losing (`world.over`); `world.js` commands (listed at its top)
       and the tick. Buildings are in `world.buildings`, not `world.entities`;
       `world.byId` (a Map: `byId.get(id)`) finds both. `world.tally[team]` counts what the result page shows. Wrecks have ids of their own: `world.wreck(id)`.
+    - Tech level 2 is `tier: 2` in `BUILDING_DEFS`; only the two Advanced Builders have those in `builds`. Turrets take `attack`, `bombard` and `stop` (`b.fireAt`).
     - Nothing outside the sim changes units: the UI calls `world.submit(cmd)`,
       applied at the next tick and kept in `world.commandLog` for replays.
   - `src/ai/`: the computer opponent, by the sim's rules (deterministic, no DOM). `new Opponent(world, team, 'easy' | 'normal' | 'hard')`,
@@ -56,16 +57,20 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
   starts that game straight away; without `seed` it's the start page).
   In the desktop app's browser pane: `preview_start` with name `game`.
 - After any sim change: `node tools/headless.mjs` (exits 1 on failure). It
-  splits into `move`, `combat`, `base`, `t1`, `wrecks` and `end` (`node tools/headless.mjs base`), which
-  can run side by side: about 25 s together, over a minute in one go. The last five are
-  `tools/combat-checks.mjs`, `base-checks.mjs`, `t1-checks.mjs`, `wreck-checks.mjs` and `end-checks.mjs`. After changing a weapon, read its `duel` and
-  `rotary` lines, and update the table in `DESIGN.md`. After changing `RECLAIM_RATE` or `SALVAGE`, read the `field` line of `wrecks`:
+  splits into `move`, `combat`, `base`, `t1`, `t2`, `wrecks` and `end` (`node tools/headless.mjs base`), which
+  can run side by side: about 30 s together, well over a minute in one go. The last six are
+  `tools/combat-checks.mjs`, `base-checks.mjs`, `t1-checks.mjs`, `t2-checks.mjs`, `wreck-checks.mjs` and `end-checks.mjs`. After changing a weapon, read its `duel` and
+  `rotary` lines, update the table in `DESIGN.md`, and measure `AGAINST` and `EDGE` again (`tools/trials.mjs`, below). After changing `RECLAIM_RATE` or `SALVAGE`, read the `field` line of `wrecks`:
   what a battle leaves, and how long either side of it takes.
 - After a change to the opponent, a weapon or a price: `node tools/headless.mjs ai` (`tools/ai-checks.mjs`) as well. Whole games, a minute
   with six workers, so not beside the others. Read its `levels` and `idle` lines.
 - Opponents against each other: `node tools/match.mjs hard normal --size small --seeds 1-30 --jobs 6` (options at its top; `--watch`
   tells one game minute by minute). Twelve games show only a gross difference: use 30 or more, on seeds not tuned on. How it is for a
   person is another matter: see how its attacks grow against an opponent whose `army.launch` does nothing.
+  `hard:heavy=2,siege=0` is a level with some of its numbers changed; `hard:masters=0` never goes for tech level 2.
+- What units are worth, and whether a change to the opponent pays: `node tools/trials.mjs table | mix | units | paired` (at its top). `paired` plays the
+  same seeds with and without a change, and says which games it turned round; `units` what each type earned for its price in whole games, which
+  isn't what fights on open ground say.
 - See terrain without a browser: `node tools/map-preview.mjs <seed> <size> <outdir>`,
   then read the PNGs.
 - In the pane, `window.UA` exposes `start({ seed, size, foe, start })`, `toStart()`, `game`, `foe` (the opponent), `pause(on)`, `speed(n)`,
@@ -73,7 +78,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
   `selection`, `input`, `sound`, `armed`, `enemyAttack()`, `hold(true)`, `step(n)`, `draw()`, `select(ids)`,
   `order(x, y, queue)`, `screenOf(id)`, `fmathFingerprint()`, and for bases `armBuild(type)`,
   `aim(x, y)`, `place(x, y)`, `make(type, count)`, `rightClick(x, y)`, `under(x, y)` (what a right-click would do),
-  `drawLine(x0, y0, x1, y1, queue)` for Barricades,
+  `drawLine(x0, y0, x1, y1, queue)` for Barricades, `tab()` for the other tech level's buildings,
   `armSweep('reclaim' | 'salvage')`, `clickWreck(x, y, queue)`, `dragCircle(x0, y0, x1, y1, queue)` and `tellAt(x, y)` for wrecks,
   `scrap()` (twice) and `scrapping` for scripted checks. Points are world coordinates.
   The pane throttles frames when hidden, so hold the loop and drive it

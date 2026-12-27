@@ -196,7 +196,7 @@ function idleChecks(check, games) {
       // Easy's first few attacks are small, and each at most 40% bigger than the last, give or take a unit. Its army would
       // be a massacre for somebody's first game.
       if (level === 'easy') {
-        const { force } = SKILL.easy, waves = s.attacks.filter((a) => a.kind === 'attack').slice(0, SMALL).map((a) => a.worth);
+        const { force } = SKILL.easy, waves = s.attacks.filter((a) => a.kind === 'attack' && !a.joins).sort((a, b) => a.at - b.at).slice(0, SMALL).map((a) => a.worth);
         const big = waves.findIndex((v, k) => v > (k ? 1.4 * Math.max(waves[k - 1], force * 1.4 ** (k - 1)) : force) + DEAREST);
         check(big < 0, `easy, side ${'AB'[team]}, seed ${g.seed} ${g.size} ${g.start} against ${g.levels[1 - team] ?? 'nobody'}: attacks worth ${waves.join(', ')} Alloy`);
         if (waves.length === SMALL) grown.push(waves);

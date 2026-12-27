@@ -30,8 +30,12 @@
 - [ ] M4 T1 playable + AI, in two steps
   - [x] Step 1 (2026-12-23), **an opponent, and a game that ends**: winning and losing, a Prime-only start, the opponent on three levels, start page, game menu, pause and speed, warnings, result
   - [ ] Step 2, **ready for the site**: tuning from real play and the first upload (Matthew, with WinSCP). The unit names are checked, and the game has its own: Heavy Rotation (2026-12-24)
-- [ ] M5 T2 — artillery, Longreach/Downpour, fog/radar/jamming, Isotope with capture and hold at the Rift vents
+- [ ] M5 T2, in three steps
+  - [x] Step 1 (2026-12-27), **tech level 2 and the big guns** (`docs/m5-step1.md`): Advanced Builders, the Heavy Motor Yard with Slab, Millstone, Highball and Drumroll, Limelight and Turnstile, Longreach and Downpour, Deep Extractor and Fusion Plant, orders for turrets, and an opponent that techs up
+  - [ ] Step 2, **fog, radar and jamming**: sight, Radar Mast, Long-range Radar, Jammer Tower, Murk, the Advanced Bot Yard with the Needle, Volley, and an opponent that plays under fog
+  - [ ] Step 3, **Isotope**: Rift vents to capture and hold, Isotope Tap, Synthesizer, big storage. Nothing spends Isotope before T3, so this needs something that does
 - [ ] M6 T3 — Crucible, experimentals, superweapons, shields
+- [ ] **Breed a better Hard** (Matthew, 2026-12-24), once the units are finished: many computer games to find which combinations of units win, and numbers for `src/ai/levels.js` mutated and kept when they win. Matthew finds Hard next to unbeatable as it is, even slowed down, so the bred one may want to be a level of its own above it
 - [ ] M7 Polish and release
 
 ## Follow-ups from M1
@@ -62,7 +66,7 @@
 ## Follow-ups from M3 step 2
 - [ ] An attack that stops 780 away and shells still wipes out 25 idle defenders who have no artillery or Prime (all 12 maps, 2 to 8 attackers left of 18). That may be fair, but see how it feels
 - [ ] Idle builders could mend what's damaged near them. (E finds the next idle one since M4 step 1)
-- [ ] A turret can't be told what to shoot
+- [x] A turret can be told what to shoot (M5 step 1)
 - [ ] A builder only mends while standing still, so a patient that keeps moving is mended in bits
 - [ ] In a deep stall the last sliver of a building or repair takes long to finish
 
@@ -73,6 +77,13 @@
 - [ ] The first sight of 1,000 wrecks at once costs one frame of about 55 ms
 - [ ] The worst tick with 1,000 wrecks and a battle is about 8 ms (0.4 on average). What it's spent on hasn't been looked into
 - [ ] At 1024×640 the build panel ends 8 pixels above the minimap. One more row of buildings won't fit
+
+## Follow-ups from M5 step 1
+- [ ] Nobody has heard the new sounds: the Limelight's beam, and the big guns, which are heard wherever you're looking
+- [ ] How tech level 2 feels to play against: when Hard gets there, and whether a Longreach shelling your base from out of sight is fun or a nuisance
+- [ ] For the breeding pass: `tools/trials.mjs units` says a Highball earns 2.9 times its price in whole games and a Riveter 0.5. The opponent's tastes in `levels.js` are mostly guesses
+- [ ] On small maps Hard seldom gets to tech level 2 against itself: the game is decided before it can afford to
+- [ ] Easy goes for tech level 2 after 25 minutes, so new players hardly ever see it from the other side. On purpose, for now
 
 ## Follow-ups from M4 step 1
 - [ ] Balance, as the opponent measured it: the Riveter is weak for its price, and Stovepipes lose to the Anvils they should beat (`AGAINST` in `src/ai/levels.js`)

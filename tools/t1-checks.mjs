@@ -38,6 +38,7 @@ export const until = (w, limit, so, each = () => {}) => {
   return -1;
 };
 export const WIDE = madeMap(128); // flat, 4096 units across: room for artillery
+const T1 = BUILDING_TYPES.filter((t) => BUILDING_DEFS[t].tier === 1);
 
 export function t1Checks(check) {
   answerChecks(check);
@@ -1041,7 +1042,7 @@ export function play(w, team, rng) {
       continue;
     }
     const plan = ['extractor', 'solar', 'botYard', 'extractor', 'pulseTower', 'wind', 'motorYard', 'spinnerPost', 'geo'];
-    const type = plan.find((t, k) => count(t) <= plan.slice(0, k).filter((o) => o === t).length) ?? rng.pick(BUILDING_TYPES);
+    const type = plan.find((t, k) => count(t) <= plan.slice(0, k).filter((o) => o === t).length) ?? rng.pick(T1);
     for (let k = 0; k < 25; k++) {
       const from = BUILDING_DEFS[type].on === 'vent' && w.map.vents.length ? rng.pick(w.map.vents) : { x: s.x + rng.int(-12, 12) * TILE, y: s.y + rng.int(-12, 12) * TILE };
       const at = w.footprintAt(type, from.x, from.y);
@@ -1052,7 +1053,7 @@ export function play(w, team, rng) {
     }
   }
   for (const b of own) {
-    const { builds } = BUILDING_DEFS[b.type];
+    const builds = BUILDING_DEFS[b.type].builds?.filter((t) => !t.startsWith('advanced')); // tech level 2 has games of its own
     if (!builds || b.built < 1) continue;
     if (b.queue.length < 2) submit({ type: 'produce', ids: [b.id], unit: builders.length < 5 && rng.next() < 0.4 ? builds.at(-1) : rng.pick(builds), count: rng.int(1, 3) });
     if (rng.next() < 0.1) submit({ type: 'rally', ids: [b.id], x: s.x + rng.int(-300, 300), y: s.y + rng.int(-300, 300) });

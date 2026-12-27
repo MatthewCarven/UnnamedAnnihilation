@@ -21,9 +21,14 @@
 // Yard a square with a round turntable in it, the Wind Turbine three curved vanes
 // going round a mast, the Geothermal Tap a glowing dome between two long drums, the
 // Pulse Tower a slim ringed barrel on an eight-sided plinth, the Spinner Post a fat
-// barrel cluster in a ring of armour, the Barricade a studded block.
+// barrel cluster in a ring of armour, the Barricade a studded block. Tech level 2 is bigger and
+// busier: the Deep Extractor a square derrick over two screws, the Fusion Plant a ring of coils
+// round a bright heart, the Heavy Motor Yard a long hall split by an open bay with a crane over
+// it, the Limelight a hooded lamp, the Turnstile a cluster behind a cross of armour, and the two
+// big guns turntables a whole yard across, one with a single huge barrel and one with six.
 
 import { TILE } from '../sim/constants.js';
+import { BUILDING_DEFS } from '../sim/defs.js';
 import { hash2i } from '../sim/rng.js';
 import { UNIT_SHAPES, barrels, teamPalette, wreckPalette } from './units.js';
 
@@ -781,6 +786,497 @@ export const BUILDING_SHAPES = {
     },
   },
 
+  /** Deep Extractor: a square derrick on four braced feet, hazard-striped, with two screws turning against each other in a pit that glows. */
+  deepExtractor: {
+    shadow(s) {
+      s(cut(24, 6), 18);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) s(rect(x * 24 - 6.5, y * 24 - 6.5, 13, 13, 2), 8);
+    },
+    body(g, p) {
+      const base = cut(30.8, 4);
+      g.fillStyle = p.pad;
+      g.fill(base);
+      g.lineWidth = 1;
+      g.strokeStyle = p.padEdge;
+      g.stroke(base);
+      g.fillStyle = p.hazard; // stripes along the edges, between the feet
+      for (let k = 0; k < 4; k++) {
+        g.save();
+        g.rotate((k * Math.PI) / 2);
+        g.beginPath();
+        g.rect(-16, -30, 32, 4.6);
+        g.clip();
+        for (let x = -22; x < 20; x += 8) g.fill(poly(x, -25, x + 4, -25, x + 9, -31, x + 5, -31));
+        g.restore();
+      }
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        solid(g, rect(x * 24 - 6.5, y * 24 - 6.5, 13, 13, 2), p.base, { edge: 1.6 });
+        g.fillStyle = p.light;
+        g.fill(disc(x * 24, y * 24, 2.6));
+      }
+      solid(g, cut(24, 6), p.base, { edge: 2.4, line: 1.5 });
+      solid(g, cut(19, 5), p.steelDark, { edge: 1.5, line: 1 });
+      const pit = g.createRadialGradient(0, 0, 1, 0, 0, 16);
+      pit.addColorStop(0, p.hazard);
+      pit.addColorStop(0.35, '#4a3a22');
+      pit.addColorStop(1, p.pit);
+      g.fillStyle = pit;
+      g.fill(disc(0, 0, 15.6));
+      g.lineWidth = 1.4;
+      g.strokeStyle = OUTLINE;
+      g.stroke(disc(0, 0, 15.6));
+    },
+    live(g, p, a) {
+      const turn = a.work ? a.t / 430 : 0.4;
+      g.lineCap = 'round';
+      for (const [from, to, dir, width, colour, back] of [[8.5, 13.4, -1, 5.2, p.steelDark, p.steel], [2.5, 8, 1, 4.6, p.steelLight, '#ffffff']]) {
+        for (const [w, c] of [[width, OUTLINE], [width - 1.8, colour], [0.9, back]]) {
+          g.lineWidth = w;
+          g.strokeStyle = c;
+          g.beginPath();
+          for (let k = 0; k < 4; k++) {
+            const b = dir * turn + (k / 4) * TAU;
+            g.moveTo(Math.cos(b) * from, Math.sin(b) * from);
+            g.lineTo(Math.cos(b + dir * 0.55) * to, Math.sin(b + dir * 0.55) * to);
+          }
+          g.stroke();
+        }
+      }
+      g.fillStyle = p.light;
+      g.beginPath();
+      g.arc(0, 0, 3.6, 0, TAU);
+      g.fill();
+      g.lineWidth = 1.1;
+      g.strokeStyle = OUTLINE;
+      g.stroke();
+    },
+  },
+
+  /** Fusion Plant: a heavy ring clasped by eight coils, on four buttresses, with light going round in it and a white heart. */
+  fusionPlant: {
+    shadow(s) {
+      s(disc(0, 0, 41), 14);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) s(poly(x * 45, y * 26, x * 45, y * 45, x * 26, y * 45, x * 18, y * 26, x * 26, y * 18), 10);
+    },
+    body(g, p) {
+      slab(g, p, 96, 96, 6);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        solid(g, poly(x * 45, y * 26, x * 45, y * 45, x * 26, y * 45, x * 18, y * 26, x * 26, y * 18), p.dark, { edge: 2, line: 1.2 });
+        solid(g, rect(x * 38 - 4.5, y * 38 - 4.5, 9, 9, 1.5), p.steel, { edge: 1.1, line: 0.8 });
+      }
+      solid(g, disc(0, 0, 41), p.base, { edge: 3, line: 1.6 });
+      solid(g, disc(0, 0, 34), p.steelDark, { edge: 1.6, line: 1 });
+      g.lineWidth = 9; // the channel the light runs in
+      g.strokeStyle = p.pit;
+      g.stroke(disc(0, 0, 27));
+      for (let k = 0; k < 8; k++) {
+        g.save();
+        g.rotate(((k + 0.5) / 8) * TAU);
+        solid(g, rect(18, -5.5, 24, 11, 2.5), k % 2 ? p.base : p.steel, { edge: 1.5, line: 1 });
+        g.fillStyle = 'rgba(20,24,30,0.4)';
+        for (const x of [22, 27, 32]) g.fillRect(x, -5, 1.6, 10);
+        g.fillStyle = p.light;
+        g.fillRect(37.5, -3.4, 2.4, 6.8);
+        g.restore();
+      }
+      solid(g, disc(0, 0, 18.5), p.steelDark, { edge: 1.8, line: 1.2 });
+      g.fillStyle = p.pit;
+      g.fill(disc(0, 0, 13.5));
+    },
+    live(g, p, a) {
+      const beat = a.work ? 0.8 + 0.2 * Math.sin(a.t / 380) : 0.2, strength = g.globalAlpha;
+      g.globalAlpha = strength * beat;
+      g.fillStyle = POWER_COLOR;
+      g.beginPath();
+      g.arc(0, 0, 12.5, 0, TAU);
+      g.fill();
+      g.fillStyle = '#fffdf0';
+      g.beginPath();
+      g.arc(0, 0, 7.5 + 1.5 * beat, 0, TAU);
+      g.fill();
+      if (a.work) {
+        // Light going round in the gaps between the coils.
+        g.lineCap = 'round';
+        g.lineWidth = 4.6;
+        g.strokeStyle = POWER_COLOR;
+        for (let k = 0; k < 8; k++) {
+          const f = (k / 8 + a.t / 1500) % 1;
+          g.globalAlpha = strength * (0.35 + 0.65 * (1 - Math.abs(((f * 2) % 1) - 0.5) * 2));
+          g.beginPath();
+          g.arc(0, 0, 27, (k / 8) * TAU - 0.17, (k / 8) * TAU + 0.17);
+          g.stroke();
+        }
+      }
+      g.globalAlpha = strength;
+    },
+  },
+
+  /** Heavy Motor Yard: two long halls with an open bay between them, tank-wide, a crane on rails across it, and the way out to the south. */
+  heavyYard: {
+    shadow(s) {
+      s(HEAVY_ROOF, 17);
+    },
+    body(g, p) {
+      slab(g, p, 160, 128, 5);
+      g.fillStyle = p.floor;
+      g.fillRect(-33, -46, 66, 109);
+      g.fillStyle = 'rgba(255,255,255,0.05)';
+      for (let k = 0; k < 4; k++) g.fillRect(-33, 32 + k * 8, 66, 31 - k * 8);
+      g.save();
+      g.beginPath();
+      g.rect(-32, 14, 5, 49);
+      g.rect(27, 14, 5, 49);
+      g.clip();
+      g.fillStyle = p.hazard;
+      for (let y = 4; y < 74; y += 10) {
+        g.fill(poly(-33, y + 7, -26, y, -26, y + 5, -33, y + 12));
+        g.fill(poly(33, y + 7, 26, y, 26, y + 5, 33, y + 12));
+      }
+      g.restore();
+      g.strokeStyle = 'rgba(255,255,255,0.16)';
+      g.lineWidth = 3;
+      g.lineJoin = 'miter';
+      for (const y of [38, 49]) {
+        g.beginPath();
+        g.moveTo(-12, y);
+        g.lineTo(0, y + 8);
+        g.lineTo(12, y);
+        g.stroke();
+      }
+      solid(g, cut(24, 7), p.iron, { edge: 1.4, line: 1.2, lit: 0.14 }); // the bed a vehicle is put together on
+      g.lineWidth = 1.6;
+      g.strokeStyle = p.steelDark;
+      for (const x of [-15, 15]) g.stroke(rect(x - 2.5, -40, 5, 62));
+
+      solid(g, HEAVY_ROOF, p.dark, { edge: 2.6, line: 1.7 });
+      solid(g, poly(-58, -61, 58, -61, 66, -54, 33, -49, -33, -49, -66, -54), p.base, { edge: 1.7, line: 0.8 });
+      for (const x of [-1, 1]) {
+        // Each hall: a ridge down the middle, three bays of roof, and a tower at the door.
+        for (let k = 0; k < 3; k++) {
+          const y = -46 + k * 30;
+          solid(g, poly(x * 74, y, x * 57, y, x * 57, y + 27, x * 74, y + 27), p.base, { edge: 1.5, line: 0.8 });
+          solid(g, poly(x * 55, y, x * 40, y, x * 40, y + 27, x * 55, y + 27), k === 1 ? p.steelDark : p.base, { edge: 1.4, line: 0.8 });
+        }
+        for (let k = 0; k < 4; k++) solid(g, rect(Math.min(x * 53, x * 42), -13 + k * 6, 11, 3.6, 0.8), p.iron, { edge: 0.6, line: 0.6, lit: 0.16 });
+        solid(g, rect(x < 0 ? -74 : 38, 46, 36, 14, 2), p.dark, { edge: 1.6, line: 0.9 });
+        solid(g, rect(x < 0 ? -44 : 34, 48, 10, 12, 1.2), p.light, { edge: 1.2, line: 0.9 }); // door posts
+        g.fillStyle = p.hazard;
+        g.fillRect(x < 0 ? -70 : 50, 51, 20, 3);
+      }
+      for (const [x, y] of [[-65.5, -32], [-65.5, -2], [65.5, -32], [65.5, -2]]) { // stacks
+        solid(g, disc(x, y, 5.4), p.steel, { edge: 1.2, line: 0.9 });
+        g.fillStyle = p.pit;
+        g.fill(disc(x, y, 3));
+      }
+    },
+    live(g, p, a) {
+      const busy = a.unit && a.work;
+      if (a.unit) {
+        const shape = UNIT_SHAPES[a.unit], r = a.radius * 1.25; // it's a big bay
+        g.save();
+        g.translate(0, -2);
+        g.rotate(Math.PI / 2);
+        g.globalAlpha *= 0.35 + 0.65 * a.progress;
+        shape.hull(g, r, p);
+        if (a.progress > 0.35) shape.top(g, r, p, AT_REST);
+        g.restore();
+      }
+      // The crane: a beam on rails, and a trolley on the beam.
+      const y = busy ? -4 + 17 * Math.sin(a.t / 1100) : -36, x = busy ? 16 * Math.sin(a.t / 390) : 0;
+      g.fillStyle = OUTLINE;
+      g.fillRect(-37, y - 5.5, 74, 11);
+      g.fillStyle = p.steel;
+      g.fillRect(-36, y - 4.3, 72, 3.2);
+      g.fillRect(-36, y + 1.1, 72, 3.2);
+      g.fillStyle = p.hazard;
+      g.fillRect(-36, y - 4.3, 5, 8.6);
+      g.fillRect(31, y - 4.3, 5, 8.6);
+      g.fillStyle = OUTLINE;
+      g.fillRect(x - 7, y - 7, 14, 14);
+      g.fillStyle = p.light;
+      g.fillRect(x - 5.8, y - 5.8, 11.6, 11.6);
+      if (!busy) return;
+      g.fillStyle = `rgba(255,244,205,${0.55 + 0.45 * Math.sin(a.t / 31)})`;
+      g.beginPath();
+      for (const dx of [-3, 3]) {
+        g.moveTo(x + dx + 2.6, y + 9);
+        g.arc(x + dx, y + 9, 2.6, 0, TAU);
+      }
+      g.fill();
+      g.fillStyle = `rgba(255,214,120,${0.5 + 0.2 * Math.sin(a.t / 260)})`; // lit windows
+      for (const side of [-1, 1]) for (let k = 0; k < 4; k++) g.fillRect(side < 0 ? -52 : 43, -12 + k * 6, 9, 1.6);
+    },
+  },
+
+  /** Limelight: a lamp for a stage, near enough. A round drum of a plinth with fins, and on it a hooded barrel with a great lens in the front that brightens as it loads. */
+  limelight: {
+    shadow(s) {
+      s(disc(0, 0, 26), 12);
+      s(disc(0, 0, 14), 23);
+    },
+    body(g, p) {
+      slab(g, p, 64, 64);
+      for (let k = 0; k < 8; k++) { // cooling fins all round
+        g.save();
+        g.rotate((k / 8) * TAU);
+        solid(g, rect(19, -3.6, 11, 7.2, 1.2), k % 2 ? p.steelDark : p.dark, { edge: 1.2, line: 1 });
+        g.restore();
+      }
+      solid(g, disc(0, 0, 24), p.base, { edge: 2.4, line: 1.5 });
+      solid(g, disc(0, 0, 18.5), p.steelDark, { edge: 1.5, line: 1 });
+      g.lineWidth = 1.4;
+      g.strokeStyle = 'rgba(0,0,0,0.4)';
+      g.stroke(disc(0, 0, 14.5));
+    },
+    live(g, p, a) {
+      // A ring that fills as it loads, clockwise from the top.
+      g.lineCap = 'butt';
+      g.lineWidth = 2.8;
+      g.strokeStyle = 'rgba(255,211,77,0.2)';
+      g.beginPath();
+      g.arc(0, 0, 21.2, 0, TAU);
+      g.stroke();
+      const k = Math.max(0, Math.min(1, a.charge));
+      if (k < 0.01) return;
+      g.strokeStyle = POWER_COLOR;
+      g.beginPath();
+      g.arc(0, 0, 21.2, -TAU / 4, -TAU / 4 + TAU * k);
+      g.stroke();
+    },
+    top(g, p, a) {
+      const back = -2 * a.kick;
+      g.fillStyle = 'rgba(0,0,0,0.28)';
+      g.beginPath();
+      g.arc(2.6, 3.4, 13, 0, TAU);
+      g.fill();
+      g.lineWidth = 1.2;
+      g.strokeStyle = OUTLINE;
+      const plate = (pts, fill) => {
+        g.beginPath();
+        g.moveTo(pts[0], pts[1]);
+        for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+        g.closePath();
+        g.fillStyle = fill;
+        g.fill();
+        g.stroke();
+      };
+      g.fillStyle = p.steelLight; // the capacitor bank it carries behind
+      for (let k = -1; k <= 1; k++) {
+        g.beginPath();
+        g.roundRect(-19 + back * 0.4, k * 6 - 2.4, 9, 4.8, 1.6);
+        g.fill();
+        g.stroke();
+      }
+      plate([6 + back, -6, 20 + back, -11, 24 + back, -11, 24 + back, 11, 20 + back, 11, 6 + back, 6], p.dark); // the hood
+      plate([10, -8, 10, 8, 2, 11.5, -8, 10, -13, 5, -13, -5, -8, -10, 2, -11.5], p.base);
+      plate([4, -5, 4, 5, -6, 5.6, -6, -5.6], p.light);
+      g.beginPath(); // the lens
+      g.ellipse(23.4 + back, 0, 3.2, 9, 0, 0, TAU);
+      g.fillStyle = '#fffbe0';
+      g.fill();
+      g.stroke();
+      g.fillStyle = 'rgba(255,211,77,0.55)';
+      g.fillRect(21.6 + back, -3, 3.4, 6);
+    },
+  },
+
+  /** Turnstile: four broad arms of armour in a cross, turning it into a gate nobody gets through, and behind them a turret with the thickest barrel cluster a tower can carry. */
+  turnstile: {
+    shadow(s) {
+      s(rect(-29, -13, 58, 26, 3), 11);
+      s(rect(-13, -29, 26, 58, 3), 11);
+      s(disc(0, 0, 15), 19);
+    },
+    body(g, p) {
+      slab(g, p, 64, 64);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) solid(g, poly(x * 28, y * 16, x * 28, y * 28, x * 16, y * 28), p.steelDark, { edge: 1.1, line: 0.9 });
+      for (let k = 0; k < 4; k++) {
+        g.save();
+        g.rotate((k * Math.PI) / 2);
+        solid(g, poly(12, -13, 26, -13, 29.5, -9, 29.5, 9, 26, 13, 12, 13), k % 2 ? p.base : p.dark, { edge: 2, line: 1.3 });
+        g.fillStyle = p.light;
+        g.fillRect(25, -6, 2, 12);
+        g.fillStyle = 'rgba(0,0,0,0.3)';
+        for (const y of [-8.5, 6.5]) g.fillRect(16, y, 8, 2);
+        g.restore();
+      }
+      solid(g, disc(0, 0, 18), p.iron, { edge: 1.6, line: 1.2, lit: 0.18 });
+      g.lineWidth = 1.2;
+      g.strokeStyle = p.steelDark;
+      g.stroke(disc(0, 0, 14.5));
+    },
+    live() {},
+    top(g, p, a) {
+      g.fillStyle = 'rgba(0,0,0,0.28)';
+      g.beginPath();
+      g.arc(2.4, 3.2, 14.5, 0, TAU);
+      g.fill();
+      barrels(g, 5, 0, 22, 6.6, 8, a.phase, a.hot);
+      g.lineWidth = 1.2;
+      g.strokeStyle = OUTLINE;
+      for (const side of [-1, 1]) { // a shield either side of the barrels, and a drum behind each
+        g.beginPath();
+        g.moveTo(14, side * 7.6);
+        g.lineTo(17, side * 12);
+        g.lineTo(2, side * 14.5);
+        g.lineTo(-2, side * 9);
+        g.closePath();
+        g.fillStyle = p.base;
+        g.fill();
+        g.stroke();
+        g.beginPath();
+        g.arc(-9, side * 9.4, 5.6, 0, TAU);
+        g.fillStyle = p.steel;
+        g.fill();
+        g.stroke();
+        g.beginPath();
+        g.arc(-9, side * 9.4, 2, 0, TAU);
+        g.fillStyle = p.iron;
+        g.fill();
+      }
+      g.beginPath();
+      g.moveTo(10, -7);
+      g.lineTo(10, 7);
+      g.lineTo(-10, 6.4);
+      g.lineTo(-16, 3.4);
+      g.lineTo(-16, -3.4);
+      g.lineTo(-10, -6.4);
+      g.closePath();
+      g.fillStyle = p.light;
+      g.fill();
+      g.stroke();
+      g.fillStyle = p.dark;
+      g.fillRect(-11, -3, 9, 6);
+      g.fillStyle = p.deep;
+      g.fillRect(4.6, -5.4, 2.4, 10.8);
+    },
+  },
+
+  /** Longreach: one enormous barrel on a turntable as wide as a yard. The rim lights up, tick by tick, as the next shell's Power goes in. */
+  longreach: {
+    shadow(s) {
+      s(disc(0, 0, 42), 10);
+      s(disc(0, 0, 20), 26);
+    },
+    body(g, p) {
+      slab(g, p, 96, 96, 6);
+      bigGunBase(g, p);
+    },
+    live(g, p, a) {
+      bigGunRim(g, a.charge);
+    },
+    top(g, p, a) {
+      const back = -13 * a.kick;
+      g.fillStyle = 'rgba(0,0,0,0.3)'; // the barrel's shadow, well below it
+      g.fillRect(4 + back, 1, 54, 11);
+      g.lineWidth = 1.4;
+      g.strokeStyle = OUTLINE;
+      const box = (x, y, w, h, fill, r = 1.5) => {
+        g.beginPath();
+        g.roundRect(x, y, w, h, r);
+        g.fillStyle = fill;
+        g.fill();
+        g.stroke();
+      };
+      for (const side of [-1, 1]) box(-26, side * 12 - 3.4, 40, 6.8, p.steelDark); // recoil cylinders
+      box(2 + back, -6.4, 32, 12.8, p.steelDark);
+      box(30 + back, -4.8, 26, 9.6, '#4a525d');
+      box(53 + back, -7, 7, 14, p.dark, 2);
+      g.fillStyle = 'rgba(255,255,255,0.22)';
+      g.fillRect(6 + back, -4.4, 46, 2);
+      g.fillStyle = p.light; // bands
+      for (const x of [12, 21]) g.fillRect(x + back, -6.4, 3, 12.8);
+      box(-30 + back * 0.6, -9.5, 24, 19, p.steel, 3); // the breech
+      g.beginPath(); // the house it swings in
+      g.moveTo(12, -15);
+      g.lineTo(12, -8);
+      g.lineTo(-8, -8);
+      g.lineTo(-8, 8);
+      g.lineTo(12, 8);
+      g.lineTo(12, 15);
+      g.lineTo(4, 21);
+      g.lineTo(-22, 19);
+      g.lineTo(-22, -19);
+      g.lineTo(4, -21);
+      g.closePath();
+      g.fillStyle = p.base;
+      g.fill();
+      g.stroke();
+      g.fillStyle = p.light;
+      for (const side of [-1, 1]) g.fillRect(-15, side * 14 - 2, 16, 4);
+      g.fillStyle = p.hazard;
+      g.fillRect(-27 + back * 0.6, -4, 3, 8);
+    },
+  },
+
+  /** Downpour: the same turntable, and on it six barrels in a drum that rolls, fed from a magazine as big as a Battery. */
+  downpour: {
+    shadow(s) {
+      s(disc(0, 0, 42), 10);
+      s(disc(0, 0, 23), 26);
+    },
+    body(g, p) {
+      slab(g, p, 96, 96, 6);
+      bigGunBase(g, p);
+      g.fillStyle = p.hazard; // told from the Longreach's by its chevrons
+      for (let k = 0; k < 4; k++) {
+        g.save();
+        g.rotate((k * Math.PI) / 2 + Math.PI / 4);
+        for (const x of [27, 32]) g.fill(poly(x, -6, x + 3, -6, x + 7, 0, x + 3, 6, x, 6, x + 4, 0));
+        g.restore();
+      }
+    },
+    live(g) {
+      bigGunRim(g, 0); // it takes Power as it turns, not by the shot
+    },
+    top(g, p, a) {
+      g.fillStyle = 'rgba(0,0,0,0.3)';
+      g.fillRect(4, -7, 48, 24);
+      barrels(g, 6, 0, 46, 12.5, 6, a.phase, a.hot);
+      g.lineWidth = 1.4;
+      g.strokeStyle = OUTLINE;
+      const box = (x, y, w, h, fill, r = 2) => {
+        g.beginPath();
+        g.roundRect(x, y, w, h, r);
+        g.fillStyle = fill;
+        g.fill();
+        g.stroke();
+      };
+      box(20, -14.6, 5, 29.2, p.steelDark);
+      box(4, -16, 8, 32, p.dark, 3);
+      box(-34, -14, 22, 28, p.steel, 4); // the magazine
+      g.fillStyle = 'rgba(20,24,30,0.42)';
+      for (const y of [-9, -3, 3, 9]) g.fillRect(-32, y - 0.8, 18, 1.6);
+      g.beginPath();
+      g.moveTo(8, -20);
+      g.lineTo(8, 20);
+      g.lineTo(-4, 23);
+      g.lineTo(-18, 17);
+      g.lineTo(-18, -17);
+      g.lineTo(-4, -23);
+      g.closePath();
+      g.fillStyle = p.base;
+      g.fill();
+      g.stroke();
+      g.beginPath();
+      g.arc(-4, 0, 9.5, 0, TAU);
+      g.fillStyle = p.light;
+      g.fill();
+      g.stroke();
+      g.save(); // a rotor that rolls with the drum
+      g.translate(-4, 0);
+      g.rotate(a.phase);
+      g.fillStyle = p.deep;
+      for (let k = 0; k < 6; k++) {
+        const b = (k / 6) * TAU;
+        g.beginPath();
+        g.arc(Math.cos(b) * 5.6, Math.sin(b) * 5.6, 1.7, 0, TAU);
+        g.fill();
+      }
+      g.restore();
+    },
+  },
+
   /** Barricade: one squat block with a stud in the team's colour. `drawWalls` joins up the ones that touch. */
   barricade: {
     shadow(s) {
@@ -795,6 +1291,40 @@ export const BUILDING_SHAPES = {
     live() {},
   },
 };
+
+/** What the two big guns stand on: a ring of armour with a toothed track in it, on four outriggers. */
+function bigGunBase(g, p) {
+  for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    solid(g, poly(x * 45, y * 30, x * 45, y * 45, x * 30, y * 45, x * 20, y * 30, x * 30, y * 20), p.dark, { edge: 1.8, line: 1.2 });
+    solid(g, disc(x * 38.5, y * 38.5, 4), p.steel, { edge: 1, line: 0.8 });
+  }
+  solid(g, disc(0, 0, 42), p.base, { edge: 2.8, line: 1.6 });
+  solid(g, disc(0, 0, 34.5), p.steelDark, { edge: 1.5, line: 1 });
+  g.strokeStyle = p.iron;
+  g.lineWidth = 3.4;
+  g.setLineDash([3.1, 3.1]);
+  g.stroke(disc(0, 0, 31));
+  g.setLineDash([]);
+  solid(g, disc(0, 0, 27.5), p.iron, { edge: 1.6, line: 1.1, lit: 0.16 });
+}
+
+const RIM_TICKS = 24;
+/** Lamps round a big gun's rim, lit as far as it's loaded. */
+function bigGunRim(g, charge) {
+  const lit = Math.round(Math.max(0, Math.min(1, charge)) * RIM_TICKS);
+  g.lineCap = 'butt';
+  g.lineWidth = 3;
+  for (const [from, to, colour] of [[lit, RIM_TICKS, 'rgba(255,211,77,0.16)'], [0, lit, POWER_COLOR]]) {
+    g.strokeStyle = colour;
+    g.beginPath();
+    for (let k = from; k < to; k++) {
+      const b = -TAU / 4 + ((k + 0.2) / RIM_TICKS) * TAU, e = b + (0.6 / RIM_TICKS) * TAU;
+      g.moveTo(Math.cos(b) * 38.2, Math.sin(b) * 38.2);
+      g.arc(0, 0, 38.2, b, e);
+    }
+    g.stroke();
+  }
+}
 
 const LEGS = [-Math.PI / 2, Math.PI / 6, (Math.PI * 5) / 6];
 /** The Pulse Tower's four cells: [x, y, w, h] about their middles. */
@@ -832,6 +1362,9 @@ const HALL_ROOF = (() => {
   p.closePath();
   return p;
 })();
+
+/** Two halls joined at the back, open between them down to the south. */
+const HEAVY_ROOF = poly(-66, -61, 66, -61, 77, -50, 77, 61, 34, 61, 34, -47, -34, -47, -34, 61, -77, 61, -77, -50);
 
 const YARD_ROOF = poly(-52, -45, 52, -45, 61, -36, 61, 44, 26, 44, 26, -13, -26, -13, -26, 44, -61, 44, -61, -36);
 
@@ -991,7 +1524,8 @@ export function buildingPicture(type, p, w, h, px) {
  * s is one CSS pixel in world units.
  */
 export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
-  const least = { battery: 6, barricade: 4.5, botYard: 10, motorYard: 11, geo: 9.5, pulseTower: 10.5, spinnerPost: 10.5 }[type] ?? 8.5;
+  const least = { battery: 6, barricade: 4.5, botYard: 10, motorYard: 11, geo: 9.5, pulseTower: 10.5, spinnerPost: 10.5,
+    deepExtractor: 9.5, fusionPlant: 11.5, heavyYard: 12.5, limelight: 12.5, turnstile: 12.5, longreach: 16, downpour: 16 }[type] ?? 8.5;
   const grow = Math.max(1, (least * s) / h);
   const W = w * grow, H = h * grow, L = x - W / 2, T = y - H / 2;
   const dot = (r, colour, dy = 0) => {
@@ -1005,7 +1539,7 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
   g.lineWidth = 1.3 * s;
   g.beginPath();
   if (type === 'silo' || type === 'wind') g.arc(x, y, W / 2, 0, TAU);
-  else if (type === 'pulseTower' || type === 'spinnerPost') { // guns are diamonds
+  else if (BUILDING_DEFS[type].weapon) { // guns are diamonds
     g.moveTo(x, T);
     g.lineTo(L + W, y);
     g.lineTo(x, T + H);
@@ -1065,6 +1599,32 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
       break;
     case 'spinnerPost': // as with units, a dark middle for the rotary one
       dot(W * 0.2, '#10141a');
+      break;
+    case 'deepExtractor':
+      dot(W * 0.38, '#10141a');
+      dot(W * 0.27, '#eef4fa');
+      dot(W * 0.13, '#10141a');
+      break;
+    case 'fusionPlant':
+      dot(W * 0.38, '#10141a');
+      dot(W * 0.28, POWER_COLOR);
+      dot(W * 0.13, '#ffffff');
+      break;
+    case 'heavyYard':
+      g.fillStyle = '#10141a';
+      g.fillRect(x - W * 0.2, T + H * 0.2, W * 0.4, H * 0.8);
+      break;
+    case 'limelight':
+      dot(W * 0.24, '#10141a');
+      dot(W * 0.15, '#fff3b0');
+      break;
+    case 'turnstile':
+      dot(W * 0.26, '#10141a');
+      break;
+    case 'longreach': // the big ones have a ring round their middles
+    case 'downpour':
+      dot(W * 0.27, '#ffffff');
+      dot(W * 0.19, type === 'downpour' ? '#10141a' : p.base);
       break;
   }
 }

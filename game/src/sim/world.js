@@ -21,6 +21,10 @@
 // for factories (`ids` are the factories):
 //   { type: 'produce', team, ids, unit, count }     1 to 20 more on the queue, or -1 to -20 for the last ones off it
 //   { type: 'rally', team, ids, x, y }              where new units go
+// for turrets (`ids` are the turrets), which otherwise pick for themselves:
+//   { type: 'attack', team, ids, target }           this one first, whenever it can be hit
+//   { type: 'bombard', team, ids, x, y }            shell a spot on the ground, over and over: artillery only
+//   { type: 'stop', team, ids }                     pick for yourselves again
 // and for any building:
 //   { type: 'scrap', team, ids }                    take it down for some of its Alloy
 // and for a whole side:
@@ -170,14 +174,18 @@ export class World {
   // --- questions the screen asks (none of these change anything) ---
 
   /** Top-left tile of a building's footprint for a cursor at a world point: { tx, ty }. */
-  footprintAt(type, x, y) {
-    return this.plots.footprintAt(type, x, y);
+  footprintAt(type, x, y, team) {
+    return this.plots.footprintAt(type, x, y, team);
   }
 
-  /** May this building go here? { ok, why, tiles, strip }, one yes or no a tile, row by row. */
+  /** May this building go here? { ok, why, tiles, strip, old }, one yes or no a tile, row by row; `old` is one of your own that makes way for it, or null. */
   canPlace(team, type, tx, ty) {
-    void team; // everyone sees everything until there is fog
-    return this.plots.canPlace(type, tx, ty);
+    return this.plots.canPlace(type, tx, ty, team); // everyone sees everything until there is fog
+  }
+
+  /** Could this turret ever hit what is there: a building by its id, or a spot on the ground? A unit may come in range, so: yes. */
+  inReach(b, target, x, y) {
+    return !!this.combat && this.combat.inReach(b, target, x, y);
   }
 
   /** The neighbour bonuses a building here would give and get: [{ from, to, id, rule, step }]. */
@@ -245,16 +253,18 @@ export class World {
       this.ending.resign(cmd.team);
       return;
     }
-    const units = [], factories = [];
+    const units = [], factories = [], guns = [];
     for (const id of cmd.ids) {
       const o = this.byId.get(id);
       if (!o || o.team !== cmd.team) continue;
       if (o.kind === 'unit') units.push(o);
       else if (cmd.type === 'scrap') this.scrapping.push(o);
       else if (BUILDING_DEFS[o.type].builds) factories.push(o);
+      else if (BUILDING_DEFS[o.type].weapon) guns.push(o);
     }
     if (cmd.type === 'produce') for (const b of factories) this.applyProduce(cmd, b);
     if (cmd.type === 'rally') for (const b of factories) b.rally = this.onMap(cmd.x, cmd.y);
+    if (guns.length) this.applyToGuns(cmd, guns);
     if (!units.length) return;
     switch (cmd.type) {
       case 'move':
@@ -303,6 +313,16 @@ export class World {
       const from = this.legStart(u, cmd.queue);
       const field = this.fieldTowards(u, from.x, from.y, foe.x, foe.y);
       if (field) this.command(u, { kind: 'attack', x: foe.x, y: foe.y, field, target: foe.id }, cmd.queue);
+    }
+  }
+
+  /** What a turret is to shoot at, if it ever could; or that it's to pick for itself again. */
+  applyToGuns(cmd, guns) {
+    const { type, target = 0 } = cmd, foe = type === 'attack' ? this.byId.get(target) : null;
+    if (type === 'attack' ? !foe || foe.team === cmd.team : type !== 'bombard' && type !== 'stop') return;
+    for (const b of guns) {
+      if (type === 'stop') b.fireAt = null;
+      else if (this.inReach(b, target, cmd.x, cmd.y)) b.fireAt = foe ? { target, x: foe.x, y: foe.y, z: foe.z } : { target: 0, x: cmd.x, y: cmd.y, z: groundZ(this.map, cmd.x, cmd.y) };
     }
   }
 
@@ -583,10 +603,14 @@ export class World {
       put(b.rally.x);
       put(b.rally.y);
       if (b.turret === undefined) continue;
-      words.push(b.turret, b.target, b.scanAt, b.vent);
+      words.push(b.turret, b.target, b.scanAt, b.vent, b.fireAt ? b.fireAt.target : -1);
       put(b.cool);
       put(b.spin);
       put(b.heat);
+      if (b.fireAt) {
+        put(b.fireAt.x);
+        put(b.fireAt.y);
+      }
     }
     for (const e of this.econ) {
       put(e.alloy);
@@ -666,6 +690,7 @@ function cleanCommand(cmd) {
         : null;
     }
     case 'rally':
+    case 'bombard':
       return atPoint ? Object.freeze({ type, team, ids, x: cmd.x, y: cmd.y }) : null;
     default:
       return null;

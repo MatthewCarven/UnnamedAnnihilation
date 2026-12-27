@@ -18,7 +18,7 @@ const SELECT_COLOR = '#7dff9a';
 const FOE_COLOR = '#ff5b4d';
 // Order lines and markers, by kind of order.
 const ORDER_COLORS = {
-  move: '#7dff9a', attackMove: '#ffc46b', attack: FOE_COLOR, surge: '#6bf0c8', build: '#e8f1ff', help: '#e8f1ff', rally: '#9fd0ff',
+  move: '#7dff9a', attackMove: '#ffc46b', attack: FOE_COLOR, surge: '#6bf0c8', build: '#e8f1ff', help: '#e8f1ff', rally: '#9fd0ff', bombard: '#ffb45c', far: '#b8c4d2',
   answer: '#ff9d6b', return: '#9fb0a4', // of their own accord: off to deal with whoever shot, and back again
   ...bases.TASK_COLORS,
 };
@@ -140,13 +140,14 @@ export class Renderer {
   /**
    * ui (optional): { selected: Set of unit or building ids, markers: [{ x, y, t, queue, kind, id }],
    * box: { x0, y0, x1, y1 } in CSS pixels, or null, hover: { id, kind } of what's under the
-   * pointer and what a right-click would do there ('attack', 'build', 'repair' or 'assist'), or null,
+   * pointer and what a right-click would do there ('attack', 'far', 'build', 'repair' or 'assist'), or null,
    * armed: the order waiting for a click, or null, ghost: the building being placed, or null, line:
    * the Barricades being drawn, or null, plans: build orders to show, team: whose,
    * wreck: the one under the pointer and what to say about it, or null, circle: the one being
    * drawn round some, or null (see wrecks.js for both), panel: { left, bottom } of the panel
    * in the corner, in CSS pixels, or null: labels keep out from under it, coming: Map of unit id ->
-   * its orders once the commands waiting for the next tick are in, or null }.
+   * its orders once the commands waiting for the next tick are in, or null, guns: (turret) => what
+   * it has been told to shoot, counting those too }.
    */
   draw(world, cam, alpha, timeMs, ui = null) {
     const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height;
@@ -182,6 +183,7 @@ export class Renderer {
     if (ui?.hover) bases.drawHoverTag(ctx, world, view, ui.hover, this.dpr);
     if (ui?.circle) wrecks.drawCircle(ctx, view, ui.circle, this.dpr);
     else if (ui?.wreck) wrecks.drawPointed(ctx, view, ui.wreck, this.dpr);
+    if (ui?.guns) bases.drawFireOrders(ctx, world, view, ui.selected, ui.guns, ORDER_COLORS, this.dpr);
     if (ui?.line) bases.drawLine(ctx, view, ui.line, ui.team, this.dpr);
     else if (ui?.ghost) bases.drawGhost(ctx, world, view, ui.ghost, ui.team, timeMs, this.dpr);
     else bases.drawSelectedLinks(ctx, world, view, ui?.selected, timeMs, this.dpr);

@@ -9,6 +9,7 @@ import { BUILDING_DEFS, UNIT_DEFS, SALVAGE } from '../sim/defs.js';
 import { defOf, finished, footprintDist2 } from '../sim/common.js';
 
 const GUN_WORTH = 1.6;     // a turret holds off this many times its price (measured: see AGAINST in levels.js)
+export const EDGE = { slab: 1.5, millstone: 1.75 }; // and these are worth more than they cost, against a mix of tech level 1 (measured the same way)
 const PRIME_WORTH = 1500;  // what a Prime counts for in a fight, running and with its Surge Shot (measured: it beats 1360 Alloy of units, not 1700)
 const BAND = 320;          // enemies this close to each other are one band
 const COMING = 15;         // a band that gets nearer by this much a second is on its way
@@ -16,15 +17,22 @@ const CAMP = 480;          // and buildings this close one camp
 const HOT_TICKS = 900;     // how long a place where something was lost is given a miss...
 const HOT_RANGE = 450;     // ...and how far round it
 
-// What the enemy lives on counts for more than it cost: without it nothing else gets made.
+// What the enemy lives on counts for more than it cost: without it nothing else gets made. A Deep Extractor
+// is dear enough already. And a big gun has to go, or it takes the base apart one shell at a time.
 export const SOFT = { extractor: 8, generator: 2 };
+const DEEP = 2.5, BIG_GUN = 2.5;
 
-/** What somebody is worth in a fight. */
+/** How much more a building counts for than it cost, when it comes to picking what to go after. */
+export const soft = (def) => (def.weapon?.siege ? BIG_GUN : def.role === 'extractor' && def.tier > 1 ? DEEP : SOFT[def.role] ?? 1);
+/** Can it put up tech level 2? */
+export const advanced = (u) => !!UNIT_DEFS[u.type].builds?.some((t) => BUILDING_DEFS[t].tier > 1);
+
+/** What somebody is worth in a fight. A big gun is no use against whoever stands next to it. */
 export function worth(o) {
   const def = defOf(o);
-  if (o.kind === 'building') return def.weapon && finished(o) ? def.cost.alloy * GUN_WORTH * (0.3 + (0.7 * o.hp) / def.hp) : 0;
+  if (o.kind === 'building') return def.weapon && !def.weapon.siege && finished(o) ? def.cost.alloy * GUN_WORTH * (0.3 + (0.7 * o.hp) / def.hp) : 0;
   if (!def.weapon) return 0;
-  return (def.builds ? PRIME_WORTH : def.cost.alloy) * (0.3 + (0.7 * o.hp) / def.hp) * (1 + SALVAGE.damage * o.marks);
+  return (def.builds ? PRIME_WORTH : def.cost.alloy * (EDGE[o.type] ?? 1)) * (0.3 + (0.7 * o.hp) / def.hp) * (1 + SALVAGE.damage * o.marks);
 }
 
 export const near2 = (o, x, y) => (o.x - x) * (o.x - x) + (o.y - y) * (o.y - y);
@@ -84,7 +92,7 @@ export class View {
       if (def.builds) s.yards.push(b);
       if (!def.weapon) continue;
       s.guns.push(b);
-      if (s === foe) this.mix[b.type] = (this.mix[b.type] ?? 0) + def.cost.alloy;
+      if (s === foe && !def.weapon.siege) this.mix[b.type] = (this.mix[b.type] ?? 0) + def.cost.alloy;
     }
     this.count = {};   // our buildings by type, sites too
     for (const b of me.buildings) this.count[b.type] = (this.count[b.type] ?? 0) + 1;
@@ -146,7 +154,7 @@ export class View {
       c.n++;
       c.x += (b.x - c.x) / c.n;
       c.y += (b.y - c.y) / c.n;
-      c.value += def.cost.alloy * (SOFT[def.role] ?? 1) * b.built;
+      c.value += def.cost.alloy * soft(def) * b.built;
       if (def.builds) c.yards++;
       if (def.role === 'extractor') c.digs.push(b.id);
     }

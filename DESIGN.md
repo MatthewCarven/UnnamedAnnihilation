@@ -1,6 +1,6 @@
 # Heavy Rotation — design plan
 
-*Draft 1, 2026-12-15, as Unnamed Annihilation. M0 to M3 and the first half of M4 are built (see "Decided"); the rest is the plan to argue with.*
+*Draft 1, 2026-12-15, as Unnamed Annihilation. M0 to M3, the first half of M4 and the first step of M5 are built (see "Decided"); the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -376,22 +376,37 @@ their code yet.
 
 - **2026-12-24 — The game is called Heavy Rotation** (Matthew), after its gatling guns. `docs/names.md` has what else was on the list.
 
-### The opponent's levels as of M4 step 1
+- **2026-12-27 — Tech level 2 is dear to get into and worth it once you're there** (Claude, M5 step 1). An Advanced Builder and a Heavy
+  Motor Yard come to about 1,140 Alloy, half an army at the time, and pay for themselves over the next five minutes or so. For
+  the same Alloy a Slab does as well as half as much again of tech level 1 on open ground, a Millstone as well as three quarters
+  more. At first both were weaker, and tech level 2 lost the computer more games than it won, even with the first yard for nothing.
+- **2026-12-27 — What beats what at tech level 2** (Claude, M5 step 1). Limelights and Turnstiles stop Slabs; Millstones beat Limelights
+  and are even with Turnstiles; Highballs and Drumrolls beat every tower and lose to anything that reaches them. Behind a front line a
+  Highball does more damage for its price than anything else: 2.9 Alloy's worth for each Alloy in computer games, against a Slab's 1.2 and an Anvil's 0.9.
+- **2026-12-27 — Turrets take orders** (Claude, M5 step 1): one enemy first, or for the big guns a spot on the ground.
+- **2026-12-27 — A Deep Extractor takes the place of an Extractor** (Claude, M5 step 1), which is scrapped as work starts: 2.5 times as
+  much Alloy, after a while with none.
 
-Computer against computer, on maps it wasn't tuned on. 98 of the 100 games had a winner within 40 minutes.
+### The opponent's levels as of M5 step 1
+
+Computer against computer, on maps it wasn't tuned on. All 210 games had a winner within 40 minutes. "Without" is the same level, never
+going for tech level 2.
 
 | | Games | Result | Median length |
 |---|---|---|---|
-| Hard v Normal, small | 30 | 29 to 1 | 13:18 |
-| Normal v Easy, small | 30 | 30 to 0 | 18:04 |
-| Normal v Easy, medium | 10 | 10 to 0 | 19:26 |
-| Normal v Normal, small | 30 | 14 to 14, 2 without a winner | 23:31 |
+| Hard v Normal, small | 30 | 29 to 1 | 15:09 |
+| Normal v Easy, small | 30 | 30 to 0 | 19:13 |
+| Normal v Normal, small | 30 | 14 to 16 | 26:40 |
+| Hard v Hard without, small | 60 | 32 to 28 | 15:41 |
+| Hard v Hard without, medium | 30 | 18 to 12 | 18:31 |
+| Normal v Normal without, small | 30 | 25 to 5 | 22:00 |
 
 What it measured for its own use, and what that says about balance: a Prime in a fight is worth about 1,500 Alloy
 of units, a turret 1.6 times its price. For its price the Anvil is the best T1 unit and the Riveter a weak one; Stovepipes beat
-Spinner Posts but lose to the Anvils they're meant to counter; Gadflies are only good for raids.
+Spinner Posts but lose to the Anvils they're meant to counter; Gadflies are only good for raids. (Whole games say something else about Stovepipes: `tools/trials.mjs units`
+has them second only to the Highball for what they do for their price.)
 
-### Weapons as of M3 step 2
+### Weapons as of M5 step 1
 
 | Unit | Health | Range | Damage | Reload | Splash | Power | Notes |
 |---|---|---|---|---|---|---|---|
@@ -403,10 +418,16 @@ Spinner Posts but lose to the Anvils they're meant to counter; Gadflies are only
 | **Riveter** | 560 | 215 | 9 | 0.15 s | | 4 a second | rotary: 2.4 s up, 8 s of heat, 3 s vent |
 | Highball | 240 | 190–900 | 72 | 4.6 s | 54 | | strays 3.5% of the distance |
 | **Drumroll** | 270 | 190–760 | 30 | 0.6 s | 38 | 8 a second | strays 7.5%; rotary: 4 s up, 10 s of heat, 4.5 s vent |
+| Slab | 1800 | 295 | 170 | 2.5 s | 34 | | |
+| **Millstone** | 2600 | 270 | 30 | 0.14 s | | 9 a second | rotary: 2.5 s up, 9 s of heat, 3.2 s vent |
 | Prime | 3500 | 265 | 24 | 0.6 s | | | dies with a blast: 900 over 260 |
 | Surge Shot | | 300 | 700 | 15 s | 75 | 600 a shot | the Prime's, on order only |
 | Pulse Tower | 650 | 330 | 45 | 1.5 s | | 20 a shot | turret |
 | **Spinner Post** | 750 | 275 | 7 | 0.1 s | | 12 a second | turret, rotary |
+| Limelight | 2400 | 430 | 140 | 2 s | | 80 a shot | turret, a beam |
+| **Turnstile** | 3200 | 350 | 16 | 0.09 s | | 34 a second | turret; rotary: 3 s up, 10 s of heat, 3.6 s vent |
+| Longreach | 2800 | 500–2200 | 650 | 12 s | 110 | 1200 a shot | big gun; strays 1.2% |
+| **Downpour** | 3200 | 500–1900 | 155 | 0.8 s | 80 | 170 a second | big gun; strays 8.5%; rotary: 8 s up, 20 s of heat, 8 s vent |
 
 ## Open questions
 
