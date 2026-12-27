@@ -208,6 +208,10 @@ export class Construction {
   /** Start a site if nobody is standing on it. True if it's up. */
   start(u, order) {
     const w = this.world, { building, tx, ty } = order, def = BUILDING_DEFS[building];
+    if (!w.plots.canPlace(building, tx, ty, u.team, true).ok) { // there's something they couldn't have known about
+      w.mover.nextOrder(u);
+      return false;
+    }
     const inTheWay = w.plots.unitsOn(tx, ty, def.w, def.h);
     if (inTheWay.length) {
       if (inTheWay.includes(u)) {

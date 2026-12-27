@@ -7,6 +7,8 @@
 //
 // Guns come first: they share out the Power there is among themselves, and the
 // builders and factories share what's left (combat.js says how guns ask for it).
+// In between come radars and jammers. They can't run slower, so if there isn't enough
+// for all of a side's they all go off for a while.
 //
 // The Alloy that builders take out of wrecks comes last of all, when it's known how
 // much room is left for it.
@@ -14,6 +16,8 @@
 import { TICK_RATE } from './constants.js';
 import { BUILDING_DEFS, UNIT_DEFS, START_STOCK, START_ROOM, RECLAIM_RATE } from './defs.js';
 import { finished } from './common.js';
+
+const BLACKOUT = 2 * TICK_RATE; // radars and jammers stay off this long before they try again
 
 export class Economy {
   constructor(world) {
@@ -29,6 +33,7 @@ export class Economy {
         alloyShare: 1, powerShare: 1,                             // how much of that there was, 0..1
         reclaimIn: 0,                                             // Alloy coming out of wrecks, a second (alloyIn has it too)
         gunOut: 0, gunShare: 1,                                   // what guns want (powerOut has it too), and how much of it they get
+        watchOut: 0, blackout: 0,                                 // what radars and jammers take (powerOut has it too), and ticks until they try again: 0 while they're on
       });
     }
   }
@@ -58,15 +63,18 @@ export class Economy {
     for (const e of this.teams) {
       e.alloyIn = 0;
       e.powerIn = 0;
+      e.watchOut = 0;
     }
     for (const b of this.world.buildings) {
       if (!finished(b)) continue;
-      const e = this.teams[b.team], { makes, role } = BUILDING_DEFS[b.type];
+      const e = this.teams[b.team], { makes, role, upkeep } = BUILDING_DEFS[b.type];
+      e.watchOut += upkeep;
       e.alloyIn += makes.alloy * (role === 'extractor' ? b.richness : 1) * (1 + (b.bonus.extractorAlloy ?? 0));
       e.powerIn += this.powerOf(b);
     }
     for (const u of this.world.entities) {
-      const { makes } = UNIT_DEFS[u.type];
+      const { makes, upkeep } = UNIT_DEFS[u.type];
+      this.teams[u.team].watchOut += upkeep;
       if (!makes) continue;
       this.teams[u.team].alloyIn += makes.alloy;
       this.teams[u.team].powerIn += makes.power;
@@ -105,9 +113,13 @@ export class Economy {
     }
     for (const e of this.teams) {
       e.power = Math.max(0, e.power); // rounding could leave a hair under
+      const watch = e.watchOut / TICK_RATE;
+      if (e.blackout > 0) e.blackout--;
+      if (watch > e.power) e.blackout ||= BLACKOUT;
+      else if (!e.blackout) e.power -= watch;
       e.alloyShare = shareOf(e.alloy, e.alloyOut / TICK_RATE);
       e.powerShare = shareOf(e.power, e.powerOut / TICK_RATE);
-      e.powerOut += e.gunOut;
+      e.powerOut += e.gunOut + e.watchOut;
     }
     for (const j of jobs) {
       const e = this.teams[j.team];

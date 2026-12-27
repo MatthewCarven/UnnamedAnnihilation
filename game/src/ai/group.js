@@ -30,7 +30,6 @@ export class Group {
   constructor(army, kind, units, target, joins = null) {
     this.army = army;
     this.mind = army.mind;
-    this.world = army.world;
     this.kind = kind;
     this.ids = units.map((u) => u.id);
     this.joins = joins;    // reinforcements: the group they are on the way to
@@ -39,6 +38,10 @@ export class Group {
     this.size = units.length;
     this.at = middle(units);
     this.goTo(target, units);
+  }
+
+  get world() {
+    return this.mind.world;
   }
 
   units() {

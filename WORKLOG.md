@@ -305,3 +305,13 @@
 - Browser: a Deep Extractor over an Extractor, both tabs, orders for turrets, all three factories and the Controls page at 1024×640, Hard against somebody who stands still, and
   Hard against Hard to 21 minutes. No console errors. The wider build panel covered the end of the Power bar; the bar moves over now.
 - Not heard, and not seen at real speed.
+
+## 2026-12-28 — M5 step 2, first half: fog, radar and jamming
+
+- Built and playable: sight with hills in the way, radar marks, jammers, remembered buildings,
+  the seven new units and buildings with their artwork, the dark on the map and the minimap,
+  a fog choice on the start page, and an opponent that reads only what its own side knows.
+- Without fog the old rules are as they were: the older checks pass, with the new types added to
+  their lists and another seed for one random game (10 to 14: the new choices changed its dice).
+- The rules, how it's built, the first results and what's left are in `docs/m5-step2.md`.
+- Stopped here for a break. Not copied to the website folder yet.

@@ -36,6 +36,10 @@ const seconds = (s) => s * TICK_RATE;
 //   nerve     breaks off when it's down to this share of the enemy's strength
 //   prongs    attacks at once; `raids` the same for small fast groups after Extractors
 //   guard     share of the army that stays home
+// In the fog:
+//   scouts    units out looking at any one time
+//   radars    1: a Radar Mast; 2: and a Long-range Radar, once it has a gun to go with it
+//   jammers   Jammer Towers, with Alloy to spare; `murks` Murks to go along with a big enough army
 // The Prime:
 //   shy       backs off from enemies who are this far from having it in range
 //   surge     the least a Surge Shot must be worth to it, in Alloy
@@ -46,6 +50,7 @@ export const SKILL = Object.freeze({
     tech: 13, techAt: seconds(1500), lead: 0.5, masters: 1, heavy: 1, siege: 0,
     army: 30, lean: 0, first: seconds(720), rest: seconds(120), force: 200, mercy: 5, match: Infinity, odds: 0.9, patience: seconds(150), settle: 0, wary: 0.3, nerve: 0.2,
     prongs: 1, raids: 0, guard: 0.6,
+    scouts: 0, radars: 0, jammers: 0, murks: 0,
     shy: 80, surge: 200,
   },
   normal: {
@@ -54,6 +59,7 @@ export const SKILL = Object.freeze({
     tech: 12, techAt: seconds(540), lead: 0.8, masters: 1, heavy: 1, siege: 1,
     army: 60, lean: 0.5, first: seconds(480), rest: seconds(60), force: 450, mercy: 4, match: 1.2, odds: 1.1, patience: seconds(180), settle: 0.4, wary: 0.7, nerve: 0.55,
     prongs: 1, raids: 1, guard: 0.25,
+    scouts: 1, radars: 1, jammers: 0, murks: 0,
     shy: 170, surge: 110,
   },
   hard: {
@@ -62,6 +68,7 @@ export const SKILL = Object.freeze({
     tech: 24, techAt: seconds(240), lead: 1.2, masters: 3, heavy: 1, siege: 2,
     army: 90, lean: 1, first: seconds(360), rest: seconds(15), force: 500, mercy: 0, match: 0, odds: 1.4, patience: seconds(180), settle: 0.5, wary: 1, nerve: 1.1,
     prongs: 2, raids: 1, guard: 0.1,
+    scouts: 1, radars: 2, jammers: 1, murks: 1,
     shy: 130, surge: 90,
   },
 });
@@ -77,45 +84,47 @@ export const TEMPERS = Object.freeze([
   {
     key: 'steady', raiders: 3, haste: 1, guns: 1, wheels: 0.5,
     opening: ['extractor', 'solar', 'extractor', 'botYard', 'solar', 'extractor', 'solar', 'extractor', 'solar'],
-    taste: { trooper: 1, chatter: 0.8, stovepipe: 0.6, gadfly: 0.2, anvil: 1.3, riveter: 0.7, slab: 1.3, millstone: 0.8, highball: 1, drumroll: 0.5 },
+    taste: { trooper: 1, chatter: 0.8, stovepipe: 0.6, gadfly: 0.2, anvil: 1.3, riveter: 0.7, slab: 1.3, millstone: 0.8, highball: 1, drumroll: 0.5, needle: 0.6, volley: 0.5 },
   },
   {
     key: 'swarm', raiders: 3, haste: 0.8, guns: 0.7, wheels: 0.25,
     opening: ['extractor', 'extractor', 'solar', 'botYard', 'solar', 'extractor', 'extractor', 'solar', 'solar'],
-    taste: { trooper: 1.4, chatter: 1.4, stovepipe: 0.8, gadfly: 0.2, anvil: 0.8, riveter: 0.4, slab: 0.9, millstone: 1.3, highball: 0.9, drumroll: 0.7 },
+    taste: { trooper: 1.4, chatter: 1.4, stovepipe: 0.8, gadfly: 0.2, anvil: 0.8, riveter: 0.4, slab: 0.9, millstone: 1.3, highball: 0.9, drumroll: 0.7, needle: 0.6, volley: 0.4 },
   },
   {
     key: 'tanks', raiders: 3, haste: 1.15, guns: 1, wheels: 0.75,
     opening: ['extractor', 'solar', 'extractor', 'extractor', 'solar', 'solar', 'extractor', 'motorYard', 'solar', 'botYard'],
-    taste: { trooper: 0.5, chatter: 0.6, stovepipe: 0.7, gadfly: 0.2, anvil: 1.6, riveter: 1.1, slab: 1.6, millstone: 1.1, highball: 1, drumroll: 0.5 },
+    taste: { trooper: 0.5, chatter: 0.6, stovepipe: 0.7, gadfly: 0.2, anvil: 1.6, riveter: 1.1, slab: 1.6, millstone: 1.1, highball: 1, drumroll: 0.5, needle: 0.6, volley: 0.5 },
   },
   {
     key: 'raider', raiders: 7, haste: 0.9, guns: 0.8, wheels: 0.6,
     opening: ['extractor', 'solar', 'extractor', 'botYard', 'extractor', 'solar', 'extractor', 'solar', 'motorYard'],
-    taste: { trooper: 1, chatter: 0.8, stovepipe: 0.7, gadfly: 0.7, anvil: 1.2, riveter: 0.6, slab: 1.2, millstone: 0.8, highball: 1.1, drumroll: 0.5 },
+    taste: { trooper: 1, chatter: 0.8, stovepipe: 0.7, gadfly: 0.7, anvil: 1.2, riveter: 0.6, slab: 1.2, millstone: 0.8, highball: 1.1, drumroll: 0.5, needle: 0.6, volley: 0.6 },
   },
   {
     key: 'digger', raiders: 3, haste: 1.25, guns: 1.5, wheels: 0.5,
     opening: ['extractor', 'extractor', 'solar', 'extractor', 'solar', 'extractor', 'solar', 'botYard', 'solar', 'solar'],
-    taste: { trooper: 0.8, chatter: 1, stovepipe: 0.7, gadfly: 0.2, anvil: 1.3, riveter: 1, slab: 1, millstone: 1, highball: 1.1, drumroll: 0.7 },
+    taste: { trooper: 0.8, chatter: 1, stovepipe: 0.7, gadfly: 0.2, anvil: 1.3, riveter: 1, slab: 1, millstone: 1, highball: 1.1, drumroll: 0.7, needle: 0.6, volley: 0.6 },
   },
 ]);
 
 /**
  * What a unit is worth against another, for the same Alloy: what was left of the winner in trial
- * fights on open ground, 1000 a side (2700 where one of them is tech level 2), + if the row won and - if
- * the column did. Measured 2026-12-23 and 27; worth measuring again when weapons change. In whole games artillery does
+ * fights on open ground without fog, 1000 a side (2700 where one of them is tech level 2), + if the row won and - if
+ * the column did. Measured 2026-12-23, 27 and 28; worth measuring again when weapons change. In whole games artillery does
  * better than this says, as it has somebody to stand behind: hence what `taste` has for it.
  */
 export const AGAINST = Object.freeze({
-  trooper: { trooper: 0, chatter: -0.1, stovepipe: 0.5, gadfly: 0.5, anvil: -0.4, riveter: 0.1, pulseTower: -0.5, spinnerPost: -0.3, slab: -0.8, millstone: -0.8, highball: 0.1, drumroll: 0.1, limelight: -0.7, turnstile: -0.8 },
-  chatter: { trooper: 0.2, chatter: 0, stovepipe: 0.5, gadfly: 0.6, anvil: -0.2, riveter: 0.3, pulseTower: -0.6, spinnerPost: -0.3, slab: -0.8, millstone: -0.7, highball: -0.5, drumroll: 0, limelight: -0.3, turnstile: -0.8 },
-  stovepipe: { trooper: -0.5, chatter: -0.5, stovepipe: 0, gadfly: 0.4, anvil: -0.2, riveter: 0, pulseTower: 0.1, spinnerPost: 1, slab: -0.8, millstone: -0.7, highball: -0.3, drumroll: -0.1, limelight: -0.8, turnstile: -0.8 },
-  gadfly: { trooper: -0.5, chatter: -0.6, stovepipe: -0.4, gadfly: 0, anvil: -0.6, riveter: -0.5, pulseTower: -0.7, spinnerPost: -0.7, slab: -0.9, millstone: -0.8, highball: 0.3, drumroll: 0.5, limelight: -0.7, turnstile: -0.9 },
-  anvil: { trooper: 0.4, chatter: 0.2, stovepipe: 0.3, gadfly: 0.6, anvil: 0, riveter: 0.1, pulseTower: -0.4, spinnerPost: -0.1, slab: -0.8, millstone: -0.8, highball: 0.2, drumroll: 0.2, limelight: -0.7, turnstile: -0.8 },
-  riveter: { trooper: -0.1, chatter: -0.3, stovepipe: 0, gadfly: 0.5, anvil: 0, riveter: 0, pulseTower: -0.5, spinnerPost: -0.3, slab: -0.7, millstone: -0.8, highball: -0.5, drumroll: 0.2, limelight: -0.8, turnstile: -0.9 },
-  highball: { trooper: -0.1, chatter: 0.5, stovepipe: 0.3, gadfly: -0.3, anvil: -0.2, riveter: 0.6, pulseTower: 1, spinnerPost: 1, slab: -0.4, millstone: -0.6, highball: 0, drumroll: 0.5, limelight: 1, turnstile: 1 },
-  drumroll: { trooper: -0.2, chatter: 0, stovepipe: 0.1, gadfly: -0.5, anvil: -0.2, riveter: -0.2, pulseTower: 1, spinnerPost: 1, slab: -0.6, millstone: -0.6, highball: -0.5, drumroll: 0, limelight: 1, turnstile: 1 },
-  slab: { trooper: 0.8, chatter: 0.8, stovepipe: 0.8, gadfly: 0.9, anvil: 0.8, riveter: 0.7, pulseTower: 0.8, spinnerPost: 1, slab: 0, millstone: -0.5, highball: 0.4, drumroll: 0.6, limelight: -0.6, turnstile: -0.5 },
-  millstone: { trooper: 0.8, chatter: 0.7, stovepipe: 0.7, gadfly: 0.8, anvil: 0.8, riveter: 0.8, pulseTower: 0.7, spinnerPost: 1, slab: 0.5, millstone: 0, highball: 0.6, drumroll: 0.6, limelight: 0.4, turnstile: 0 },
+  trooper: { trooper: 0, chatter: -0.1, stovepipe: 0.5, gadfly: 0.5, anvil: -0.4, riveter: 0.1, pulseTower: -0.5, spinnerPost: -0.3, slab: -0.8, millstone: -0.8, highball: 0.1, drumroll: 0.1, limelight: -0.7, turnstile: -0.8, needle: 0.6, volley: 0.5 },
+  chatter: { trooper: 0.2, chatter: 0, stovepipe: 0.5, gadfly: 0.6, anvil: -0.2, riveter: 0.3, pulseTower: -0.6, spinnerPost: -0.3, slab: -0.8, millstone: -0.7, highball: -0.5, drumroll: 0, limelight: -0.3, turnstile: -0.8, needle: 0.4, volley: 0.6 },
+  stovepipe: { trooper: -0.5, chatter: -0.5, stovepipe: 0, gadfly: 0.4, anvil: -0.2, riveter: 0, pulseTower: 0.1, spinnerPost: 1, slab: -0.8, millstone: -0.7, highball: -0.3, drumroll: -0.1, limelight: -0.8, turnstile: -0.8, needle: 0.1, volley: 0.4 },
+  gadfly: { trooper: -0.5, chatter: -0.6, stovepipe: -0.4, gadfly: 0, anvil: -0.6, riveter: -0.5, pulseTower: -0.7, spinnerPost: -0.7, slab: -0.9, millstone: -0.8, highball: 0.3, drumroll: 0.5, limelight: -0.7, turnstile: -0.9, needle: 0.6, volley: 0.7 },
+  anvil: { trooper: 0.4, chatter: 0.2, stovepipe: 0.3, gadfly: 0.6, anvil: 0, riveter: 0.1, pulseTower: -0.4, spinnerPost: -0.1, slab: -0.8, millstone: -0.8, highball: 0.2, drumroll: 0.2, limelight: -0.7, turnstile: -0.8, needle: 0.6, volley: 0.5 },
+  riveter: { trooper: -0.1, chatter: -0.3, stovepipe: 0, gadfly: 0.5, anvil: 0, riveter: 0, pulseTower: -0.5, spinnerPost: -0.3, slab: -0.7, millstone: -0.8, highball: -0.5, drumroll: 0.2, limelight: -0.8, turnstile: -0.9, needle: 0.3, volley: 0.4 },
+  highball: { trooper: -0.1, chatter: 0.5, stovepipe: 0.3, gadfly: -0.3, anvil: -0.2, riveter: 0.6, pulseTower: 1, spinnerPost: 1, slab: -0.4, millstone: -0.6, highball: 0, drumroll: 0.5, limelight: 1, turnstile: 1, needle: 0.8, volley: 0.8 },
+  drumroll: { trooper: -0.2, chatter: 0, stovepipe: 0.1, gadfly: -0.5, anvil: -0.2, riveter: -0.2, pulseTower: 1, spinnerPost: 1, slab: -0.6, millstone: -0.6, highball: -0.5, drumroll: 0, limelight: 1, turnstile: 1, needle: 0.1, volley: -0.8 },
+  slab: { trooper: 0.8, chatter: 0.8, stovepipe: 0.8, gadfly: 0.9, anvil: 0.8, riveter: 0.7, pulseTower: 0.8, spinnerPost: 1, slab: 0, millstone: -0.5, highball: 0.4, drumroll: 0.6, limelight: -0.6, turnstile: -0.5, needle: 0.7, volley: 0.7 },
+  millstone: { trooper: 0.8, chatter: 0.7, stovepipe: 0.7, gadfly: 0.8, anvil: 0.8, riveter: 0.8, pulseTower: 0.7, spinnerPost: 1, slab: 0.5, millstone: 0, highball: 0.6, drumroll: 0.6, limelight: 0.4, turnstile: 0, needle: 0.7, volley: 0.7 },
+  needle: { trooper: -0.6, chatter: -0.4, stovepipe: -0.1, gadfly: -0.7, anvil: -0.6, riveter: -0.3, pulseTower: 1, spinnerPost: 1, slab: -0.7, millstone: -0.7, highball: -0.9, drumroll: -0.1, limelight: 1, turnstile: 1, needle: 0, volley: -0.8 },
+  volley: { trooper: -0.5, chatter: -0.6, stovepipe: -0.4, gadfly: -0.7, anvil: -0.5, riveter: -0.4, pulseTower: 1, spinnerPost: 1, slab: -0.7, millstone: -0.7, highball: -0.8, drumroll: 0.8, limelight: 1, turnstile: 1, needle: 0.8, volley: 0 },
 });

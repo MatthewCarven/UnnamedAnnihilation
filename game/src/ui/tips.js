@@ -49,6 +49,12 @@ const TIPS = [
     text: () => 'Your yard is ready. Click it, and make a Builder Bot first, then Troopers.',
   },
   {
+    key: 'dark',
+    when: (s) => s.fog && s.yards > 0 && s.generators >= 2 && s.fighters >= 2,
+    done: (s) => s.has.radarMast + s.has.longRadar > 0,
+    text: () => 'You only see what your own can see. A Radar Mast marks whoever comes near in the dark, though not who they are.',
+  },
+  {
     key: 'fight',
     when: (s) => s.fighters >= 6,
     done: (s) => s.did.has('attackMove'),
@@ -101,7 +107,7 @@ export class Tips {
     const { min, max } = world.map.wind, wind = BUILDING_DEFS.wind, solar = BUILDING_DEFS.solar;
     const yards = buildings.filter((b) => b.built >= 1 && BUILDING_DEFS[b.type].builds);
     return {
-      has, did: this.did,
+      has, did: this.did, fog: !!world.fog,
       prime: units.some((u) => u.type === 'prime'),
       building: selection.builders(world).length > 0,
       windy: (wind.wind * (min + max)) / 2 / wind.cost.alloy > solar.makes.power / solar.cost.alloy,

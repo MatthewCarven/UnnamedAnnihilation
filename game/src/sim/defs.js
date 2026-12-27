@@ -47,6 +47,7 @@ export const CLASS_NAMES = Object.keys(MOVE_CLASSES); // fixed iteration order
 //                     a shot, taken in while it reloads. A rotary: Power a second
 //                     at full spin. A special: Power a shot, taken in while it
 //                     recharges. All of it is a rate, and a stall slows it
+//   burst, gap        so many shots one after the other, `gap` seconds apart, and then `reload`
 //
 // A gatling version is the single-barrel row, copied, with a `rotary` block and
 // lighter, faster, looser shots.
@@ -135,6 +136,16 @@ const WEAPON_ROWS = {
     arc: { ...siegeGun.arc, scatter: 0.085 },
     rotary: { minRate: 0.2, spinUp: 8, spinDown: 6, heatTime: 20, coolTime: 16, vent: 8 },
   },
+  // Only as far as somebody can see for it: it reaches further than the Needle's own eyes.
+  needleBeam: {
+    range: 520, damage: 190, reload: 4.2, speed: 3000, spread: 0.12, power: 130, vs: { building: 0.5 },
+    turn: 240, swing: 60, steady: true, muzzle: [13, 19], size: 1.5, look: 'lance',
+  },
+  salvo: {
+    range: 1050, minRange: 260, damage: 34, reload: 9, burst: 8, gap: 0.16, splash: 40, vs: { bot: 0.35, vehicle: 0.45, building: 1.5 },
+    arc: { gravity: 170, climbs: [1.1, 1.9, 3.4], scatter: 0.03 },
+    turn: 45, swing: 180, steady: true, muzzle: [8, 24], size: 2.2, look: 'missile',
+  },
   // The Prime's player-triggered shot: 40 Power a second for 15 s to recharge.
   surge: {
     range: 300, damage: 700, speed: 440, spread: 0, splash: 75, hurtsFriends: true, cooldown: 15, power: 600,
@@ -144,12 +155,13 @@ const WEAPON_ROWS = {
 
 function weapon(key, d) {
   const w = {
-    minRange: 0, splash: 0, spread: 0, power: 0, steady: false, siege: false, hurtsFriends: false, vs: null, arc: null, rotary: null,
+    minRange: 0, splash: 0, spread: 0, power: 0, steady: false, siege: false, hurtsFriends: false, vs: null, arc: null, rotary: null, burst: 1, gap: 0,
     ...d,
     key,
     // Per-tick values the sim uses directly.
     speedT: (d.speed ?? 0) / TICK_RATE,
     reloadT: (d.reload ?? 0) * TICK_RATE,
+    gapT: (d.gap ?? 0) * TICK_RATE,
     cooldownT: Math.round((d.cooldown ?? 0) * TICK_RATE),
     turnT: degrees(d.turn / TICK_RATE),
     swingT: degrees(d.swing),
@@ -189,6 +201,10 @@ export const WEAPONS = Object.fromEntries(Object.entries(WEAPON_ROWS).map(([k, d
 //   builds            building types it can put up, at `workRate`, from up to
 //                     `buildRange` away from the footprint's edge
 //   makes             { alloy, power } a second, wherever it is
+//   sight             how far it sees, from its middle, where no hill is in the way (sight.js)
+//   radar             how far off it notices enemies, hills or no hills: that somebody is there, not who
+//   jams              its side's units and buildings this near aren't on anybody's radar
+//   upkeep            Power a second that its radar or jammer takes
 
 const unit = (d) => ({
   special: null,
@@ -199,6 +215,9 @@ const unit = (d) => ({
   workRate: 0,
   buildRange: 0,
   makes: null,
+  radar: 0,
+  jams: 0,
+  upkeep: 0,
   ...d,
   weapon: d.weapon ? WEAPONS[d.weapon] : null,
   ...(d.special ? { special: WEAPONS[d.special] } : {}),
@@ -210,13 +229,13 @@ const unit = (d) => ({
 
 /** What a builder can put up, in the order the panel shows them. An Advanced Builder can do both lists. */
 const T1_BUILDINGS = [
-  'extractor', 'solar', 'silo', 'battery', 'botYard', 'motorYard', 'wind', 'geo', 'pulseTower', 'spinnerPost', 'barricade',
+  'extractor', 'solar', 'silo', 'battery', 'botYard', 'motorYard', 'wind', 'geo', 'pulseTower', 'spinnerPost', 'barricade', 'radarMast',
 ];
-const T2_BUILDINGS = ['deepExtractor', 'fusionPlant', 'heavyYard', 'limelight', 'turnstile', 'longreach', 'downpour'];
+const T2_BUILDINGS = ['deepExtractor', 'fusionPlant', 'heavyYard', 'limelight', 'turnstile', 'longreach', 'downpour', 'advancedYard', 'longRadar', 'jammerTower'];
 
 export const UNIT_DEFS = {
   prime: unit({
-    name: 'Prime', cls: 'bot', radius: 15, height: 34, mass: 6, hp: 3500, wreck: 400,
+    name: 'Prime', cls: 'bot', radius: 15, height: 34, mass: 6, hp: 3500, wreck: 400, sight: 480,
     speed: 54, accel: 110, brake: 220, turn: 220,
     weapon: 'primeRifle', special: 'surge', blast: { damage: 900, splash: 260 },
     cost: { alloy: 1600, power: 12800 }, work: 160,
@@ -224,78 +243,93 @@ export const UNIT_DEFS = {
     makes: { alloy: 1, power: 10 }, // a trickle, so nobody can get stuck for good
   }),
   builderBot: unit({
-    name: 'Builder Bot', cls: 'bot', radius: 9, height: 20, mass: 1.3, hp: 160, wreck: 22,
+    name: 'Builder Bot', cls: 'bot', radius: 9, height: 20, mass: 1.3, hp: 160, wreck: 22, sight: 340,
     speed: 66, accel: 210, brake: 340, turn: 460, weapon: null,
     cost: { alloy: 90, power: 720 }, work: 18,
     builds: T1_BUILDINGS, workRate: 0.5, buildRange: 100,
   }),
   builderRover: unit({
-    name: 'Builder Rover', cls: 'vehicle', radius: 12, height: 18, mass: 2.6, hp: 340, wreck: 32,
+    name: 'Builder Rover', cls: 'vehicle', radius: 12, height: 18, mass: 2.6, hp: 340, wreck: 32, sight: 360,
     speed: 88, accel: 130, brake: 230, turn: 190, weapon: null,
     cost: { alloy: 130, power: 1040 }, work: 24,
     builds: T1_BUILDINGS, workRate: 0.7, buildRange: 100,
   }),
   advancedBot: unit({
-    name: 'Advanced Builder Bot', cls: 'bot', radius: 11, height: 24, mass: 2, hp: 340, wreck: 80,
+    name: 'Advanced Builder Bot', cls: 'bot', radius: 11, height: 24, mass: 2, hp: 340, wreck: 80, sight: 380,
     speed: 62, accel: 190, brake: 320, turn: 400, weapon: null,
     cost: { alloy: 240, power: 2000 }, work: 40,
     builds: [...T1_BUILDINGS, ...T2_BUILDINGS], workRate: 1, buildRange: 120,
   }),
   advancedRover: unit({
-    name: 'Advanced Builder Rover', cls: 'vehicle', radius: 14, height: 21, mass: 3.6, hp: 680, wreck: 105,
+    name: 'Advanced Builder Rover', cls: 'vehicle', radius: 14, height: 21, mass: 3.6, hp: 680, wreck: 105, sight: 400,
     speed: 80, accel: 115, brake: 210, turn: 160, weapon: null,
     cost: { alloy: 320, power: 2700 }, work: 52,
     builds: [...T1_BUILDINGS, ...T2_BUILDINGS], workRate: 1.3, buildRange: 120,
   }),
   trooper: unit({
-    name: 'Trooper', cls: 'bot', radius: 8, height: 20, mass: 1, hp: 110, wreck: 12,
+    name: 'Trooper', cls: 'bot', radius: 8, height: 20, mass: 1, hp: 110, wreck: 12, sight: 400,
     speed: 72, accel: 240, brake: 380, turn: 540, weapon: 'rifle',
     cost: { alloy: 50, power: 400 }, work: 10,
   }),
   chatter: unit({
-    name: 'Chatter', cls: 'bot', radius: 9, height: 20, mass: 1.3, hp: 165, wreck: 17,
+    name: 'Chatter', cls: 'bot', radius: 9, height: 20, mass: 1.3, hp: 165, wreck: 17, sight: 380,
     speed: 64, accel: 210, brake: 340, turn: 460, weapon: 'chainRifle',
     cost: { alloy: 70, power: 560 }, work: 14,
   }),
   stovepipe: unit({
-    name: 'Stovepipe', cls: 'bot', radius: 8, height: 20, mass: 1.2, hp: 105, wreck: 18,
+    name: 'Stovepipe', cls: 'bot', radius: 8, height: 20, mass: 1.2, hp: 105, wreck: 18, sight: 420,
     speed: 62, accel: 200, brake: 340, turn: 420, weapon: 'rockets',
     cost: { alloy: 75, power: 600 }, work: 15,
   }),
   gadfly: unit({
-    name: 'Gadfly', cls: 'vehicle', radius: 10, height: 15, mass: 1.5, hp: 110, wreck: 14,
+    name: 'Gadfly', cls: 'vehicle', radius: 10, height: 15, mass: 1.5, hp: 110, wreck: 14, sight: 640,
     speed: 128, accel: 170, brake: 260, turn: 260, weapon: 'autogun',
     cost: { alloy: 56, power: 450 }, work: 11,
   }),
   anvil: unit({
-    name: 'Anvil', cls: 'vehicle', radius: 12, height: 18, mass: 3, hp: 460, wreck: 36,
+    name: 'Anvil', cls: 'vehicle', radius: 12, height: 18, mass: 3, hp: 460, wreck: 36, sight: 420,
     speed: 62, accel: 100, brake: 200, turn: 150, weapon: 'cannon',
     cost: { alloy: 145, power: 1160 }, work: 24,
   }),
   riveter: unit({
-    name: 'Riveter', cls: 'vehicle', radius: 12, height: 19, mass: 3.3, hp: 560, wreck: 50,
+    name: 'Riveter', cls: 'vehicle', radius: 12, height: 19, mass: 3.3, hp: 560, wreck: 50, sight: 400,
     speed: 57, accel: 90, brake: 200, turn: 140, weapon: 'chainCannon',
     cost: { alloy: 200, power: 1600 }, work: 33,
   }),
   highball: unit({
-    name: 'Highball', cls: 'vehicle', radius: 13, height: 20, mass: 3.4, hp: 240, wreck: 70,
+    name: 'Highball', cls: 'vehicle', radius: 13, height: 20, mass: 3.4, hp: 240, wreck: 70, sight: 380,
     speed: 50, accel: 70, brake: 170, turn: 110, weapon: 'howitzer',
     cost: { alloy: 280, power: 2240 }, work: 46,
   }),
   drumroll: unit({
-    name: 'Drumroll', cls: 'vehicle', radius: 14, height: 21, mass: 3.8, hp: 270, wreck: 98,
+    name: 'Drumroll', cls: 'vehicle', radius: 14, height: 21, mass: 3.8, hp: 270, wreck: 98, sight: 380,
     speed: 47, accel: 65, brake: 170, turn: 100, weapon: 'chainMortar',
     cost: { alloy: 392, power: 3136 }, work: 64,
   }),
   slab: unit({
-    name: 'Slab', cls: 'vehicle', radius: 15, height: 21, mass: 7, hp: 1800, wreck: 112,
+    name: 'Slab', cls: 'vehicle', radius: 15, height: 21, mass: 7, hp: 1800, wreck: 112, sight: 440,
     speed: 46, accel: 62, brake: 150, turn: 95, weapon: 'heavyCannon',
     cost: { alloy: 450, power: 3600 }, work: 70,
   }),
   millstone: unit({
-    name: 'Millstone', cls: 'vehicle', radius: 15.5, height: 23, mass: 7.6, hp: 2600, wreck: 150,
+    name: 'Millstone', cls: 'vehicle', radius: 15.5, height: 23, mass: 7.6, hp: 2600, wreck: 150, sight: 420,
     speed: 42, accel: 56, brake: 150, turn: 88, weapon: 'heavyChain',
     cost: { alloy: 600, power: 4800 }, work: 93,
+  }),
+  needle: unit({
+    name: 'Needle', cls: 'bot', radius: 9, height: 25, mass: 1.3, hp: 190, wreck: 65, sight: 460,
+    speed: 58, accel: 190, brake: 330, turn: 400, weapon: 'needleBeam',
+    cost: { alloy: 260, power: 2300 }, work: 42,
+  }),
+  volley: unit({
+    name: 'Volley', cls: 'vehicle', radius: 14, height: 22, mass: 3.6, hp: 260, wreck: 88, sight: 380,
+    speed: 50, accel: 70, brake: 170, turn: 110, weapon: 'salvo',
+    cost: { alloy: 350, power: 2900 }, work: 56,
+  }),
+  murk: unit({
+    name: 'Murk', cls: 'vehicle', radius: 12, height: 22, mass: 2.8, hp: 320, wreck: 45, sight: 360,
+    speed: 60, accel: 100, brake: 200, turn: 150, weapon: null, jams: 480, upkeep: 8,
+    cost: { alloy: 180, power: 1600 }, work: 30,
   }),
 };
 export const UNIT_TYPES = Object.keys(UNIT_DEFS);
@@ -322,6 +356,7 @@ export const UNIT_TYPES = Object.keys(UNIT_DEFS);
 //   builds, workRate  factories: the units it makes, and how fast
 //   exit              factories: tiles kept clear for what comes out,
 //                     { dx, dy, w, h } from the building's top-left tile
+//   sight, radar, jams, upkeep   as for units. An unfinished one sees SITE_SIGHT, and no more
 //
 // `cls` is what weapons' `vs` tables call them.
 
@@ -339,6 +374,10 @@ const building = (d) => ({
   builds: null,
   workRate: 0,
   exit: null,
+  sight: 260,
+  radar: 0,
+  jams: 0,
+  upkeep: 0,
   wreck: Math.floor(d.cost.alloy / 4),
   ...d,
   weapon: d.weapon ? WEAPONS[d.weapon] : null,
@@ -364,12 +403,12 @@ export const BUILDING_DEFS = {
     blast: { damage: 400, splash: 110 },
   }),
   botYard: building({
-    name: 'Bot Yard', role: 'factory', w: 4, h: 3, height: 36, hp: 1600,
+    name: 'Bot Yard', role: 'factory', w: 4, h: 3, height: 36, hp: 1600, sight: 340,
     cost: { alloy: 450, power: 1200 }, work: 30,
     builds: ['trooper', 'chatter', 'stovepipe', 'builderBot', 'advancedBot'], workRate: 1, exit: { dx: 0, dy: 3, w: 4, h: 2 },
   }),
   motorYard: building({
-    name: 'Motor Yard', role: 'factory', w: 4, h: 4, height: 38, hp: 2200,
+    name: 'Motor Yard', role: 'factory', w: 4, h: 4, height: 38, hp: 2200, sight: 340,
     cost: { alloy: 600, power: 2000 }, work: 40,
     builds: ['gadfly', 'anvil', 'riveter', 'builderRover', 'advancedRover'], workRate: 1, exit: { dx: 0, dy: 4, w: 4, h: 2 },
   }),
@@ -384,16 +423,20 @@ export const BUILDING_DEFS = {
     blast: { damage: 700, splash: 140 },
   }),
   pulseTower: building({
-    name: 'Pulse Tower', role: 'gun', w: 2, h: 2, height: 34, hp: 650,
+    name: 'Pulse Tower', role: 'gun', w: 2, h: 2, height: 34, hp: 650, sight: 480,
     cost: { alloy: 120, power: 900 }, work: 15, weapon: 'pulse',
   }),
   spinnerPost: building({
-    name: 'Spinner Post', role: 'gun', w: 2, h: 2, height: 32, hp: 750,
+    name: 'Spinner Post', role: 'gun', w: 2, h: 2, height: 32, hp: 750, sight: 440,
     cost: { alloy: 170, power: 1260 }, work: 21, weapon: 'spinner',
   }),
   barricade: building({
     name: 'Barricade', role: 'wall', w: 1, h: 1, height: 22, hp: 600,
-    cost: { alloy: 15, power: 0 }, work: 2,
+    cost: { alloy: 15, power: 0 }, work: 2, sight: 90,
+  }),
+  radarMast: building({
+    name: 'Radar Mast', role: 'radar', w: 2, h: 2, height: 46, hp: 320,
+    cost: { alloy: 110, power: 900 }, work: 14, sight: 420, radar: 1500, upkeep: 5,
   }),
   deepExtractor: building({
     name: 'Deep Extractor', role: 'extractor', tier: 2, on: 'deposit', replaces: 'extractor', w: 2, h: 2, height: 30, hp: 1100,
@@ -405,28 +448,44 @@ export const BUILDING_DEFS = {
     blast: { damage: 1500, splash: 230 },
   }),
   heavyYard: building({
-    name: 'Heavy Motor Yard', role: 'factory', tier: 2, w: 5, h: 4, height: 44, hp: 4000,
+    name: 'Heavy Motor Yard', role: 'factory', tier: 2, w: 5, h: 4, height: 44, hp: 4000, sight: 380,
     cost: { alloy: 900, power: 5600 }, work: 66,
-    builds: ['slab', 'millstone', 'highball', 'drumroll'], workRate: 1.5, exit: { dx: 0, dy: 4, w: 5, h: 2 },
+    builds: ['slab', 'millstone', 'highball', 'drumroll', 'volley', 'murk'], workRate: 1.5, exit: { dx: 0, dy: 4, w: 5, h: 2 },
+  }),
+  advancedYard: building({
+    name: 'Advanced Bot Yard', role: 'factory', tier: 2, w: 5, h: 3, height: 42, hp: 3000, sight: 380,
+    cost: { alloy: 700, power: 4400 }, work: 52,
+    builds: ['needle', 'chatter', 'stovepipe', 'advancedBot'], workRate: 1.5, exit: { dx: 0, dy: 3, w: 5, h: 2 },
   }),
   limelight: building({
-    name: 'Limelight', role: 'gun', tier: 2, w: 2, h: 2, height: 44, hp: 2400,
+    name: 'Limelight', role: 'gun', tier: 2, w: 2, h: 2, height: 44, hp: 2400, sight: 580,
     cost: { alloy: 420, power: 3600 }, work: 46, weapon: 'lance',
   }),
   turnstile: building({
-    name: 'Turnstile', role: 'gun', tier: 2, w: 2, h: 2, height: 38, hp: 3200,
+    name: 'Turnstile', role: 'gun', tier: 2, w: 2, h: 2, height: 38, hp: 3200, sight: 500,
     cost: { alloy: 590, power: 5000 }, work: 64, weapon: 'heavySpinner',
   }),
   longreach: building({
-    name: 'Longreach', role: 'gun', tier: 2, w: 3, h: 3, height: 42, hp: 2800,
+    name: 'Longreach', role: 'gun', tier: 2, w: 3, h: 3, height: 42, hp: 2800, sight: 420,
     cost: { alloy: 1800, power: 16000 }, work: 150, weapon: 'siegeGun',
   }),
   downpour: building({
-    name: 'Downpour', role: 'gun', tier: 2, w: 3, h: 3, height: 42, hp: 3200,
+    name: 'Downpour', role: 'gun', tier: 2, w: 3, h: 3, height: 42, hp: 3200, sight: 420,
     cost: { alloy: 2500, power: 22000 }, work: 208, weapon: 'chainSiege',
+  }),
+  longRadar: building({
+    name: 'Long-range Radar', role: 'radar', tier: 2, w: 3, h: 3, height: 54, hp: 900,
+    cost: { alloy: 420, power: 3800 }, work: 44, sight: 460, radar: 3200, upkeep: 25,
+  }),
+  jammerTower: building({
+    name: 'Jammer Tower', role: 'jammer', tier: 2, w: 2, h: 2, height: 48, hp: 700,
+    cost: { alloy: 360, power: 3200 }, work: 40, sight: 360, jams: 760, upkeep: 30,
   }),
 };
 export const BUILDING_TYPES = Object.keys(BUILDING_DEFS);
+
+/** How far a building sees while it's going up. */
+export const SITE_SIGHT = 120;
 
 /** A repair costs, and takes, this share of what making the thing did, for the share of its health put back. */
 export const REPAIR_SHARE = 0.5;

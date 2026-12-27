@@ -7,6 +7,7 @@ import { angleDiff, RAD_PER_ANGLE } from '../sim/fmath.js';
 import { UNIT_SHAPES, drawIcon, drawMarks, teamPalette } from './units.js';
 import { POWER_COLOR } from './buildings.js';
 import { Effects } from './effects.js';
+import { Fog } from './fog.js';
 import * as bases from './bases.js';
 import * as wrecks from './wrecks.js';
 
@@ -24,6 +25,7 @@ const ORDER_COLORS = {
 };
 const HOLD_COLOR = '#ffe27a';
 const GUNS_SHORT = '#ff8be0';  // guns short of Power: not the red of a building stall (as in style.css)
+const SIGHT = 'rgba(170,215,255,0.4)';
 const RING_LIMIT = 8;      // draw weapon ranges for selections up to this size
 const MARKER_MS = 650;     // how long an order marker shows
 
@@ -118,6 +120,7 @@ export class Renderer {
     this.showGrid = false;
     this.hoverTile = -1;   // tile index to outline (debug), or -1
     this.effects = new Effects();
+    this.fog = new Fog();
   }
 
   resize(cssW, cssH) {
@@ -129,6 +132,7 @@ export class Renderer {
   setTerrain(terrain, map) {
     this.terrain = terrain;
     this.effects.reset();
+    this.fog.reset(map);
     wrecks.reset();
     this.decor = {
       deposits: map.deposits.map((d) => ({ x: d.x, y: d.y, ...depositSprite(d) })),
@@ -138,6 +142,8 @@ export class Renderer {
   }
 
   /**
+   * world: the world itself, or as one side knows it (`world.known`), when what that side can't see is dark,
+   * and what it only has on radar gets a mark.
    * ui (optional): { selected: Set of unit or building ids, markers: [{ x, y, t, queue, kind, id }],
    * box: { x0, y0, x1, y1 } in CSS pixels, or null, hover: { id, kind } of what's under the
    * pointer and what a right-click would do there ('attack', 'far', 'build', 'repair' or 'assist'), or null,
@@ -170,7 +176,9 @@ export class Renderer {
     fx.drawGround(ctx, view, now);
     if (!icons) bases.drawExitStrips(ctx, world, view);
     wrecks.drawWrecks(ctx, world, view, this.dpr, icons, ui?.circle);
+    this.fog.update(world.fog ?? null, world.tick, timeMs);
     bases.drawBuildings(ctx, world, view, alpha, now, { icons, dpr: this.dpr, fx, selected: ui?.selected, hover: ui?.hover, team: ui?.team });
+    this.fog.draw(ctx, map.worldW, map.worldH);
     if (ui?.plans?.length) bases.drawPlans(ctx, ui.plans, view, ui.team, this.dpr);
     this.drawUnits(world, view, alpha, now, ui);
     bases.drawBeams(ctx, world, view, alpha, now, this.dpr);
@@ -178,6 +186,7 @@ export class Renderer {
     fx.drawDamageSmoke(ctx, view, world, now);
     fx.drawShots(ctx, view, world, alpha, PALETTES, this.dpr);
     fx.drawAir(ctx, view, now, this.dpr);
+    if (world.blips?.length) this.drawBlips(world.blips, view, ui);
     if (cam.zoom >= ICON_ZOOM * 0.6) this.drawBars(world, view, alpha, now, ui?.selected, ui?.team);
     wrecks.drawAreas(ctx, world, view, ui?.selected, this.dpr, ui?.coming);
     if (ui?.hover) bases.drawHoverTag(ctx, world, view, ui.hover, this.dpr);
@@ -378,8 +387,8 @@ export class Renderer {
       }
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
-      this.drawRanges(shown, selected, px, ui?.armed);
-      if (selected.size <= RING_LIMIT) bases.drawGunRanges(ctx, world, selected, this.dpr * px);
+      this.drawRanges(shown, selected, px, ui?.armed, !!world.fog);
+      if (selected.size <= RING_LIMIT) bases.drawReaches(ctx, world, selected, this.dpr * px);
       // Rings.
       ctx.strokeStyle = SELECT_COLOR;
       ctx.lineWidth = 1.5 * px;
@@ -419,7 +428,7 @@ export class Renderer {
       ctx.arc(x + 2, y + 3, r * 0.9, 0, TAU);
     }
     ctx.fill();
-    const gun = { kick: 0, phase: 0, hot: 0 };
+    const gun = { kick: 0, phase: 0, hot: 0 }, off = world.econ.map((e) => e.blackout > 0);
     for (const { u, x, y } of shown) {
       const def = UNIT_DEFS[u.type], shape = UNIT_SHAPES[u.type], p = PALETTES[u.team];
       const turn = (from, to) => {
@@ -431,7 +440,7 @@ export class Renderer {
       shape.hull(ctx, def.radius, p);
       turn(u.prevTurret, u.turret);
       gun.kick = !def.weapon || def.weapon.rotary ? 0 : fx.recoil(u.id, now, def.weapon.reload);
-      gun.phase = fx.barrelPhase(u.id, alpha);
+      gun.phase = def.jams ? (off[u.team] ? 0 : now / 700 + u.id) : fx.barrelPhase(u.id, alpha); // a Murk's dish turns while it has Power
       gun.hot = u.heat;
       shape.top(ctx, def.radius, p, gun);
       if (u.marks) drawMarks(ctx, u.type, def.radius, u.marks, gun.kick, this.dpr * px);
@@ -439,8 +448,34 @@ export class Renderer {
     ctx.setTransform(z, 0, 0, z, v.ox, v.oy);
   }
 
-  /** How far the selected units shoot, if there aren't too many. The Surge Shot's own range while it's being aimed. */
-  drawRanges(shown, selected, px, armed) {
+  /** On radar and nothing more: somebody is there. Hollow, as there's no telling who. */
+  drawBlips(blips, v, ui) {
+    const ctx = this.ctx, d = this.dpr / v.z, colour = PALETTES[1 - (ui?.team ?? 0)].light;
+    ctx.lineJoin = 'round';
+    for (const { id, x, y } of blips) {
+      if (x < v.x0 - 20 * d || x > v.x1 + 20 * d || y < v.y0 - 20 * d || y > v.y1 + 20 * d) continue;
+      const on = ui?.hover?.id === id, r = (on ? 9 : 6.5) * d;
+      ctx.beginPath();
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r, y);
+      ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r, y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(8,10,14,0.45)';
+      ctx.fill();
+      for (const [width, style] of [[3.8 * d, 'rgba(8,10,14,0.75)'], [1.8 * d, on ? ORDER_COLORS[ui.hover.kind] ?? colour : colour]]) {
+        ctx.lineWidth = width;
+        ctx.strokeStyle = style;
+        ctx.stroke();
+      }
+    }
+  }
+
+  /**
+   * How far the selected units shoot, if there aren't too many. The Surge Shot's own range while it's being aimed.
+   * In the fog, also how far those see that can shoot further than that, and how far a Murk hides its own.
+   */
+  drawRanges(shown, selected, px, armed, fog) {
     if (selected.size > RING_LIMIT && armed !== 'surge') return;
     const ctx = this.ctx;
     const rings = (colour, wanted, pick) => {
@@ -458,7 +493,15 @@ export class Renderer {
       ctx.stroke();
     };
     if (armed === 'surge') rings('rgba(107,240,200,0.55)', (u) => u.team === 0, (d) => [d.special?.range]);
-    else rings('rgba(255,255,255,0.16)', (u) => selected.has(u.id), (d) => (d.weapon ? [d.weapon.range, d.weapon.minRange] : []));
+    else {
+      const on = (u) => selected.has(u.id);
+      rings('rgba(255,255,255,0.16)', on, (d) => (d.weapon ? [d.weapon.range, d.weapon.minRange] : []));
+      if (!fog) return;
+      rings(bases.JAM_COLOR, on, (d) => [d.jams]);
+      ctx.setLineDash([4 * this.dpr * px, 6 * this.dpr * px]);
+      rings(SIGHT, on, (d) => (d.weapon?.range > d.sight ? [d.sight] : []));
+      ctx.setLineDash([]);
+    }
   }
 
   /**
@@ -481,20 +524,21 @@ export class Renderer {
     };
     const flat = [], held = [], strips = []; // where to put the signs
     bases.buildingBars(world, v, d, selected, bar, heatBar);
+    const off = team !== undefined && world.econ[team].blackout > 0; // no Power for radars and jammers
     for (const b of world.buildings) {
-      const gun = BUILDING_DEFS[b.type].weapon;
-      if (gun && b.team === team && bases.starved(world, b, gun)) flat.push(b.x + (b.w * TILE) / 2 - 3 * d, b.y - (b.h * TILE) / 2 + 3 * d); // its own corner: above it may be a neighbour
+      const { weapon: gun, upkeep } = BUILDING_DEFS[b.type];
+      if (b.team === team && ((gun && bases.starved(world, b, gun)) || (off && upkeep && b.built >= 1))) flat.push(b.x + (b.w * TILE) / 2 - 3 * d, b.y - (b.h * TILE) / 2 + 3 * d); // its own corner: above it may be a neighbour
     }
     for (const u of world.entities) {
       const def = UNIT_DEFS[u.type], on = selected?.has(u.id), mine = u.team === team;
       const rot = def.weapon?.rotary, warm = rot && (u.heat > 0.01 || u.spin > 0.01), charging = def.special && u.charge > 0;
-      const stripping = u.task === 'salvage';
-      if (!on && u.hp >= def.hp && !warm && !charging && !stripping && !(mine && u.hold)) continue;
+      const stripping = u.task === 'salvage', dead = mine && off && def.upkeep > 0;
+      if (!on && u.hp >= def.hp && !warm && !charging && !stripping && !dead && !(mine && u.hold)) continue;
       const x = u.prevX + (u.x - u.prevX) * alpha, y = u.prevY + (u.y - u.prevY) * alpha;
       if (x < v.x0 - 40 || x > v.x1 + 40 || y < v.y0 - 40 || y > v.y1 + 40) continue;
       if (stripping) strips.push(x, y, def.radius * 1.35 + 4 * d, u.strip);
       if (mine && u.hold) held.push(x, y, def.radius * 1.15 + 1.5 * d);
-      if (mine && bases.starved(world, u, def.weapon, def.special)) flat.push(x, y - def.radius * 1.25 - 21 * d);
+      if (dead || (mine && bases.starved(world, u, def.weapon, def.special))) flat.push(x, y - def.radius * 1.25 - 21 * d);
       const w = Math.max(def.radius * 2.1, 14 * d), x0 = x - w / 2;
       let top = y - def.radius * 1.25 - 5 * d - h;
       if (on || u.hp < def.hp) {

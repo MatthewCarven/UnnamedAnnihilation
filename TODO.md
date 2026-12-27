@@ -32,7 +32,7 @@
   - [ ] Step 2, **ready for the site**: tuning from real play and the first upload (Matthew, with WinSCP). The unit names are checked, and the game has its own: Heavy Rotation (2026-12-24)
 - [ ] M5 T2, in three steps
   - [x] Step 1 (2026-12-27), **tech level 2 and the big guns** (`docs/m5-step1.md`): Advanced Builders, the Heavy Motor Yard with Slab, Millstone, Highball and Drumroll, Limelight and Turnstile, Longreach and Downpour, Deep Extractor and Fusion Plant, orders for turrets, and an opponent that techs up
-  - [ ] Step 2, **fog, radar and jamming**: sight, Radar Mast, Long-range Radar, Jammer Tower, Murk, the Advanced Bot Yard with the Needle, Volley, and an opponent that plays under fog
+  - [ ] Step 2, **fog, radar and jamming**: sight, Radar Mast, Long-range Radar, Jammer Tower, Murk, the Advanced Bot Yard with the Needle, Volley, and an opponent that plays under fog. Playable; what's left is at the end of `docs/m5-step2.md`
   - [ ] Step 3, **Isotope**: Rift vents to capture and hold, Isotope Tap, Synthesizer, big storage. Nothing spends Isotope before T3, so this needs something that does
 - [ ] M6 T3 — Crucible, experimentals, superweapons, shields
 - [ ] **Breed a better Hard** (Matthew, 2026-12-24), once the units are finished: many computer games to find which combinations of units win, and numbers for `src/ai/levels.js` mutated and kept when they win. Matthew finds Hard next to unbeatable as it is, even slowed down, so the bred one may want to be a level of its own above it

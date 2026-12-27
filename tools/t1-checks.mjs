@@ -98,14 +98,14 @@ function answerChecks(check) {
       let left = false;
       until(v, 500, () => left, () => { left ||= u.orders.length > 0 || apart(u, { x: 1000, y: 2000 }) > 1; });
       const def = UNIT_DEFS[type], goes = !held && !!def.weapon && !def.builds;
-      // A Highball can shoot back from where it is, so it has no reason to leave.
+      // Artillery can shoot back from where it is, so it has no reason to leave.
       check(lost(u) > 0 && left === (goes && def.weapon.range < 880), `answer: a ${held ? 'held' : 'free'} ${def.name} hit for ${lost(u).toFixed(0)} ${left ? 'went' : 'stayed'}`);
-      // Nothing on the flat outranges a Highball, so this for being hurt from further away.
+      // Hardly anything on the flat outranges a Highball, so this for being hurt from further away.
       g.x = 1000 + 930;
       u.orders.length = 0;
       v.combat.step();
       answerFire(v.combat, [{ who: u, by: g.id }]);
-      check((doing(u) === 'answer') === (goes && def.weapon.range + 750 > 930), `answer: a ${held ? 'held' : 'free'} ${def.name} hurt from 930 away is on: ${doing(u)}`);
+      check((doing(u) === 'answer') === (goes && def.weapon.range < 930 && def.weapon.range + 750 > 930), `answer: a ${held ? 'held' : 'free'} ${def.name} hurt from 930 away is on: ${doing(u)}`);
     }
   }
   // Hold ends with the next order, and not before.
@@ -637,7 +637,10 @@ function repairChecks(check) {
       const need = { alloy: def.cost.alloy * REPAIR_SHARE * 0.5, power: def.cost.power * REPAIR_SHARE * 0.5 }, spent = { alloy: 0, power: 0 };
       // Before every tick the stock is made up to plenty, or to two fifths of what the tick needs.
       const had = (key) => (poor ? (need[key] / (want * TICK_RATE)) * 0.4 : 1000);
-      const stock = () => { for (const key of ['alloy', 'power']) e[key] = had(key); };
+      const stock = () => {
+        for (const key of ['alloy', 'power']) e[key] = had(key);
+        e.blackout = 100; // a radar or a jammer would draw Power too
+      };
       o.hp = def.hp / 2;
       if (o.cool) o.cool = 0; // a gun that is loading would draw Power too
       stock();
@@ -645,7 +648,7 @@ function repairChecks(check) {
       const ticks = until(w, 40000, () => fixed, () => {
         fixed = events(w, 'repaired').filter((ev) => ev.id === o.id).length;
         for (const key of ['alloy', 'power']) spent[key] += had(key) + e[`${key}In`] / TICK_RATE - e[key];
-        if (!poor && !fixed && (!close(e.alloyOut, need.alloy / want) || !close(e.powerOut, need.power / want) || builder.task !== 'repair')) wrong++;
+        if (!poor && !fixed && (!close(e.alloyOut, need.alloy / want) || !close(e.powerOut - e.watchOut, need.power / want) || builder.task !== 'repair')) wrong++;
         stock();
       });
       const secs = ticks / TICK_RATE, own = def.makes?.alloy || def.makes?.power; // what it makes itself helps to pay
@@ -1073,8 +1076,8 @@ export function play(w, team, rng) {
 }
 
 /** A game in which each side has a little more than a starting base, to get on with things sooner. */
-export function headStart(seed) {
-  const v = new World({ seed, size: MAP_SIZES.small, bases: [0, 1] });
+export function headStart(seed, fog = false) {
+  const v = new World({ seed, size: MAP_SIZES.small, bases: [0, 1], fog });
   for (const [team, s] of v.map.starts.entries()) {
     for (const type of ['silo', 'motorYard', 'solar', 'solar', 'solar', 'solar', 'battery']) {
       const { w: tw, h: th } = BUILDING_DEFS[type], at = placeNear(v, type, s.tx, s.ty, (x, y) => !v.plots.unitsOn(x, y, tw, th).length);
@@ -1087,7 +1090,7 @@ export function headStart(seed) {
 
 function gameChecks(check) {
   const TICKS = 9000, EVERY = 50, tally = [], guns = new Set(); // the kinds of turret that got to shoot, in either game
-  for (const seed of [3, 10]) {
+  for (const seed of [3, 14]) {
     const tag = `game seed ${seed}:`, rng = new Rng(seed);
     const start = () => headStart(seed);
     let errors = 0, answers = 0;

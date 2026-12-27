@@ -11,20 +11,22 @@
 const OUTLINE = 'rgba(10,12,16,0.9)';
 const TAU = Math.PI * 2;
 const BUILDER = '#ffcf5a'; // the one colour every builder carries, whatever its team
+const COPPER = '#e8a662';  // jammers' coils
+const BEAM = '#fff3b0';    // what a beam rifle's lens looks like
 
 /** Shades of a team colour. */
 export function teamPalette(hex) {
   const n = parseInt(hex.slice(1), 16);
   const r = n >> 16, g = (n >> 8) & 255, b = n & 255;
   const mix = (t, k) => `rgb(${Math.round(r + (t - r) * k)},${Math.round(g + (t - g) * k)},${Math.round(b + (t - b) * k)})`;
-  return { base: hex, light: mix(255, 0.45), pale: mix(255, 0.75), dark: mix(0, 0.4), deep: mix(0, 0.68) };
+  return { base: hex, light: mix(255, 0.45), pale: mix(255, 0.75), dark: mix(0, 0.4), deep: mix(0, 0.68), coil: COPPER, beam: BEAM };
 }
 
 /** Burnt-out colours, for wrecks: a hint of the team left in the metal. */
 export function wreckPalette(hex) {
   const n = parseInt(hex.slice(1), 16);
   const mix = (grey, k) => `rgb(${[n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(grey + (c - grey) * k)).join(',')})`;
-  return { base: mix(52, 0.12), light: mix(74, 0.1), pale: mix(80, 0.05), dark: mix(36, 0.1), deep: mix(22, 0.05) };
+  return { base: mix(52, 0.12), light: mix(74, 0.1), pale: mix(80, 0.05), dark: mix(36, 0.1), deep: mix(22, 0.05), coil: '#4d443c', beam: '#57534a' };
 }
 
 function poly(g, pts) {
@@ -540,6 +542,171 @@ export const UNIT_SHAPES = {
       g.fill();
     },
   },
+
+  /**
+   * Needle: a sniper. Thin from front to back and square in the shoulders, on long narrow feet set
+   * one ahead of the other, with both arms out along a beam rifle that's longer than the bot is wide.
+   */
+  needle: {
+    hull(g, r, p) {
+      g.fillStyle = p.deep;
+      for (const side of [-1, 1]) {
+        ellipse(g, (-0.06 - 0.28 * side) * r, side * 0.5 * r, 0.44 * r, 0.16 * r);
+        g.fill();
+      }
+    },
+    top(g, r, p, a) {
+      for (const side of [-1, 1]) { // two cells on its back
+        rrect(g, -1.04 * r, side * 0.21 * r - 0.16 * r, 0.56 * r, 0.32 * r, 0.1 * r);
+        fillStroke(g, p.dark, 0.8);
+        g.fillStyle = p.beam;
+        g.fillRect(-0.94 * r, side * 0.21 * r - 0.06 * r, 0.26 * r, 0.12 * r);
+      }
+      const x = -0.16 * a.kick * r;
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      for (const [width, colour] of [[0.29 * r, OUTLINE], [0.18 * r, p.light]]) { // the left arm well out along the rifle, the right one at the trigger
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        g.moveTo(-0.22 * r, -0.46 * r);
+        g.lineTo(0.34 * r, -0.4 * r);
+        g.lineTo(x + 0.7 * r, -0.04 * r);
+        g.moveTo(-0.22 * r, 0.46 * r);
+        g.lineTo(0.16 * r, 0.4 * r);
+        g.lineTo(x + 0.28 * r, 0.04 * r);
+        g.stroke();
+      }
+      poly(g, [0.08 * r, -0.18 * r, 0.08 * r, 0.18 * r, -0.04 * r, 0.62 * r, -0.42 * r, 0.58 * r, -0.6 * r, 0.18 * r, -0.6 * r, -0.18 * r, -0.42 * r, -0.58 * r, -0.04 * r, -0.62 * r]);
+      fillStroke(g, p.base, 0.9);
+      rrect(g, x - 0.3 * r, -0.105 * r, 1.8 * r, 0.21 * r, 0.03 * r);
+      fillStroke(g, p.pale, 0.55);
+      rrect(g, x - 0.62 * r, -0.15 * r, 0.46 * r, 0.3 * r, 0.06 * r);
+      fillStroke(g, p.light, 0.55);
+      g.fillStyle = p.deep; // rings along it
+      for (const k of [0.98, 1.18]) g.fillRect(x + k * r, -0.19 * r, 0.08 * r, 0.38 * r);
+      ellipse(g, x + 1.46 * r, 0, 0.13 * r, 0.2 * r);
+      fillStroke(g, p.beam, 0.55);
+      ellipse(g, -0.16 * r, -0.33 * r, 0.16 * r, 0.16 * r); // its head, down beside the sight
+      fillStroke(g, p.light, 0.55);
+    },
+  },
+
+  /** Volley: a missile truck, on wheels in front and tracks behind. A cab in two halves, and over the rest a great crate on a turntable, its open end showing eight tubes in two rows. */
+  volley: {
+    hull(g, r, p) {
+      g.fillStyle = p.deep;
+      for (const side of [-1, 1]) g.fillRect(-1.02 * r, side > 0 ? 0.5 * r : -0.82 * r, 1.22 * r, 0.32 * r);
+      g.strokeStyle = 'rgba(0,0,0,0.35)';
+      g.lineWidth = 0.6;
+      g.beginPath();
+      for (let k = 0; k < 5; k++) {
+        for (const side of [-1, 1]) {
+          g.moveTo((-0.88 + k * 0.24) * r, side * 0.5 * r);
+          g.lineTo((-0.88 + k * 0.24) * r, side * 0.82 * r);
+        }
+      }
+      g.stroke();
+      wheels(g, r, p, [0.7], 0.66);
+      rrect(g, -1.06 * r, -0.54 * r, 1.7 * r, 1.08 * r, 0.06 * r);
+      fillStroke(g, p.dark, 1.1);
+      for (const side of [-1, 1]) { // the two halves of the cab
+        poly(g, [0.5 * r, side * 0.1 * r, 1.06 * r, side * 0.1 * r, 1.06 * r, side * 0.44 * r, 0.9 * r, side * 0.58 * r, 0.5 * r, side * 0.58 * r]);
+        fillStroke(g, p.base, 1);
+        g.fillStyle = p.light;
+        g.fillRect(0.84 * r, side > 0 ? 0.18 * r : -0.46 * r, 0.12 * r, 0.28 * r);
+      }
+    },
+    top(g, r, p, a) {
+      const x = -0.07 * a.kick * r;
+      g.fillStyle = p.deep; // the arms that tip it up
+      for (const side of [-1, 1]) g.fillRect(-0.5 * r, side * 0.72 * r - 0.09 * r, 0.7 * r, 0.18 * r);
+      rrect(g, x - 0.84 * r, -0.7 * r, 1.46 * r, 1.4 * r, 0.08 * r);
+      fillStroke(g, p.base, 1.2);
+      g.fillStyle = p.dark; // its lid, ribbed over the tubes
+      for (let k = -1; k <= 1; k++) g.fillRect(x - 0.76 * r, k * 0.33 * r - 0.035 * r, 0.72 * r, 0.07 * r);
+      g.fillStyle = p.light;
+      g.fillRect(x - 0.06 * r, -0.64 * r, 0.08 * r, 1.28 * r);
+      g.fillStyle = '#15181d'; // the open end
+      g.fillRect(x + 0.04 * r, -0.64 * r, 0.53 * r, 1.28 * r);
+      for (const [fill, rx, ry] of [['#4a525d', 0.12, 0.15], [p.pale, 0.075, 0.095]]) { // eight tubes, and a nose in each
+        g.fillStyle = fill;
+        g.beginPath();
+        for (const row of [0.17, 0.44]) {
+          for (let k = 0; k < 4; k++) {
+            const y = (k - 1.5) * 0.32 * r;
+            g.moveTo(x + (row + rx) * r, y);
+            g.ellipse(x + row * r, y, rx * r, ry * r, 0, 0, TAU);
+          }
+        }
+        g.fill();
+      }
+    },
+  },
+
+  /**
+   * Murk: a jammer, with no gun. A squat round-backed hull on four fat wheels, a copper coil lying
+   * on top of it, and on the mast in the middle a dish out to one side and two whips to the other.
+   * They'd go round with a.phase, if it ever had one.
+   */
+  murk: {
+    hull(g, r, p) {
+      g.fillStyle = p.deep;
+      for (const fx of [-0.56, 0.56]) for (const side of [-1, 1]) {
+        rrect(g, (fx - 0.27) * r, side * 0.74 * r - 0.19 * r, 0.54 * r, 0.38 * r, 0.1 * r);
+        g.fill();
+      }
+      g.beginPath();
+      g.moveTo(0.94 * r, -0.36 * r);
+      g.lineTo(0.94 * r, 0.36 * r);
+      g.lineTo(0.64 * r, 0.66 * r);
+      g.lineTo(-0.36 * r, 0.66 * r);
+      g.arc(-0.36 * r, 0, 0.66 * r, TAU / 4, -TAU / 4);
+      g.lineTo(0.64 * r, -0.66 * r);
+      g.closePath();
+      fillStroke(g, p.base, 1.2);
+      g.fillStyle = p.light;
+      g.fillRect(0.76 * r, -0.32 * r, 0.1 * r, 0.64 * r);
+    },
+    top(g, r, p, a) {
+      const cx = -0.2 * r;
+      ellipse(g, cx, 0, 0.64 * r, 0.64 * r);
+      fillStroke(g, p.deep, 1);
+      g.lineWidth = 0.17 * r; // two thick turns of copper
+      g.strokeStyle = p.coil;
+      g.beginPath();
+      for (const k of [0.27, 0.5]) {
+        g.moveTo(cx + k * r, 0);
+        g.arc(cx, 0, k * r, 0, TAU);
+      }
+      g.stroke();
+      const b = a.phase - 0.62, c = Math.cos(b), s = Math.sin(b);
+      const at = (u, v) => [cx + (c * u - s * v) * r, (s * u + c * v) * r];
+      g.lineCap = 'round';
+      for (const [width, colour] of [[0.2, OUTLINE], [0.09, p.pale]]) {
+        g.lineWidth = width * r;
+        g.strokeStyle = colour;
+        g.beginPath();
+        for (const [u, v] of [[-0.74, -0.34], [-0.74, 0.34], [0.5, 0]]) {
+          g.moveTo(cx, 0);
+          g.lineTo(...at(u, v));
+        }
+        g.stroke();
+      }
+      g.beginPath(); // the dish: its bowl, the hollow of it, and the stub it listens with
+      g.ellipse(...at(0.6, 0), 0.24 * r, 0.5 * r, b, 0, TAU);
+      fillStroke(g, p.pale, 0.9);
+      g.beginPath();
+      g.ellipse(...at(0.65, 0), 0.15 * r, 0.38 * r, b, 0, TAU);
+      g.fillStyle = p.dark;
+      g.fill();
+      g.beginPath();
+      g.arc(...at(0.8, 0), 0.1 * r, 0, TAU);
+      fillStroke(g, p.coil, 0.6);
+      ellipse(g, cx, 0, 0.18 * r, 0.18 * r);
+      fillStroke(g, p.light, 0.8);
+    },
+  },
 };
 
 /**
@@ -559,6 +726,8 @@ const BANDS = {
   drumroll: { x: 0.72, gap: 0.24, y: 0, w: 0.3, kick: 0 },
   slab: { x: 1.16, gap: 0.22, y: 0, w: 0.14, kick: 0.26 },
   millstone: { x: 1.26, gap: 0.22, y: 0, w: 0.34, kick: 0 },
+  needle: { x: 1.4, gap: 0.24, y: 0, w: 0.1, kick: 0.16 },
+  volley: { x: -0.1, gap: 0.24, y: 0, w: 0.62, kick: 0.07 }, // straps round the crate
 };
 
 /**
@@ -590,7 +759,8 @@ export function drawMarks(g, type, r, n, kick, px) {
  * rocket bot, square tanks, arrowhead buggy, wide bars for artillery. A dark
  * middle marks the rotary version, a yellow one a builder. Heavy tanks are square with
  * the corners cut and bigger than the light ones; so are Advanced Builders, next to the
- * plain ones. s is one CSS pixel in world units.
+ * plain ones. The Needle is a thin upright sliver, the Volley a crate with two rows of tubes,
+ * the Murk a dome with a white middle. s is one CSS pixel in world units.
  */
 export function drawIcon(g, type, x, y, s, p) {
   g.fillStyle = p.base;
@@ -661,11 +831,32 @@ export function drawIcon(g, type, x, y, s, p) {
       g.beginPath();
       g.rect(x - 4.6 * s, y - 2.2 * s, 9.2 * s, 4.4 * s);
       break;
+    case 'needle': {
+      const a = 2.3 * s, b = 6.2 * s;
+      poly(g, [x, y - b, x + a, y, x, y + b, x - a, y]);
+      break;
+    }
+    case 'volley':
+      g.beginPath();
+      g.rect(x - 4.6 * s, y - 3.6 * s, 9.2 * s, 7.2 * s);
+      break;
+    case 'murk':
+      middle = '#ffffff';
+      g.beginPath();
+      g.arc(x, y + 0.6 * s, 4.4 * s, Math.PI, TAU);
+      g.lineTo(x + 4.4 * s, y + 3.2 * s);
+      g.lineTo(x - 4.4 * s, y + 3.2 * s);
+      g.closePath();
+      break;
     default: // gadfly
       poly(g, [x, y - 3.8 * s, x + 3.3 * s, y + 2.6 * s, x - 3.3 * s, y + 2.6 * s]);
   }
   g.fill();
   g.stroke();
+  if (type === 'volley') {
+    g.fillStyle = '#10141a';
+    for (const row of [-1.9, 0.5]) for (let k = -1; k <= 1; k++) g.fillRect(x + (k * 2.6 - 0.8) * s, y + row * s, 1.6 * s, 1.5 * s);
+  }
   if (middle) {
     const R = (middle === BUILDER ? 1.7 : 1.3) * (type.startsWith('advanced') ? 1.4 : type === 'millstone' ? 1.5 : 1) * s;
     g.fillStyle = middle;

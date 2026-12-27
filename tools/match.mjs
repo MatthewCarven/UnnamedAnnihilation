@@ -3,6 +3,7 @@
 //   node tools/match.mjs normal normal --size medium --seeds 1-40 --start army --jobs 6
 //   node tools/match.mjs normal hard --watch --seeds 7   one game, minute by minute
 //   --minutes 40   when to call a game a draw       --list   a line for every game
+//   --fog off      everybody sees everything
 //   --temper steady   the same temperament for both, to compare anything else fairly
 //   node tools/match.mjs hard hard:heavy=1,siege=0       a level against itself with some of its numbers (levels.js) changed
 // `nobody` is a side that does nothing. For tuning and balance; the checks are in ai-checks.mjs.
@@ -19,9 +20,9 @@ import { TEMPERS } from '../game/src/ai/levels.js';
 const MINUTE = 60 * TICK_RATE;
 const BIG = 0.6; // an army with this share of all it may have has no business staying at home
 
-/** The world a game is played in. `start`: 'prime', or 'army' with a base each, as on the start page. */
-export const arenaFor = ({ seed, size = 'small', start = 'prime', map = null }) =>
-  new World({ seed, size: MAP_SIZES[size], map, startingForces: start, bases: start === 'army' ? [0, 1] : [], victory: 'prime' });
+/** The world a game is played in. `start`: 'prime', or 'army' with a base each, as on the start page; and `fog`, unless it's false. */
+export const arenaFor = ({ seed, size = 'small', start = 'prime', map = null, fog = true }) =>
+  new World({ seed, size: MAP_SIZES[size], map, startingForces: start, bases: start === 'army' ? [0, 1] : [], victory: 'prime', fog });
 
 /** Keeps an eye on one side: how long anything stands about, and how its attacks go. */
 class Observer {
@@ -166,7 +167,7 @@ function report(options) {
     const prime = mine.find((u) => u.type === 'prime');
     return `  ${team ? 'B' : 'A'} alloy ${e.alloy.toFixed(0).padStart(4)}/${e.alloyMax} +${e.alloyIn.toFixed(0).padStart(2)} -${e.alloyOut.toFixed(0).padStart(3)}  ` +
       `power ${e.power.toFixed(0).padStart(4)}/${e.powerMax} +${e.powerIn.toFixed(0).padStart(3)} -${e.powerOut.toFixed(0).padStart(3)}  ` +
-      `ext ${has('extractor')}+${has('deepExtractor')}d gen ${has('solar')}s${has('wind')}w${has('geo')}g${has('fusionPlant')}f yards ${has('botYard')}b${has('motorYard')}m${has('heavyYard')}h guns ${has('pulseTower') + has('spinnerPost')}+${has('limelight') + has('turnstile')} big ${has('longreach')}l${has('downpour')}d store ${has('silo')}s${has('battery')}b  ` +
+      `ext ${has('extractor')}+${has('deepExtractor')}d gen ${has('solar')}s${has('wind')}w${has('geo')}g${has('fusionPlant')}f yards ${has('botYard')}b${has('motorYard')}m${has('heavyYard')}h${has('advancedYard')}a guns ${has('pulseTower') + has('spinnerPost')}+${has('limelight') + has('turnstile')} big ${has('longreach')}l${has('downpour')}d radar ${has('radarMast')}+${has('longRadar')} jam ${has('jammerTower')} store ${has('silo')}s${has('battery')}b  ` +
       `builders ${mine.filter((u) => UNIT_DEFS[u.type].builds && u !== prime && !u.type.startsWith('adv')).length}+${mine.filter((u) => u.type.startsWith('adv')).length}  prime ${prime ? Math.round(prime.hp / 35) : 0}% ${prime?.orders[0]?.kind ?? '-'}  ` +
       `army ${Object.entries(army).map(([k, n]) => `${k}${n}`).join(' ') || '-'}  ` +
       `${foe ? foe.army.groups.map((g) => `${g.kind}(${g.ids.length} ${g.state} ${g.stop + 1}/${g.stops.length})`).join(' ') : ''}`;
@@ -192,16 +193,16 @@ function report(options) {
 
 async function main(args) {
   const value = (name, or) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : or);
-  const flags = new Set(['--size', '--seeds', '--start', '--jobs', '--minutes', '--temper']);
+  const flags = new Set(['--size', '--seeds', '--start', '--jobs', '--minutes', '--temper', '--fog']);
   const plain = args.filter((a, i) => !a.startsWith('--') && !flags.has(args[i - 1]));
   const [a = 'normal', b = 'normal'] = plain, [from, to = from] = value('seeds', '1-20').split('-').map(Number);
-  const size = value('size', 'small'), start = value('start', 'prime'), minutes = Number(value('minutes', 40)), temper = value('temper', '');
+  const size = value('size', 'small'), start = value('start', 'prime'), minutes = Number(value('minutes', 40)), temper = value('temper', ''), fog = value('fog', 'on') !== 'off';
   if (args.includes('--watch')) {
-    report({ seed: from, size, start, levels: [a, b], minutes, temper });
+    report({ seed: from, size, start, levels: [a, b], minutes, temper, fog });
     return;
   }
   const games = [];
-  for (let seed = from; seed <= to; seed++) games.push({ seed, size, start, minutes, temper, levels: seed % 2 ? [a, b] : [b, a] });
+  for (let seed = from; seed <= to; seed++) games.push({ seed, size, start, minutes, temper, fog, levels: seed % 2 ? [a, b] : [b, a] });
   const began = performance.now(), results = await playAll(games, Number(value('jobs', 6)));
   if (args.includes('--list')) {
     for (const r of results) {

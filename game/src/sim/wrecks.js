@@ -45,7 +45,7 @@ export class Wreckage {
   /** Something has died. Nothing is left of what had no Alloy in it: a building hardly begun. */
   add(wreck) {
     if (!(wreck.alloy > 0)) return;
-    const k = { id: this.nextId++, ...wreck, full: wreck.alloy };
+    const k = { id: this.nextId++, ...wreck, full: wreck.alloy, seenBy: this.world.sight.own(wreck.team) }; // others when they see it (sight.js)
     this.world.wrecks.push(k);
     this.byId.set(k.id, k);
     (this.cells[this.cellAt(k)] ??= []).push(k);
@@ -107,9 +107,9 @@ export class Wreckage {
     return u.marks >= SALVAGE.marks ? 'marks' : '';
   }
 
-  /** Is a wreck any use to a unit, for this? */
+  /** Is a wreck any use to a unit, for this? Not if its side has never seen it. */
   useful(u, kind, k) {
-    return kind === 'reclaim' || !this.whyNotSalvage(u, k);
+    return (k.seenBy & (1 << u.team)) !== 0 && (kind === 'reclaim' || !this.whyNotSalvage(u, k));
   }
 
   /**

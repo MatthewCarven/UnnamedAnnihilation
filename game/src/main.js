@@ -12,7 +12,7 @@ import { heightAt, tileIndexAt } from './sim/map.js';
 import { tableFingerprint } from './sim/fmath.js';
 import { Camera } from './render/camera.js';
 import { Renderer, TEAM_COLORS } from './render/renderer.js';
-import { reclaimPace, soundness } from './render/bases.js';
+import { JAM_COLOR, RADAR_COLOR, reclaimPace, soundness } from './render/bases.js';
 import { Minimap } from './render/minimap.js';
 import { bakeTerrain } from './render/terrain.js';
 import { Alerts, SHOW_MS } from './ui/alerts.js';
@@ -51,9 +51,10 @@ const SHORT = {
   alloy: "Short of Alloy: everything you're making slows down",
   power: "Short of Power: everything you're making slows down",
   guns: 'Your guns are short of Power: Pulse Towers, gatlings and the Surge Shot slow down',
+  watch: 'No Power for your radars and jammers: they have gone off',
 };
 const topbar = new TopBar($('econ'), (what) => {
-  sound.cue(what === 'guns' ? 'falter' : 'warn');
+  sound.cue(what === 'guns' || what === 'watch' ? 'falter' : 'warn');
   say(SHORT[what], 3500);
 });
 const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap, onSweep: armSweep });
@@ -91,7 +92,7 @@ const markers = [];        // where recent orders landed: { x, y, r, t, queue, k
 const stats = { fps: 60, simMs: 0, drawMs: 0, genMs: 0, bakeMs: 0 };
 
 let world = null;
-let game = null;           // what's being played: { seed, size, foe, start } (ui/options.js), or null on the start page
+let game = null;           // what's being played: { seed, size, foe, start, fog } (ui/options.js), or null on the start page
 let foe = null;            // the computer's side, or null if nobody plays it
 let ready = false;         // there's a game, and it can be drawn
 let loads = 0;             // games begun: an older one still loading gives way to a newer
@@ -116,6 +117,8 @@ const nextPaint = () => new Promise((resolve) => {
 
 const STEP_BUDGET_MS = 30; // a frame stops stepping after this long: a slow machine runs slow, it doesn't choke
 
+/** The world as the player's side knows it: what's drawn, heard and clicked on. Orders go to the world itself. */
+const known = () => world.known(PLAYER_TEAM);
 /** Is time standing still? */
 const still = () => paused || pages.stops;
 /** Can the player still order anybody about? */
@@ -126,7 +129,7 @@ const atStake = () => ready && game.foe !== 'none' && !world.over;
 /** Back to your own base, at a playable zoom. */
 const home = () => lookAt(camera, world.map.starts[PLAYER_TEAM]);
 
-/** Begin a game: { seed, size, foe, start }. */
+/** Begin a game: { seed, size, foe, start, fog }. */
 async function startGame(want) {
   const mine = ++loads, fromStart = pages.has(startPage.el);
   demo.hide();
@@ -144,6 +147,7 @@ async function startGame(want) {
   const t0 = performance.now(), against = want.foe !== 'none';
   const next = new World({
     seed: want.seed, size: MAP_SIZES[want.size], startingForces: want.start, bases: want.start === 'army' ? [0, 1] : [], victory: against ? 'prime' : null,
+    fog: want.fog !== 'off',
   });
   const t1 = performance.now();
   const terrain = await bakeTerrain(next.map, (p) => {
@@ -325,6 +329,7 @@ function onKey(e) {
     else openMenu();
   } else if (/^(Digit|Numpad)\d$/.test(e.code)) pressNumber(Number(e.code.at(-1)) || 10, e.shiftKey);
   else if (e.code === 'KeyB') pressNumber(11, e.shiftKey);
+  else if (e.code === 'KeyT') pressNumber(12, e.shiftKey);
   else if (e.code === 'Tab') {
     updatePanel();
     if (panel.nextTier()) sound.cue('tick');
@@ -360,12 +365,14 @@ function issue(type, queue, { look = type, wreck = null, ...extra }, ids = idsOf
   if (wreck) extra.target = wreck.id;
   const ok = world.submit({ type, team: PLAYER_TEAM, ids, queue: !!queue, ...extra });
   if (ok && type !== 'stop') {
-    const on = wreck ?? world.byId.get(extra.target);
+    const on = wreck ?? foundAs(extra.target);
     tips.note(type);
     markers.push({ x: on ? on.x : extra.x, y: on ? on.y : extra.y, r: extra.r, t: performance.now(), queue: !!queue, kind: look, id: on && !wreck ? on.id : 0 });
   }
   return ok;
 }
+/** Whoever an order is about, as far as the player knows: in sight, remembered, or a mark on the radar. */
+const foundAs = (id) => (id ? known().byId.get(id) ?? known().blips?.find((b) => b.id === id) : null);
 const issueMove = (x, y, queue) => issue('move', queue, { x, y });
 function issueStop() {
   if (issue('stop', false, {})) say('Stopped, and holding here until their next order');
@@ -375,10 +382,10 @@ function issueStop() {
 /** The selected buildings with a gun. */
 const turrets = () => selection.buildings(world).filter((b) => BUILDING_DEFS[b.type].weapon);
 
-/** The enemy under a screen point, if anything selected has a gun to shoot it with. */
+/** The enemy under a screen point, or the mark of one on the radar, if anything selected has a gun to shoot it with. */
 function foeAt(at) {
   if (!at || (armed !== 'surge' && !selection.units(world).some((u) => UNIT_DEFS[u.type].weapon) && !turrets().length)) return null;
-  return selection.pick(world, camera, at.x, at.y, true);
+  return selection.pick(known(), camera, at.x, at.y, true) ?? selection.pickBlip(known(), camera, at.x, at.y);
 }
 
 /** Tell the selected turrets to shoot the enemy at a screen point; or, if they're artillery, to go on shelling that spot. */
@@ -414,7 +421,7 @@ function helpAt(at) {
 
 /** The wreck under a screen point that the selected builders would reclaim, as { id, kind, wreck }, or null. */
 function reclaimAt(at) {
-  const k = at && selection.builders(world).length ? selection.pickWreck(world, camera, at.x, at.y) : null;
+  const k = at && selection.builders(world).length ? selection.pickWreck(known(), camera, at.x, at.y) : null;
   return k && { id: k.id, kind: 'reclaim', wreck: k };
 }
 
@@ -463,7 +470,7 @@ function armAttackMove() {
   else if (was !== 'attackMove') armed = 'attackMove';
 }
 
-/** A number key (0 is the tenth, B the eleventh): whatever that button on the panel does. */
+/** A number key (0 is the tenth, B the eleventh, T the twelfth): whatever that button on the panel does. */
 function pressNumber(n, shift) {
   updatePanel(); // the selection may have changed since the last frame
   const type = panel.typeFor(n);
@@ -475,7 +482,7 @@ function pressNumber(n, shift) {
 
 function updatePanel(now = performance.now()) {
   if (scrapping && (now - scrapping.at > SCRAP_MS || scrapping.ids !== scrapIds())) scrapping = null; // too late, or something else is selected
-  panel.update(world, selection, PLAYER_TEAM, { placing: placing.type, tool: sweep.kind, asked: scrapping ? 1 - (now - scrapping.at) / SCRAP_MS : 0, refund: refundFor(selection.buildings(world)) }, now);
+  panel.update(known(), selection, PLAYER_TEAM, { placing: placing.type, tool: sweep.kind, asked: scrapping ? 1 - (now - scrapping.at) / SCRAP_MS : 0, refund: refundFor(selection.buildings(world)) }, now);
 }
 
 const SCRAP_MS = 3000;     // how long the question stands
@@ -522,7 +529,7 @@ function armBuild(type) {
 const placers = () => selection.builders(world).filter((u) => UNIT_DEFS[u.type].builds.includes(placing.type));
 
 /** Aim the ghost at a point on the map, in world units. */
-const aim = (p, queue) => placing.aim(world, PLAYER_TEAM, p.x, p.y, queue);
+const aim = (p, queue) => placing.aim(known(), PLAYER_TEAM, p.x, p.y, queue);
 
 /** Left click with a building to place. */
 function placeBuilding(p, queue) {
@@ -557,13 +564,13 @@ function armSweep(kind) {
 }
 
 /** The circle, from where the button went down to here; or null if that's still a click. */
-const aimSweep = (p) => sweep.aim(world, selection.units(world), p, DRAG_PX / camera.zoom);
+const aimSweep = (p) => sweep.aim(known(), selection.units(world), p, DRAG_PX / camera.zoom);
 
 /** The wreck the tool means at a screen point, and what it is to the selected units; or null. One of use wins over one that isn't. */
 function sweepAt(at) {
   const units = selection.units(world), guns = units.filter(armedUnit);
   const wanted = sweep.kind === 'salvage' ? (k) => salvageOf(world, guns, k).n > 0 : null;
-  const k = selection.pickWreck(world, camera, at.x, at.y, 6, wanted);
+  const k = selection.pickWreck(known(), camera, at.x, at.y, 6, wanted);
   return k && sweep.point(world, units, k);
 }
 
@@ -586,7 +593,7 @@ function endSweep(p, queue, at) {
 /** A line of Barricades is done: order the tiles that are free, from the end it was begun at. */
 function endLine(p, queue) {
   if (!ready || !placing.from) return;
-  const line = placing.aimLine(world, PLAYER_TEAM, p.x, p.y, queue);
+  const line = placing.aimLine(known(), PLAYER_TEAM, p.x, p.y, queue);
   placing.dropLine();
   if (!line.good) {
     say(`Can't build there: ${line.why[0].toLowerCase()}${line.why.slice(1)}`);
@@ -739,15 +746,21 @@ function wreckUnder(at, under) {
   if (armed || (under && !under.wreck)) return null;
   const units = selection.units(world);
   if (!under && selection.pick(world, camera, at.x, at.y)) return null; // a click would pick that
-  const k = under?.wreck ?? selection.pickWreck(world, camera, at.x, at.y);
+  const k = under?.wreck ?? selection.pickWreck(known(), camera, at.x, at.y);
   return k && tellWreck(world, units, k);
 }
 
-/** How far selected siege guns reach, and the one being placed: they shoot further than there is screen, so the minimap shows it. [{ x, y, range, minRange }] */
+/**
+ * How far selected siege guns, radars and jammers reach, and the one being placed: that's further than there is screen,
+ * so the minimap shows it. [{ x, y, range, minRange, colour }]
+ */
 function farReach() {
-  const list = turrets().map((b) => ({ x: b.x, y: b.y, wp: BUILDING_DEFS[b.type].weapon }));
-  if (placing.ghost) list.push({ ...placing.centre, wp: BUILDING_DEFS[placing.type].weapon });
-  return list.filter((g) => g.wp?.siege).map(({ x, y, wp }) => ({ x, y, range: wp.range, minRange: wp.minRange }));
+  const list = [...selection.buildings(world), ...selection.units(world)].map((o) => ({ x: o.x, y: o.y, def: BUILDING_DEFS[o.type] ?? UNIT_DEFS[o.type] }));
+  if (placing.ghost) list.push({ ...placing.centre, def: BUILDING_DEFS[placing.type] });
+  return list.flatMap(({ x, y, def: { weapon: wp, radar, jams } }) => [
+    ...(wp?.siege ? [{ x, y, range: wp.range, minRange: wp.minRange }] : []),
+    ...(radar ? [{ x, y, range: radar, colour: RADAR_COLOR }] : []), ...(jams ? [{ x, y, range: jams, colour: JAM_COLOR }] : []),
+  ]);
 }
 
 function drawAll(alpha, now) {
@@ -757,7 +770,7 @@ function drawAll(alpha, now) {
   if (sweep.from) aimSweep(camera.screenToWorld(input.mouse.x, input.mouse.y));
   if (armed === 'build') {
     const p = camera.screenToWorld(input.mouse.x, input.mouse.y);
-    if (placing.from) placing.aimLine(world, PLAYER_TEAM, p.x, p.y, input.shift);
+    if (placing.from) placing.aimLine(known(), PLAYER_TEAM, p.x, p.y, input.shift);
     else if (input.mouse.inside) aim(p, input.shift);
     else placing.lose();
   }
@@ -767,12 +780,12 @@ function drawAll(alpha, now) {
   const plans = armed === 'build' || selection.builders(world).length ? plannedBuilds(world, PLAYER_TEAM) : [];
   const lived = clock + acc / speed; // between ticks as well, or what goes by it would jerk
   while (pings.length && lived - pings[0].at > SHOW_MS) pings.shift();
-  const coming = comingUp(world, PLAYER_TEAM);
-  renderer.draw(world, camera, alpha, now, {
+  const view = known(), coming = comingUp(view, PLAYER_TEAM);
+  renderer.draw(view, camera, alpha, now, {
     selected: selection.ids, markers, box: input.box, hover: under?.wreck ? null : under, armed, ghost: placing.ghost, line: placing.line, plans, team: PLAYER_TEAM,
     wreck, circle: sweep.circle, panel: panel.corner, coming: coming?.orders, guns: (b) => fireAtOf(coming, b),
   });
-  minimap.draw(world, camera, selection.ids, pings.map((p) => ({ ...p, age: lived - p.at })), calm(), farReach());
+  minimap.draw(view, camera, selection.ids, { fog: renderer.fog, team: PLAYER_TEAM, pings: pings.map((p) => ({ ...p, age: lived - p.at })), calm: calm(), reach: farReach() });
   topbar.update(world.econ[PLAYER_TEAM], windNow(), lived, reclaimPace(world, PLAYER_TEAM));
   updatePanel(now);
   const { last: warned } = alerts;
@@ -792,11 +805,12 @@ function stepWorld(quiet = false) {
   if (foe && !world.over?.beaten.includes(foe.team)) think();
   world.step();
   clock += TICK_MS / speed;
-  renderer.effects.consume(world);
+  const view = known();
+  renderer.effects.consume(view);
   selection.prune(world);
-  alerts.look(world, camera, clock);
-  tips.step(world, selection, clock);
-  if (!quiet) sound.play(world, camera);
+  alerts.look(view, camera, clock);
+  tips.step(view, selection, clock);
+  if (!quiet) sound.play(view, camera);
   ending.step(world);
 }
 
@@ -874,7 +888,7 @@ function runFrame(now) {
   }
   updateDebug(now);
   drawAll(acc / TICK_MS, now);
-  if (!stop) sound.whine(world, camera);
+  if (!stop) sound.whine(known(), camera);
   const s2 = performance.now();
 
   if (dt > 0) stats.fps += (1000 / dt - stats.fps) * 0.05;
@@ -891,6 +905,8 @@ function frame(now) {
 // frames while hidden): freeze with UA.hold(true), then step and draw by hand.
 window.UA = {
   get world() { return world; },
+  /** The world as the player's side knows it. */
+  get known() { return known(); },
   get ready() { return ready; },
   camera,
   renderer,
@@ -899,13 +915,13 @@ window.UA = {
   input,
   stats,
   sound,
-  /** Begin a game: { seed (a number), size, foe, start }, as in the address. What's left out is as usual. Resolves once it's on. */
+  /** Begin a game: { seed (a number), size, foe, start, fog }, as in the address. What's left out is as usual. Resolves once it's on. */
   start: (want = {}) => startGame({ seed: want.seed ?? randomSeed(), ...choices(want) }),
   /** The same game on another map. */
   newGame: (seed) => newMap({ seed }),
   /** The start page. */
   toStart,
-  /** What's being played, { seed, size, foe, start }, or null. */
+  /** What's being played, { seed, size, foe, start, fog }, or null. */
   get game() { return game; },
   /** The computer's side, or null. */
   get foe() { return foe; },
@@ -971,7 +987,7 @@ window.UA = {
   drawLine(x0, y0, x1, y1, queue = false) {
     if (armed !== 'build' || !placing.drawn) return null;
     placing.startLine(world, x0, y0);
-    const line = placing.aimLine(world, PLAYER_TEAM, x1, y1, queue);
+    const line = placing.aimLine(known(), PLAYER_TEAM, x1, y1, queue);
     endLine({ x: x1, y: y1 }, queue);
     return line;
   },

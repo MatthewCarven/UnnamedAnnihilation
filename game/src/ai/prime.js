@@ -8,6 +8,7 @@ import { defOf } from '../sim/common.js';
 import { near2, nearest, worth } from './view.js';
 
 const RANGE_MOST = 400;       // artillery reaches further than this, but there's no staying out of that
+const MARK_RANGE = 260;       // what a mark on the radar is taken to shoot
 const SURGE_IN = 290;         // it shoots at what is this near, without going anywhere
 const SAFE_AGAIN = 5 * TICK_RATE; // stays put this long after getting away
 const SAME_PLACE = 6 * TILE;  // no new order for less of a change than this
@@ -16,9 +17,12 @@ const STICK = 400;            // so much better must another place be than the o
 export class PrimeMind {
   constructor(mind) {
     this.mind = mind;
-    this.world = mind.world;
     this.calm = 0;            // not at work again before this tick
     this.hp = Infinity;       // its health at the last look
+  }
+
+  get world() {
+    return this.mind.world;
   }
 
   run() {
@@ -36,7 +40,8 @@ export class PrimeMind {
       const r = Math.min(RANGE_MOST, defOf(o).weapon.range) + skill.shy;
       return !o.dead && near2(o, p.x, p.y) < r * r;
     });
-    if (near || hit) {
+    const far = MARK_RANGE + skill.shy, coming = view.movers.some((m) => near2(m, p.x, p.y) < far * far); // and somebody on the radar may be able to
+    if (near || coming || hit) {
       if (!this.getAway(p)) this.stand(p);
     } else if (this.world.tick < this.calm) this.mind.fleeing.add(p.id);
   }

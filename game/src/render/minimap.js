@@ -1,5 +1,5 @@
-// The minimap: the whole map from the smallest terrain bake, wrecks, buildings, unit
-// dots, the camera's view as a rectangle, and rings where something has just gone wrong.
+// The minimap: the whole map from the smallest terrain bake, the dark where nobody of the
+// player's sees, wrecks, buildings, unit dots, hollow ones for what's only on radar, the camera's view as a rectangle, and rings where something has just gone wrong.
 // Its own canvas, in a corner of the page.
 
 import { TILE } from '../sim/constants.js';
@@ -110,32 +110,50 @@ export class Minimap {
     }
   }
 
-  /** How far the big guns reach, and how near they can't: [{ x, y, range, minRange }]. */
+  /** How far big guns, radars and jammers reach, and how near a gun can't: [{ x, y, range, minRange, colour }]. */
   drawReach(list, kx, ky) {
     const g = this.ctx;
-    g.beginPath();
-    for (const { x, y, range, minRange } of list) {
-      for (const r of [range, minRange]) {
-        g.moveTo((x + r) * kx, y * ky);
-        g.ellipse(x * kx, y * ky, r * kx, r * ky, 0, 0, Math.PI * 2);
+    for (const colour of new Set(list.map((l) => l.colour))) {
+      g.beginPath();
+      for (const { x, y, range, minRange, colour: c } of list) {
+        if (c !== colour) continue;
+        for (const r of [range, minRange]) {
+          if (!r) continue;
+          g.moveTo((x + r) * kx, y * ky);
+          g.ellipse(x * kx, y * ky, r * kx, r * ky, 0, 0, Math.PI * 2);
+        }
+      }
+      for (const [width, style] of [[3 * this.dpr, 'rgba(8,10,14,0.5)'], [1.2 * this.dpr, colour ?? 'rgba(255,230,170,0.85)']]) {
+        g.lineWidth = width;
+        g.strokeStyle = style;
+        g.stroke();
       }
     }
-    for (const [width, style] of [[3 * this.dpr, 'rgba(8,10,14,0.5)'], [1.2 * this.dpr, 'rgba(255,230,170,0.85)']]) {
-      g.lineWidth = width;
+  }
+
+  /** Somebody is there, says the radar, and no more. */
+  drawBlips(blips, kx, ky, team) {
+    const g = this.ctx, d = Math.max(1, Math.round(this.dpr)), s = 3 * d;
+    for (const [grow, style] of [[d, 'rgba(8,10,14,0.8)'], [0, TEAM_COLORS[1 - team]]]) {
       g.strokeStyle = style;
+      g.lineWidth = d + 2 * grow;
+      g.beginPath();
+      for (const b of blips) g.rect(Math.round(b.x * kx) - s / 2, Math.round(b.y * ky) - s / 2, s, s);
       g.stroke();
     }
   }
 
-  /** pings, calm: see `drawPings`. reach: see `drawReach`. */
-  draw(world, cam, selected, pings = [], calm = false, reach = []) {
+  /** world, fog: as the renderer has them. pings, calm: see `drawPings`. reach: see `drawReach`. */
+  draw(world, cam, selected, { fog = null, team = 0, pings = [], calm = false, reach = [] } = {}) {
     const g = this.ctx, W = this.canvas.width, H = this.canvas.height;
     if (!this.base || !world) return;
     const m = world.map, kx = W / m.worldW, ky = H / m.worldH;
     g.drawImage(this.base, 0, 0);
 
     this.drawWrecks(world, kx, ky);
+    fog?.draw(g, W, H);
     this.drawBuildings(world, kx, ky, selected);
+    if (world.blips?.length) this.drawBlips(world.blips, kx, ky, team);
     const dot = Math.max(2, Math.round(2 * this.dpr));
     for (let team = 0; team < TEAM_COLORS.length; team++) {
       g.fillStyle = TEAM_COLORS[team];

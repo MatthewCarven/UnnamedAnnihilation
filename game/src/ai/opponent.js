@@ -1,15 +1,18 @@
-// The computer opponent. It plays like a player: it reads the world, and changes it
-// only by submitting its own side's commands. See docs/m4-step1.md.
+// The computer opponent. It plays like a player: it reads the world as its own side knows it
+// (sim/sight.js: with fog, what it can't see it doesn't know), and changes it only by submitting
+// its own side's commands. See docs/m4-step1.md, and docs/m5-step2.md for the fog.
 //
 //   levels.js     the numbers that make a level, and a temperament
 //   land.js       the lie of the land: distances, the road, what can be built on
 //   view.js       what it sees at each look: who is where, and how strong
+//   intel.js      in the fog: whom it has seen before, marks on the radar, where the Prime may be
 //   places.js     where buildings go
 //   economy.js    what to put up next, and who does it
 //   bigguns.js    what a Longreach or a Downpour shoots at
 //   factories.js  what to make
 //   army.js       the reserve, defence, when and where to attack
 //   group.js      an attack or a raid under way
+//   scout.js      somebody who goes and has a look
 //   prime.js      looking after the Prime
 //
 // It thinks in rounds. A round starts with a look at everything, and is then worked off one
@@ -23,6 +26,7 @@ import { UNIT_DEFS } from '../sim/defs.js';
 import { Rng, hash2i } from '../sim/rng.js';
 import { SKILL, TEMPERS } from './levels.js';
 import { Land, apart } from './land.js';
+import { Intel } from './intel.js';
 import { View } from './view.js';
 import { Places } from './places.js';
 import { Economy } from './economy.js';
@@ -44,7 +48,7 @@ const SCARED = 360;                 // a builder runs from fighters this near
 export class Opponent {
   /** tweak: numbers of levels.js to play with instead of the level's own, for trying things out (tools/match.mjs). */
   constructor(world, team, level = 'normal', tweak = null) {
-    this.world = world;
+    this.real = world;         // never read: see `world`
     this.team = team;
     this.level = level;
     const skill = SKILL[level] ?? SKILL.normal;
@@ -59,18 +63,25 @@ export class Opponent {
     this.nextLook = 0;
     this.nextSurvey = 0;
     this.land = new Land(world, team);
-    this.view = new View(world, team, this.land);
-    this.places = new Places(world, team, this.land);
+    this.intel = new Intel(this);
+    this.view = new View(this);
+    this.places = new Places(this);
     this.economy = new Economy(this);
     this.army = new Army(this);
     this.factories = new Factories(this);
     this.prime = new PrimeMind(this);
   }
 
+  /** The world as this side knows it. Everything in src/ai/ asks here, afresh every tick. */
+  get world() {
+    return this.real.known(this.team);
+  }
+
   /** Once before every tick of the world. */
   think() {
     const { world } = this;
     if (world.over) return;
+    this.intel.note();
     if (this.outbox.length) {
       this.submit(this.outbox.shift());
       return;
@@ -99,6 +110,8 @@ export class Opponent {
     chores.push(() => {
       army.muster();
       army.launch();
+      army.scout();
+      army.cover();
     });
     if (this.world.tick >= this.nextSurvey) {
       this.nextSurvey = this.world.tick + SURVEY;

@@ -25,7 +25,7 @@ export function setText(el, text) {
 }
 
 export class TopBar {
-  /** onStall(what): 'alloy', 'power' or 'guns' (Power for them) has just started to run short. */
+  /** onStall(what): 'alloy', 'power', 'guns' (Power for them) or 'watch' (for radars and jammers) has just started to run short. */
   constructor(root, onStall = () => {}) {
     this.onStall = onStall;
     this.next = 0;
@@ -123,6 +123,7 @@ export class TopBar {
     if (!econ || now < this.next) return;
     this.next = now + EVERY_MS;
     this.showGuns(econ, now);
+    this.watch('watch', econ.blackout > 0, now);
     this.showWrecks(econ, pace, now);
     if (this.wind.hidden === !!wind) this.wind.hidden = !wind;
     if (wind) {

@@ -20,6 +20,7 @@ const FLAT_Z = 24;            // below this height above ground, shots are drawn
 const MAX_BITS = 700;         // live effects; the oldest go first
 const MAX_SCORCH = 260;
 const SCORCH_MS = 75000;
+const FROM_FOG = 300;         // a beam out of the dark is drawn from no nearer than this
 const WRECK_SMOKE_MS = 14000;
 
 const sprites = {};
@@ -84,6 +85,12 @@ function drawBeam(ctx, x0, y0, x1, y1, p, width, strength) {
   ctx.globalAlpha = 1;
 }
 
+/** Where to draw a beam from that came out of the dark: far enough back along the way it came. */
+function outOfFog({ x, y }, px, py) {
+  const dx = px - x, dy = py - y, d = Math.hypot(dx, dy) || 1, k = Math.max(1, FROM_FOG / d);
+  return { x: x + dx * k, y: y + dy * k };
+}
+
 export class Effects {
   constructor() {
     if (!sprites.flash) makeSprites();
@@ -117,7 +124,7 @@ export class Effects {
     for (const e of world.events) {
       if (e.type === 'shot') this.shot(e, now);
       else if (e.type === 'hit') {
-        const from = this.beams.get(e.shot);
+        const from = this.beams.get(e.shot) ?? (WEAPONS[e.weapon].look === 'lance' ? outOfFog(e, e.px, e.py) : undefined);
         this.landing.push(from ? { ...e, from } : e);
         if (from) this.beam(e, from, now + e.f * TICK_MS);
         this.hit(world, e, now + e.f * TICK_MS);
@@ -134,6 +141,7 @@ export class Effects {
         for (let k = 0; k < 7; k++) this.add('steam', e.x, e.y, now + k * 230, 900, 9 + 5 * rand(this.n, 1), { vx: (rand(this.n, 2) - 0.5) * 16, vy: -18 - 10 * rand(this.n, 3) });
       }
     }
+    for (const p of world.shots) if (p.wp.look === 'lance' && !this.beams.has(p.id)) this.beams.set(p.id, outOfFog(p, p.prevX, p.prevY));
     for (const p of world.shots) { // a Longreach's shell leaves a trail across the sky
       if (!p.wp.siege || p.wp.rotary) continue;
       const up = Math.max(0, p.z - groundZ(world.map, p.x, p.y) - FLAT_Z) * LIFT;
@@ -147,6 +155,7 @@ export class Effects {
     if (world.tick % 100 === 0) {
       for (const id of this.phase.keys()) if (!world.byId.has(id)) this.phase.delete(id);
       for (const id of this.kick.keys()) if (!world.byId.has(id)) this.kick.delete(id);
+      for (const id of this.beams.keys()) if (!world.shots.some((p) => p.id === id)) this.beams.delete(id); // they came down in the dark
     }
     if (this.bits.length > 64 && world.tick % 10 === 0) this.bits = this.bits.filter((b) => now - b.t < b.life);
     if (this.bits.length > MAX_BITS) this.bits.splice(0, this.bits.length - MAX_BITS);
@@ -169,13 +178,13 @@ export class Effects {
     const wp = WEAPONS[e.weapon];
     this.kick.set(e.id, now);
     const v = Math.sqrt(e.vx * e.vx + e.vy * e.vy) || 1, dx = e.vx / v, dy = e.vy / v;
-    const big = { bullet: 7 + (wp.damage > 12 ? 4 : 0), shell: wp.damage > 80 ? 20 : 13, mortar: 20, rocket: 11, surge: 34, pulse: 15, lance: 22, siege: wp.rotary ? 34 : 62 }[wp.look] ?? 9;
+    const big = { bullet: 7 + (wp.damage > 12 ? 4 : 0), shell: wp.damage > 80 ? 20 : 13, mortar: 20, rocket: 11, missile: 15, surge: 34, pulse: 15, lance: 22, siege: wp.rotary ? 34 : 62 }[wp.look] ?? 9;
     const kind = { surge: 'surge', pulse: 'pulse', lance: 'pulse' }[wp.look] ?? 'flash';
     this.add(kind, e.x + dx * big * 0.3, e.y + dy * big * 0.3, now, { surge: 260, pulse: 130, lance: 200, siege: 170 }[wp.look] ?? 75, big, { dx, dy });
     if (wp.look === 'lance') this.beams.set(e.shot, { x: e.x, y: e.y });
     if (wp.look === 'siege') this.blast(e, dx, dy, now, wp.rotary ? 0.45 : 1);
-    if (wp.look === 'mortar' || wp.look === 'rocket') {
-      const back = wp.look === 'rocket' ? -1 : 1; // rockets blow out behind
+    if (wp.look === 'mortar' || wp.look === 'rocket' || wp.look === 'missile') {
+      const back = wp.look === 'mortar' ? 1 : -1; // rockets blow out behind
       for (let k = 0; k < 3; k++) {
         this.add('smoke', e.x + dx * back * 8, e.y + dy * back * 8, now, 800 + 300 * k, 12, { vx: dx * back * (26 + 14 * k), vy: dy * back * (26 + 14 * k), fade: 0.5 });
       }
@@ -474,7 +483,7 @@ export class Effects {
     const px = 1 / v.z, map = world.map;
     const thin = Math.max(1, 1.1 * dpr * px), fat = Math.max(1.8, 1.8 * dpr * px);
     const layers = {}; // look + team -> list of segments
-    const lobbed = [], orbs = [], beams = [];
+    const lobbed = [], orbs = [], beams = [], missiles = [];
     const put = (wp, team, x, y, z, vx, vy, from) => {
       if (from) {
         beams.push([from.x, from.y, x, y, team]);
@@ -483,13 +492,15 @@ export class Effects {
       if (x < v.x0 - 60 || x > v.x1 + 60 || y < v.y0 - 60) return;
       const up = wp.arc ? Math.max(0, z - groundZ(map, x, y) - FLAT_Z) * LIFT : 0;
       if (y - up > v.y1 + 60) return;
+      if (wp.look === 'missile') missiles.push([x, y - up, vx, vy, team]);
       if (wp.arc) lobbed.push([x, y, up, team, wp]);
       else if (wp.look === 'surge') orbs.push([x, y, vx, vy]);
       else (layers[wp.look + team] ??= []).push(x, y, vx, vy);
     };
     for (const p of world.shots) {
       const x = p.prevX + (p.x - p.prevX) * alpha, y = p.prevY + (p.y - p.prevY) * alpha, z = p.prevZ + (p.z - p.prevZ) * alpha;
-      put(p.wp, p.team, x, y, z, p.x - p.prevX, p.y - p.prevY, this.beams.get(p.id));
+      const climbs = p.wp.look === 'missile' ? (p.z - p.prevZ) * LIFT : 0; // it points where it's going, up and down as well
+      put(p.wp, p.team, x, y, z, p.x - p.prevX, p.y - p.prevY - climbs, this.beams.get(p.id));
     }
     for (const e of this.landing) {
       if (alpha >= e.f) continue;
@@ -533,6 +544,14 @@ export class Effects {
         streak(rockets, 8, fat * 1.25, p.pale);
       }
     }
+    for (let team = 0; team < palettes.length; team++) {
+      const list = missiles.filter((m) => m[4] === team).flatMap((m) => m.slice(0, 4));
+      if (!list.length) continue;
+      streak(list, 90, fat * 2.6, 'rgba(205,202,196,0.2)', 14);
+      streak(list, 46, fat * 1.9, 'rgba(214,210,204,0.3)', 12);
+      streak(list, 15, fat * 1.7, 'rgba(255,170,70,0.95)', 9);
+      streak(list, 11, fat * 1.7, palettes[team].pale);
+    }
     if (lobbed.length) {
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
@@ -547,7 +566,7 @@ export class Effects {
           ctx.fillStyle = colour;
           ctx.beginPath();
           for (const [x, y, up, t, wp] of lobbed) {
-            if (t !== team) continue;
+            if (t !== team || wp.look === 'missile') continue;
             const s = Math.max(wp.size, 1.3 * dpr * px) * grow * (1 + up * 0.004); // nearer the eye, a little bigger
             ctx.moveTo(x + s, y - up);
             ctx.arc(x, y - up, s, 0, TAU);

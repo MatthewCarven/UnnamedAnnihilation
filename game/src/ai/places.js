@@ -15,10 +15,14 @@ const TRIES = 8;         // of the best places, look closely at this many
 const LEAN_MAX = { generator: 3, silo: 3 }; // as many as a factory gets a bonus from
 
 export class Places {
-  constructor(world, team, land) {
-    this.world = world;
-    this.team = team;
-    this.land = land;
+  constructor(mind) {
+    this.mind = mind;
+    this.team = mind.team;
+    this.land = mind.land;
+  }
+
+  get world() {
+    return this.mind.world;
   }
 
   /** The top-left tile for a building near a point, no more than `r` tiles off: { tx, ty }, or null. */
@@ -32,7 +36,7 @@ export class Places {
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
         const x = x0 + i, y = y0 + j, on = x >= 0 && y >= 0 && x < W && y < H, k = y * W + x;
-        const used = on && (plots.owner[k] || plots.strips[k]) ? 1 : 0, at1 = (j + 1) * (n + 1) + i + 1;
+        const used = on && (plots.at(x, y) || plots.strips[k]) ? 1 : 0, at1 = (j + 1) * (n + 1) + i + 1;
         bad[at1] = (on && good[k] && !used ? 0 : 1) + bad[at1 - 1] + bad[at1 - n - 1] - bad[at1 - n - 2];
         taken[at1] = used + taken[at1 - 1] + taken[at1 - n - 1] - taken[at1 - n - 2];
       }

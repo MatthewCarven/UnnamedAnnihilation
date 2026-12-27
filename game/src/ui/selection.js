@@ -104,6 +104,18 @@ export class Selection {
     return best;
   }
 
+  /** What's on radar under a screen point, { id, x, y }, or null. */
+  pickBlip(world, cam, sx, sy) {
+    let best = null, bestD = (ICON_PX + PICK_PX) ** 2;
+    for (const b of world.blips ?? []) {
+      const p = cam.worldToScreen(b.x, b.y), d = (p.x - sx) ** 2 + (p.y - sy) ** 2;
+      if (d > bestD) continue;
+      bestD = d;
+      best = b;
+    }
+    return best;
+  }
+
   /** Whatever is under a screen point. Units win over buildings. */
   pick(world, cam, sx, sy, foe = false) {
     return this.pickUnit(world, cam, sx, sy, foe) ?? this.pickBuilding(world, cam, sx, sy, foe);

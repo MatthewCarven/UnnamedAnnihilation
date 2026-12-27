@@ -7,11 +7,12 @@
 //   body(g, p)     everything that never moves. Baked once per type, palette and
 //                  scale (see `sprite`), so it can afford detail
 //   live(g, p, a)  what moves, drawn every frame, so it's kept to a few strokes.
-//                  a: { t, fill, work, turn, charge, unit, radius, progress }: t is
+//                  a: { t, fill, work, turn, charge, on, unit, radius, progress }: t is
 //                  simulation time in ms, fill how full the side's store is (0..1),
 //                  work whether it's busy, turn how far a wind rotor has gone round,
-//                  charge how nearly a gun is loaded (0..1); the rest is what a
-//                  factory is making
+//                  charge how nearly a gun is loaded (0..1), on whether a radar or
+//                  jammer has its Power (if it isn't given, it has); the rest is
+//                  what a factory is making
 //   top(g, p, a)   guns: the part that turns, drawn like a unit's `top` in the gun's
 //                  own frame (+x forward), with the same { kick, phase, hot }
 //
@@ -26,6 +27,9 @@
 // round a bright heart, the Heavy Motor Yard a long hall split by an open bay with a crane over
 // it, the Limelight a hooded lamp, the Turnstile a cluster behind a cross of armour, and the two
 // big guns turntables a whole yard across, one with a single huge barrel and one with six.
+// The Radar Mast is a lattice with one dish going round on it, the Long-range Radar a round
+// railway with an antenna nearly as wide as its ground, the Jammer Tower five fins over a copper
+// spiral with static coming off it, and the Advanced Bot Yard a horseshoe with a big fan in each wing.
 
 import { TILE } from '../sim/constants.js';
 import { BUILDING_DEFS } from '../sim/defs.js';
@@ -37,6 +41,9 @@ const OUTLINE = 'rgba(10,12,16,0.9)';
 const PAD = 18;                // room round a sprite for its shadow, world units
 export const POWER_COLOR = '#ffd34d';
 export const ALLOY_COLOR = '#c4d2de';
+const SWEEP_LIT = '#d6f5ff';   // a radar's lamp, and
+const STATIC = '#f4f7ff';      // what a jammer gives off, and
+const COIL_LIT = '#ffbd78';    // its copper with Power in it
 export const AT_REST = Object.freeze({ kick: 0, phase: 0.4, hot: 0 });
 
 /** A team's colours plus the plain materials every building shares. */
@@ -1290,6 +1297,395 @@ export const BUILDING_SHAPES = {
     },
     live() {},
   },
+
+  /** Radar Mast: a square lattice tower on four small feet, seen from above, and one curved dish going round on top of it. */
+  radarMast: {
+    shadow(s) {
+      s(disc(0, 0, 9), 20);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        s(poly(x * 26, y * 21, x * 26, y * 26, x * 21, y * 26, x * 5, y * 8, x * 8, y * 5), 9);
+        s(rect(x * 24 - 5, y * 24 - 5, 10, 10), 4);
+      }
+    },
+    body(g, p) {
+      slab(g, p, 64, 64);
+      g.fillStyle = p.floor;
+      g.fill(rect(-21, -21, 42, 42, 2));
+      solid(g, rect(-9, 17, 18, 11, 1.5), p.base, { edge: 1.3, line: 1 }); // the hut its set is in
+      g.fillStyle = p.hazard;
+      g.fillRect(-6, 23.4, 12, 2);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) solid(g, rect(x * 24 - 5, y * 24 - 5, 10, 10, 1.5), p.base, { edge: 1.4, line: 1 });
+      // The lattice: legs leaning in, a frame at each level, and braces from the corners to the middles of the next.
+      const frame = new Path2D(), braces = new Path2D(), levels = [23, 15, 8];
+      levels.forEach((h, k) => {
+        if (k) frame.rect(-h, -h, h * 2, h * 2);
+        const n = levels[k + 1];
+        if (!n) return;
+        for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          frame.moveTo(x * h, y * h);
+          frame.lineTo(x * n, y * n);
+          braces.moveTo(0, y * n);
+          braces.lineTo(x * h, y * h);
+          braces.lineTo(x * n, 0);
+        }
+      });
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      for (const [path, width, colour] of [[braces, 2.8, OUTLINE], [braces, 1.4, p.steelDark], [frame, 3.4, OUTLINE], [frame, 1.8, p.steel]]) {
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.stroke(path);
+      }
+      solid(g, disc(0, 0, 8), p.dark, { edge: 1.5 });
+    },
+    live(g, p, a) {
+      const on = running(a), turn = on ? a.t / 880 : 0.6;
+      if (on) sweep(g, turn, 31);
+      g.save();
+      g.translate(7, 9); // its shadow, well below it
+      g.rotate(turn);
+      g.fillStyle = 'rgba(0,0,0,0.22)';
+      reflector(g, 8, 20, 8, 5.5);
+      g.fill();
+      g.restore();
+      g.save();
+      g.rotate(turn);
+      g.lineCap = 'round';
+      for (const [width, colour] of [[4, OUTLINE], [2.2, p.steelLight]]) { // the arm its horn is on
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        g.moveTo(-7, 0);
+        g.lineTo(17, 0);
+        g.stroke();
+      }
+      reflector(g, 8, 20, 8, 5.5);
+      g.fillStyle = on ? p.light : p.base;
+      g.fill();
+      g.lineWidth = 1.2;
+      g.strokeStyle = OUTLINE;
+      g.stroke();
+      g.lineWidth = 1.8; // its inner face
+      g.strokeStyle = on ? '#f2f7fb' : p.steel;
+      g.beginPath();
+      g.moveTo(8, -18.5);
+      g.quadraticCurveTo(-7, 0, 8, 18.5);
+      g.stroke();
+      g.beginPath();
+      g.arc(18, 0, 3.1, 0, TAU);
+      g.fillStyle = on ? SWEEP_LIT : p.iron;
+      g.fill();
+      g.lineWidth = 1.1;
+      g.strokeStyle = OUTLINE;
+      g.stroke();
+      g.restore();
+    },
+  },
+
+  /** Long-range Radar: a round railway on an eight-sided deck, and going round on it a great curved lattice of an antenna, nearly as wide as the ground it stands on, with a boom out in front. */
+  longRadar: {
+    shadow(s) {
+      s(cut(38, 14), 11);
+      s(disc(0, 0, 13), 26);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) s(poly(x * 45, y * 26, x * 45, y * 45, x * 26, y * 45, x * 18, y * 26, x * 26, y * 18), 9);
+    },
+    body(g, p) {
+      slab(g, p, 96, 96, 6);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        solid(g, poly(x * 45, y * 26, x * 45, y * 45, x * 26, y * 45, x * 18, y * 26, x * 26, y * 18), p.dark, { edge: 2, line: 1.2 });
+        solid(g, rect(x * 38.5 - 4, y * 38.5 - 4, 8, 8, 1.5), p.steel, { edge: 1.1, line: 0.8 });
+      }
+      for (let k = 0; k < 4; k++) { // a cabin on each side, between the buttresses
+        g.save();
+        g.rotate((k * Math.PI) / 2);
+        solid(g, rect(-15, -45.5, 30, 12, 1.5), k % 2 ? p.steelDark : p.base, { edge: 1.4, line: 1 });
+        g.fillStyle = p.iron; // windows: the front and back cabins' are lit when it's going
+        for (let n = 0; n < 4; n++) g.fillRect(-11.5 + n * 6.2, -43, 4.4, 3);
+        g.restore();
+      }
+      solid(g, cut(38, 14), p.base, { edge: 2.8, line: 1.6 });
+      solid(g, cut(33.5, 12), p.steelDark, { edge: 1.5, line: 1 });
+      // The railway: sleepers, then two rails.
+      g.strokeStyle = p.iron;
+      g.lineWidth = 2.6;
+      g.beginPath();
+      for (let k = 0; k < 32; k++) {
+        const b = (k / 32) * TAU;
+        g.moveTo(Math.cos(b) * 21, Math.sin(b) * 21);
+        g.lineTo(Math.cos(b) * 31, Math.sin(b) * 31);
+      }
+      g.stroke();
+      for (const [width, colour] of [[2.8, OUTLINE], [1.4, p.steelLight]]) {
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        for (const r of [23.5, 28.5]) g.stroke(disc(0, 0, r));
+      }
+      solid(g, disc(0, 0, 17), p.dark, { edge: 1.8, line: 1.2 });
+      solid(g, disc(0, 0, 12.5), p.iron, { edge: 1.3, line: 1, lit: 0.16 });
+    },
+    live(g, p, a) {
+      const on = running(a), turn = on ? a.t / 1500 : 0.6;
+      if (on) {
+        g.fillStyle = p.lit;
+        g.beginPath();
+        for (const y of [-43, 40]) for (let n = 0; n < 4; n++) g.rect(-11.5 + n * 6.2, y, 4.4, 3);
+        g.fill();
+        sweep(g, turn, 47);
+      }
+      g.save();
+      g.translate(9, 11);
+      g.rotate(turn);
+      g.fillStyle = 'rgba(0,0,0,0.24)';
+      reflector(g, 17, 40, 15, 9);
+      g.fill();
+      g.restore();
+      g.save();
+      g.rotate(turn);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      for (const [width, colour] of [[5.4, OUTLINE], [3.2, p.steel]]) { // struts from the turntable out to the antenna, and the boom
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        g.moveTo(9, -28);
+        g.lineTo(-15, 0);
+        g.lineTo(9, 28);
+        g.moveTo(-22, 0);
+        g.lineTo(34, 0);
+        g.stroke();
+      }
+      g.lineWidth = 1.3;
+      g.strokeStyle = OUTLINE;
+      g.fillStyle = p.dark; // counterweight
+      g.beginPath();
+      g.roundRect(-31, -9, 13, 18, 2);
+      g.fill();
+      g.stroke();
+      reflector(g, 17, 40, 15, 9);
+      g.fillStyle = on ? p.light : p.base;
+      g.fill();
+      g.stroke();
+      g.lineWidth = 1.5; // ribs
+      g.strokeStyle = p.deep;
+      g.beginPath();
+      for (let k = -4; k <= 4; k++) {
+        const f = k / 5, x = 17 - 15 * (1 - f * f);
+        g.moveTo(x, f * 40);
+        g.lineTo(x - 7.5 * (1 - 0.4 * f * f), f * 40);
+      }
+      g.stroke();
+      g.lineWidth = 2.4;
+      g.strokeStyle = on ? '#f2f7fb' : p.steel;
+      g.beginPath();
+      g.moveTo(17, -39);
+      g.quadraticCurveTo(-12, 0, 17, 39);
+      g.stroke();
+      g.lineWidth = 1.2;
+      g.strokeStyle = OUTLINE;
+      g.fillStyle = p.base;
+      g.beginPath();
+      g.arc(-3, 0, 8, 0, TAU);
+      g.fill();
+      g.stroke();
+      g.fillStyle = on ? SWEEP_LIT : p.iron; // the horn at the end of the boom
+      g.beginPath();
+      g.roundRect(31, -7, 6, 14, 2);
+      g.fill();
+      g.stroke();
+      g.restore();
+    },
+  },
+
+  /** Jammer Tower: a flat spiral of copper in a dark well, five tall fins leaning in over it, and a stack of plates in the middle. Broken rings of static spread from it. */
+  jammerTower: {
+    shadow(s) {
+      s(disc(0, 0, 23), 7);
+      s(disc(0, 0, 7), 28);
+      for (let k = 0; k < 5; k++) s(turned(FIN, finAt(k)), 19);
+    },
+    body(g, p) {
+      slab(g, p, 64, 64);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) solid(g, poly(x * 28, y * 16, x * 28, y * 28, x * 16, y * 28), p.steelDark, { edge: 1.1, line: 0.9 });
+      solid(g, disc(0, 0, 24), p.dark, { edge: 2.2, line: 1.4 });
+      g.fillStyle = p.pit;
+      g.fill(disc(0, 0, 20));
+      g.lineCap = 'round';
+      for (const [width, colour] of [[4.2, OUTLINE], [2.6, p.coil], [2.6, 'rgba(20,14,10,0.42)']]) { // dull, until there's Power in it
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.stroke(SPIRAL);
+      }
+      for (let k = 0; k < 5; k++) {
+        solid(g, turned(FIN, finAt(k)), p.base, { edge: 1.7, line: 1.2 });
+        const c = Math.cos(finAt(k)), q = Math.sin(finAt(k));
+        g.fillStyle = p.light;
+        g.fill(disc(c * 13.4, q * 13.4, 1.9));
+      }
+      solid(g, disc(0, 0, 7.6), p.steelDark, { edge: 1.4, line: 1.1 });
+      solid(g, disc(0, 0, 5), p.steelLight, { edge: 1.1, line: 0.9 });
+    },
+    live(g, p, a) {
+      const on = running(a);
+      g.fillStyle = on ? '#ffffff' : p.iron;
+      g.beginPath();
+      g.arc(0, 0, 2.7, 0, TAU);
+      g.fill();
+      if (!on) return;
+      const strength = g.globalAlpha;
+      g.lineCap = 'butt';
+      g.globalAlpha = strength * (0.8 + 0.2 * Math.sin(a.t / 170));
+      g.lineWidth = 2.2;
+      g.strokeStyle = COIL_LIT;
+      g.stroke(SPIRAL_SEEN);
+      g.strokeStyle = STATIC;
+      for (let k = 0; k < 3; k++) { // rings, each in five pieces that don't keep still
+        const f = (a.t / 2100 + k / 3) % 1, r = 19 + 34 * f, skew = Math.sin(a.t / 90 + k * 2.1) * 0.12 + k * 0.4;
+        g.globalAlpha = strength * 0.85 * (1 - f) * Math.min(1, f * 5);
+        g.lineWidth = 3 - 1.2 * f;
+        g.beginPath();
+        for (let n = 0; n < 5; n++) {
+          const b = finAt(n) + skew + 0.16, e = b + 0.55 + 0.35 * Math.sin(a.t / 130 + n * 1.9 + k);
+          g.moveTo(Math.cos(b) * r, Math.sin(b) * r);
+          g.arc(0, 0, r, b, e);
+        }
+        g.stroke();
+      }
+      // A spark from the middle to one fin after another, in no order you could call.
+      const beat = Math.floor(a.t / 110), n = hash2i(beat, 7, 11) % 7;
+      if (n < 5) {
+        const c = Math.cos(finAt(n)), q = Math.sin(finAt(n)), j = (hash2i(beat, 8, 11) % 50) / 10 - 2.5;
+        g.globalAlpha = strength;
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.lineTo(c * 5 - q * j, q * 5 + c * j);
+        g.lineTo(c * 9 + q * j, q * 9 - c * j);
+        g.lineTo(c * 13.4, q * 13.4);
+        g.stroke();
+      }
+      g.globalAlpha = strength;
+    },
+  },
+
+  /** Advanced Bot Yard: the Bot Yard's horseshoe with its shoulders cut away, broad enough for a fan as big as a turntable in each wing, a crane on rails over the bay, and the way out to the south. */
+  advancedYard: {
+    shadow(s) {
+      s(ADVANCED_ROOF, 17);
+    },
+    body(g, p) {
+      slab(g, p, 160, 96, 5);
+      g.fillStyle = p.floor;
+      g.fillRect(-33, -22, 66, 69);
+      g.fillStyle = 'rgba(255,255,255,0.05)';
+      for (let k = 0; k < 3; k++) g.fillRect(-33, 24 + k * 8, 66, 23 - k * 8);
+      g.save();
+      g.beginPath();
+      g.rect(-32, 2, 5, 45);
+      g.rect(27, 2, 5, 45);
+      g.clip();
+      g.fillStyle = p.hazard;
+      for (let y = -8; y < 58; y += 10) {
+        g.fill(poly(-33, y + 7, -26, y, -26, y + 5, -33, y + 12));
+        g.fill(poly(33, y + 7, 26, y, 26, y + 5, 33, y + 12));
+      }
+      g.restore();
+      g.strokeStyle = 'rgba(255,255,255,0.16)';
+      g.lineWidth = 3;
+      g.lineJoin = 'miter';
+      for (const y of [28, 37]) {
+        g.beginPath();
+        g.moveTo(-11, y);
+        g.lineTo(0, y + 7);
+        g.lineTo(11, y);
+        g.stroke();
+      }
+      g.save();
+      g.translate(0, 4);
+      solid(g, cut(19, 6), p.iron, { edge: 1.4, line: 1.2, lit: 0.14 }); // the plate a bot is put together on
+      g.lineWidth = 1.4;
+      g.strokeStyle = p.steelDark;
+      g.stroke(cut(14, 4.5));
+      g.restore();
+
+      solid(g, ADVANCED_ROOF, p.dark, { edge: 2.6, line: 1.7 });
+      solid(g, poly(-51, -42, 51, -42, 58, -35, 32, -25, -32, -25, -58, -35), p.base, { edge: 1.7, line: 0.8 });
+      for (let k = 0; k < 4; k++) solid(g, rect(-37 + k * 19, -38.5, 17, 8.5, 1), p.iron, { edge: 0.8, line: 0.8, lit: 0.12 }); // skylights
+      for (const x of [-1, 1]) {
+        solid(g, poly(x * 60, -31, x * 74, -18, x * 74, 12, x * 37, 12, x * 37, -13, x * 35, -21), p.base, { edge: 1.7, line: 0.8 });
+        solid(g, disc(x * 56, -6, 13.5), p.steelDark, { edge: 1.5, line: 1 });
+        g.fillStyle = p.pit;
+        g.fill(disc(x * 56, -6, 10.8));
+        solid(g, poly(x * 74, 15, x * 56, 15, x * 56, 30, x * 74, 30), p.base, { edge: 1.4, line: 0.8 });
+        solid(g, poly(x * 54, 15, x * 37, 15, x * 37, 30, x * 54, 30), p.steelDark, { edge: 1.4, line: 0.8 });
+        for (let k = 0; k < 3; k++) solid(g, rect(x < 0 ? -52 : 39, 17 + k * 4.2, 13, 2.8, 0.6), p.iron, { edge: 0.5, line: 0.6, lit: 0.16 });
+        solid(g, disc(x * 65, 22.5, 5), p.steel, { edge: 1.2, line: 0.9 }); // a stack
+        g.fillStyle = p.pit;
+        g.fill(disc(x * 65, 22.5, 2.8));
+        solid(g, rect(x < 0 ? -75 : 36, 32.5, 39, 10.5, 2), p.dark, { edge: 1.5, line: 0.9 });
+        solid(g, rect(x < 0 ? -43 : 33, 33, 10, 10.5, 1.2), p.light, { edge: 1.2, line: 0.9 }); // door posts
+        g.fillStyle = p.hazard;
+        g.fillRect(x < 0 ? -70 : 50, 36.5, 20, 3);
+      }
+    },
+    live(g, p, a) {
+      const busy = a.unit && a.work;
+      if (a.unit) {
+        const shape = UNIT_SHAPES[a.unit], r = a.radius * 1.45; // small things in a big bay
+        g.save();
+        g.translate(0, 4);
+        g.rotate(Math.PI / 2);
+        g.globalAlpha *= 0.35 + 0.65 * a.progress;
+        shape.hull(g, r, p);
+        if (a.progress > 0.35) shape.top(g, r, p, AT_REST);
+        g.restore();
+      }
+      // The crane: the Heavy Motor Yard's, made lighter.
+      const y = busy ? 3 + 13 * Math.sin(a.t / 900) : -15, x = busy ? 13 * Math.sin(a.t / 310) : 0;
+      g.fillStyle = OUTLINE;
+      g.fillRect(-35, y - 4.7, 70, 9.4);
+      g.fillStyle = p.steel;
+      g.fillRect(-34, y - 3.6, 68, 2.7);
+      g.fillRect(-34, y + 0.9, 68, 2.7);
+      g.fillStyle = p.hazard;
+      g.fillRect(-34, y - 3.6, 5, 7.2);
+      g.fillRect(29, y - 3.6, 5, 7.2);
+      g.fillStyle = OUTLINE;
+      g.fillRect(x - 5, y - 5.6, 10, 11.2);
+      g.fillStyle = p.light;
+      g.fillRect(x - 3.9, y - 4.5, 7.8, 9);
+      g.strokeStyle = p.steelLight; // the fans
+      g.lineWidth = 3;
+      g.lineCap = 'butt';
+      g.beginPath();
+      const turn = busy ? a.t / 210 : 0.5;
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 3; k++) {
+          const b = side * turn + (k * Math.PI) / 3;
+          g.moveTo(side * 56 - Math.cos(b) * 9.6, -6 - Math.sin(b) * 9.6);
+          g.lineTo(side * 56 + Math.cos(b) * 9.6, -6 + Math.sin(b) * 9.6);
+        }
+      }
+      g.stroke();
+      g.fillStyle = p.dark;
+      g.beginPath();
+      for (const side of [-1, 1]) {
+        g.moveTo(side * 56 + 3, -6);
+        g.arc(side * 56, -6, 3, 0, TAU);
+      }
+      g.fill();
+      if (!busy) return;
+      g.fillStyle = `rgba(255,244,205,${0.55 + 0.45 * Math.sin(a.t / 31)})`;
+      g.beginPath();
+      for (const dx of [-3.5, 3.5]) {
+        g.moveTo(x + dx + 2.4, y + 7.5);
+        g.arc(x + dx, y + 7.5, 2.4, 0, TAU);
+      }
+      g.fill();
+      g.fillStyle = `rgba(255,214,120,${0.5 + 0.2 * Math.sin(a.t / 260)})`; // lit windows
+      for (let k = 0; k < 4; k++) g.fillRect(-35.5 + k * 19, -37, 14, 5.5);
+      for (const side of [-1, 1]) for (let k = 0; k < 3; k++) g.fillRect(side < 0 ? -51 : 40, 17.7 + k * 4.2, 11, 1.4);
+    },
+  },
 };
 
 /** What the two big guns stand on: a ring of armour with a toothed track in it, on four outriggers. */
@@ -1330,6 +1726,59 @@ const LEGS = [-Math.PI / 2, Math.PI / 6, (Math.PI * 5) / 6];
 /** The Pulse Tower's four cells: [x, y, w, h] about their middles. */
 const CELLS = [[0, -17.5, 13, 3.6], [17.5, 0, 3.6, 13], [0, 17.5, 13, 3.6], [-17.5, 0, 3.6, 13]];
 
+/** Is a radar or a jammer going? Not on a site or a plan, nor when its side is out of Power. */
+const running = (a) => a.work && a.on !== false;
+
+/** The light behind a radar's dish as it goes round: three slices, each fainter than the one before. */
+function sweep(g, turn, r) {
+  g.fillStyle = 'rgba(190,240,255,0.13)';
+  for (let k = 1; k <= 3; k++) {
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.arc(0, 0, r, turn - 0.32 * k, turn);
+    g.closePath();
+    g.fill();
+  }
+}
+
+/** The outline of a curved dish from above, facing +x: its tips at x and `half` either side, `deep` hollow, `thick` in the middle. */
+function reflector(g, x, half, deep, thick) {
+  g.beginPath();
+  g.moveTo(x, -half);
+  g.quadraticCurveTo(x - 2 * deep, 0, x, half);
+  g.lineTo(x - thick * 0.6, half);
+  g.quadraticCurveTo(x - 2 * deep - thick * 1.4, 0, x - thick * 0.6, -half);
+  g.closePath();
+}
+
+/** The Jammer Tower's fins: one of them, pointing along +x, and where each of the five goes. */
+const FIN = poly(30, -5.5, 30, 5.5, 22, 4.6, 11.5, 2.2, 11.5, -2.2, 22, -4.6);
+const finAt = (k) => -TAU / 4 + (k / 5) * TAU;
+
+/** A path turned about the middle. */
+function turned(path, angle) {
+  const p = new Path2D();
+  p.addPath(path, new DOMMatrix().rotate((angle * 360) / TAU));
+  return p;
+}
+
+/** The copper in the well under them: three turns, winding out. `seen` leaves out what the fins and the stack are over. */
+function spiral(seen) {
+  const p = new Path2D();
+  let pen = false;
+  for (let k = 0; k <= 180; k++) {
+    const b = (k / 60) * TAU, r = 6.5 + k * 0.066, round = (b + TAU / 4) / (TAU / 5);
+    if (seen && (r < 8.6 || (r > 10.6 && Math.abs(round - Math.round(round)) * r < 3.4))) pen = false;
+    else {
+      if (pen) p.lineTo(Math.cos(b) * r, Math.sin(b) * r);
+      else p.moveTo(Math.cos(b) * r, Math.sin(b) * r);
+      pen = true;
+    }
+  }
+  return p;
+}
+const SPIRAL = spiral(false), SPIRAL_SEEN = spiral(true);
+
 let slots = null;
 /** The curved slots in the Geothermal Tap's dome. */
 function emberSlots() {
@@ -1365,6 +1814,9 @@ const HALL_ROOF = (() => {
 
 /** Two halls joined at the back, open between them down to the south. */
 const HEAVY_ROOF = poly(-66, -61, 66, -61, 77, -50, 77, 61, 34, 61, 34, -47, -34, -47, -34, 61, -77, 61, -77, -50);
+
+/** The Advanced Bot Yard's: a horseshoe with its shoulders cut away. */
+const ADVANCED_ROOF = poly(-55, -45, 55, -45, 77, -25, 77, 44, 33, 44, 33, -15, 26, -22, -26, -22, -33, -15, -33, 44, -77, 44, -77, -25);
 
 const YARD_ROOF = poly(-52, -45, 52, -45, 61, -36, 61, 44, 26, 44, 26, -13, -26, -13, -26, 44, -61, 44, -61, -36);
 
@@ -1525,7 +1977,8 @@ export function buildingPicture(type, p, w, h, px) {
  */
 export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
   const least = { battery: 6, barricade: 4.5, botYard: 10, motorYard: 11, geo: 9.5, pulseTower: 10.5, spinnerPost: 10.5,
-    deepExtractor: 9.5, fusionPlant: 11.5, heavyYard: 12.5, limelight: 12.5, turnstile: 12.5, longreach: 16, downpour: 16 }[type] ?? 8.5;
+    deepExtractor: 9.5, fusionPlant: 11.5, heavyYard: 12.5, limelight: 12.5, turnstile: 12.5, longreach: 16, downpour: 16,
+    radarMast: 9.5, longRadar: 12.5, jammerTower: 11, advancedYard: 11 }[type] ?? 8.5;
   const grow = Math.max(1, (least * s) / h);
   const W = w * grow, H = h * grow, L = x - W / 2, T = y - H / 2;
   const dot = (r, colour, dy = 0) => {
@@ -1533,6 +1986,14 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
     g.beginPath();
     g.arc(x, y + dy, r, 0, TAU);
     g.fill();
+  };
+  const dish = (r, off) => {
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = Math.max(1.4 * s, W * 0.12);
+    g.lineCap = 'butt';
+    g.beginPath();
+    g.arc(x + off, y - off, r, TAU * 0.125, TAU * 0.625);
+    g.stroke();
   };
   g.fillStyle = p.base;
   g.strokeStyle = OUTLINE;
@@ -1554,6 +2015,18 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
     g.lineTo(x - W * 0.2, y - H * 0.08);
     g.lineTo(x - W * 0.2, T + H);
     g.lineTo(L, T + H);
+    g.closePath();
+  } else if (type === 'advancedYard') { // the Bot Yard's, with its shoulders cut
+    g.moveTo(L + W * 0.16, T);
+    g.lineTo(L + W * 0.84, T);
+    g.lineTo(L + W, T + H * 0.3);
+    g.lineTo(L + W, T + H);
+    g.lineTo(x + W * 0.17, T + H);
+    g.lineTo(x + W * 0.17, y + H * 0.08);
+    g.lineTo(x - W * 0.17, y + H * 0.08);
+    g.lineTo(x - W * 0.17, T + H);
+    g.lineTo(L, T + H);
+    g.lineTo(L, T + H * 0.3);
     g.closePath();
   } else g.rect(L, T, W, H);
   g.fill();
@@ -1625,6 +2098,32 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
     case 'downpour':
       dot(W * 0.27, '#ffffff');
       dot(W * 0.19, type === 'downpour' ? '#10141a' : p.base);
+      break;
+    case 'radarMast': // a dish, looking up and to the right
+      dish(W * 0.35, W * 0.06);
+      dot(W * 0.1, '#ffffff');
+      break;
+    case 'longRadar': // two, one inside the other
+      dish(W * 0.4, W * 0.08);
+      dish(W * 0.22, W * 0.08);
+      break;
+    case 'jammerTower': // copper in the middle, and a broken ring
+      dot(W * 0.4, '#10141a');
+      dot(W * 0.15, p.coil);
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = Math.max(1.2 * s, W * 0.09);
+      g.lineCap = 'butt';
+      g.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const b = -TAU / 4 + (k / 3) * TAU;
+        g.moveTo(x + Math.cos(b) * W * 0.29, y + Math.sin(b) * W * 0.29);
+        g.arc(x, y, W * 0.29, b, b + 1.3);
+      }
+      g.stroke();
+      break;
+    case 'advancedYard':
+      g.fillStyle = '#ffffff';
+      g.fillRect(x - W * 0.24, T + H * 0.17, W * 0.48, H * 0.17);
       break;
   }
 }

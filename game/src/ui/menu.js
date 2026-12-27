@@ -4,7 +4,7 @@
 
 import { MAP_SIZES } from '../sim/constants.js';
 import { MapPicture } from '../render/mapPicture.js';
-import { FOES, SIZES, STARTS, TITLE, choices, parseSeed, randomSeed, recall, remember } from './options.js';
+import { FOES, FOGS, SIZES, STARTS, TITLE, choices, parseSeed, randomSeed, recall, remember } from './options.js';
 import { button, el } from './pages.js';
 
 /** The title, the last word of it big. It's sized to the page once there's a page to measure. */
@@ -54,7 +54,7 @@ function picks(parent, name, legend, list, onPick) {
 }
 
 export class StartPage {
-  /** onStart({ seed, size, foe, start }), onControls(), sound: to switch it on and off, and for the clicks. */
+  /** onStart({ seed, size, foe, start, fog }), onControls(), sound: to switch it on and off, and for the clicks. */
   constructor({ onStart, onControls, sound }) {
     this.sound = sound;
     this.want = choices();
@@ -92,6 +92,7 @@ export class StartPage {
 
     this.foe = picks(form, 'foe', 'Against', FOES, (key) => this.pick({ foe: key }));
     this.start = picks(form, 'start', 'Starting with', STARTS, (key) => this.pick({ start: key }));
+    this.fog = picks(form, 'fog', 'Fog of war', FOGS, (key) => this.pick({ fog: key }));
 
     const go = el('div', 'go', form);
     this.go = el('button', 'main', go, 'Start');
@@ -118,6 +119,7 @@ export class StartPage {
     this.size.choose(this.want.size);
     this.foe.choose(this.want.foe);
     this.start.choose(this.want.start);
+    this.fog.choose(this.want.fog);
     this.typed = typeof was.seed === 'string' ? was.seed.trim().slice(0, this.input.maxLength) : '';
     this.seed = parseSeed(this.typed) ?? randomSeed();
     this.input.value = this.typed || String(this.seed);

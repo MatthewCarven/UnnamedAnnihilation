@@ -29,6 +29,7 @@ const SETTLES = 240 * TICK_RATE; // it stays home that long at most...
 const HEAVIES_FIRST = 2;     // ...or until there are so many heavy tanks...
 const SETTLING_GUNS = 2;     // ...with so many more turrets
 const SIEGE_INCOME = 26;     // Alloy a second that it takes to think of a big gun
+const WATCH_INCOME = 7;      // and that much before it spares any for a Radar Mast
 const SIEGE_PRIZE = 2500;    // and what there must be for it to shoot at
 const SIEGE_SHARE = 0.6;     // no further than this share of the way to the enemy
 const SIEGE_CARE = 1.5;      // and it takes so much more than what's about to keep it safe
@@ -50,11 +51,14 @@ const CROWD = 3;             // most builders at one site
 export class Economy {
   constructor(mind) {
     this.mind = mind;
-    this.world = mind.world;
     this.team = mind.team;
     this.wants = [];
     this.nowhere = {};       // by building type: there was no room for one until this tick
     this.dropped = new Map(); // deposit -> not before this tick
+  }
+
+  get world() {
+    return this.mind.world;
   }
 
   get stock() {
@@ -72,9 +76,11 @@ export class Economy {
       power += (def.makes.power + (def.wind * (wind.min + wind.max)) / 2) * (1 + (b.bonus.generatorPower ?? 0));
       if (def.weapon?.siege) big += def.weapon.powerT * TICK_RATE * 0.8; // they never stop
       else if (def.weapon) guns++;
+      big += def.upkeep;
       owed.alloy += def.cost.alloy * (1 - b.built);
       owed.power += def.cost.power * (1 - b.built);
     }
+    for (const u of me.others) big += UNIT_DEFS[u.type].upkeep;
     for (const u of me.builders) {
       const { makes } = UNIT_DEFS[u.type], o = u.orders[0];
       alloy += makes?.alloy ?? 0;
@@ -130,6 +136,7 @@ export class Economy {
     }
     this.storeWants();
     this.gunWants();
+    if (this.mind.intel.fog) this.watchWants();
     this.mendWants();
     this.heapWants();
   }
@@ -338,6 +345,20 @@ export class Economy {
       this.wantBuilding(type, 40, b, (u) => this.placeNear(type, this.mind.places.from(3, 0, b), 5, u));
       break;
     }
+  }
+
+  /**
+   * In the fog: a Radar Mast in front of the base; then, for whoever can put it up and has something to shoot that far, a
+   * Long-range Radar; and a Jammer Tower, so that nobody's artillery finds the base so easily.
+   */
+  watchWants() {
+    const { skill, places } = this.mind, { income, has } = this;
+    if (!this.mind.view.me.yards.length || this.dark || income.alloy < WATCH_INCOME) return;
+    const place = (type, ahead, aside) => (u) => this.placeIn(type, u, [places.from(ahead, aside), 8], [this.land.home, FURTHER]);
+    if (skill.radars > 0 && !has.radarMast) this.wantBuilding('radarMast', 46, this.land.home, place('radarMast', 6, 5));
+    if (!this.masters || !this.safe || income.power < this.needPower) return;
+    if (skill.radars > 1 && !has.longRadar && income.alloy >= SIEGE_INCOME && (has.longreach || has.downpour)) this.wantBuilding('longRadar', 50, this.land.home, place('longRadar', -5, -6));
+    if (skill.jammers > 0 && !has.jammerTower && this.spare && income.alloy >= SIEGE_INCOME) this.wantBuilding('jammerTower', 38, this.land.home, place('jammerTower', 3, -5));
   }
 
   /** Pulse Towers reach further; a Spinner Post between them for crowds. Both live on Power. */

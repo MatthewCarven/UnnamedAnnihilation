@@ -9,7 +9,7 @@
 // their orders instead of replacing them):
 //   { type: 'move', team, ids, x, y, queue }        go there, shooting on the way where the gun allows
 //   { type: 'attackMove', team, ids, x, y, queue }  go there, stopping to fight whatever comes in range
-//   { type: 'attack', team, ids, target, queue }    chase and shoot one enemy unit or building
+//   { type: 'attack', team, ids, target, queue }    chase and shoot one enemy unit or building: one they see, have on radar or remember
 //   { type: 'stop', team, ids }                     drop all orders, and stay put until the next one
 //   { type: 'surge', team, ids, x, y, target, queue }  the special shot, at a spot or (target > 0) a unit
 //
@@ -51,6 +51,7 @@ import { keepPaths } from './repath.js';
 import { windAt } from './wind.js';
 import { Wreckage } from './wrecks.js';
 import { Ending } from './ending.js';
+import { Sight } from './sight.js';
 import { idle, onWrecks, ownIdea, wallMargin } from './common.js';
 
 const QUEUE_MAX = 100; // units waiting in one factory
@@ -76,8 +77,9 @@ export class World {
    * gun cold (movement tests). bases: teams that start with a small finished base.
    * startingForces: 'army', 'prime' (just that) or false; true is an army.
    * victory: 'prime' and the side that loses its Prime has lost; null and it never ends.
+   * fog: each side only sees what's in its sight (sight.js); without it, everybody sees everything.
    */
-  constructor({ seed = 1, size = 192, startingForces = 'army', map = null, combat = true, bases = [], victory = null } = {}) {
+  constructor({ seed = 1, size = 192, startingForces = 'army', map = null, combat = true, bases = [], victory = null, fog = false } = {}) {
     this.seed = seed >>> 0;
     this.map = map ?? generateMap({ seed: this.seed, size });
     this.mapSum = mapChecksum(this.map);
@@ -103,12 +105,13 @@ export class World {
     this.plots = new Plots(this);
     this.economy = new Economy(this);
     this.econ = this.economy.teams; // by team: stock, room, rates and shares
+    this.over = null;           // how it ended: { winner, beaten, why, tick } (ending.js)
+    this.sight = new Sight(this, fog);
     // By team, what it has done so far, until the game is over: units made and lost, buildings finished
     // and lost, marks gained, and Alloy come in (all of it), of which out of wrecks.
     this.tally = this.econ.map(() => ({ made: 0, lost: 0, built: 0, fallen: 0, marks: 0, alloy: 0, reclaimed: 0 }));
     this.construction = new Construction(this);
     this.ending = new Ending(this, victory);
-    this.over = null;           // how it ended: { winner, beaten, why, tick } (ending.js)
     this.scrapping = [];        // buildings told this tick to come down
     this.pending = [];          // commands waiting for their tick
     this.commandLog = [];       // { tick, cmd } as applied
@@ -117,6 +120,7 @@ export class World {
     if (startingForces) this.map.starts.forEach((_, team) => this.spawnStartingForce(team, startingForces === true ? 'army' : startingForces));
     for (const team of bases) this.plots.startingBase(team);
     this.economy.countRoom();
+    this.sight.step();
   }
 
   spawnStartingForce(team, force) {
@@ -146,6 +150,7 @@ export class World {
       target: 0, scanAt: 0,  // id of what it's shooting at, and when to look again
       cool: 0,               // ticks (at full rate) until it can fire; a gun that needs Power may load slower
       spin: 0, heat: 0, vent: 0, // rotary only: 0..1, 0..1, ticks of venting left
+      fired: 0,              // shots so far of a salvo
       charge: 0,             // ticks (with all the Power it needs) until the special is ready
       hold: false,           // told to stop: it stays put until its next order
       building: 0, task: '', // builders: id of the unit or building it's working on right now, and what it's doing
@@ -154,6 +159,7 @@ export class World {
       marks: 0,              // wrecks it has stripped: each makes its shots hit harder
       effort: 0,             // work rate of the builders repairing it this tick
       halt: false, wasHalted: false, face: -1, // combat's say in movement
+      seenBy: this.sight.own(team), blipTo: 0, knownTo: 0, exposed: 0, // who sees it: sight.js
       stuckX: x, stuckY: y,
       tgtX: x, tgtY: y,      // steering point
       direct: false, retargetAt: 0, progBest: Infinity, progTick: 0, progMode: -1, unstickUntil: 0,
@@ -180,7 +186,12 @@ export class World {
 
   /** May this building go here? { ok, why, tiles, strip, old }, one yes or no a tile, row by row; `old` is one of your own that makes way for it, or null. */
   canPlace(team, type, tx, ty) {
-    return this.plots.canPlace(type, tx, ty, team); // everyone sees everything until there is fog
+    return this.plots.canPlace(type, tx, ty, team);
+  }
+
+  /** The world as one side knows it: for the screen and the opponent, to look at and nothing more (sight.js). The world itself if there's no fog. */
+  known(team) {
+    return this.sight.known(team);
   }
 
   /** Could this turret ever hit what is there: a building by its id, or a spot on the ground? A unit may come in range, so: yes. */
@@ -306,8 +317,12 @@ export class World {
   }
 
   applyAttack(cmd, units) {
-    const foe = this.byId.get(cmd.target);
-    if (!foe || foe.team === cmd.team) return;
+    const foe = this.byId.get(cmd.target), gone = this.sight.ghost(cmd.team, cmd.target);
+    if (gone) { // it isn't there any more, but they'll have to go and see
+      this.applyMove({ ...cmd, type: 'attackMove', x: gone.x, y: gone.y }, units);
+      return;
+    }
+    if (!foe || foe.team === cmd.team || !this.sight.found(cmd.team, foe)) return;
     for (const u of units) {
       if (!UNIT_DEFS[u.type].weapon) continue;
       const from = this.legStart(u, cmd.queue);
@@ -319,7 +334,7 @@ export class World {
   /** What a turret is to shoot at, if it ever could; or that it's to pick for itself again. */
   applyToGuns(cmd, guns) {
     const { type, target = 0 } = cmd, foe = type === 'attack' ? this.byId.get(target) : null;
-    if (type === 'attack' ? !foe || foe.team === cmd.team : type !== 'bombard' && type !== 'stop') return;
+    if (type === 'attack' ? !foe || foe.team === cmd.team || !this.sight.found(cmd.team, foe) : type !== 'bombard' && type !== 'stop') return;
     for (const b of guns) {
       if (type === 'stop') b.fireAt = null;
       else if (this.inReach(b, target, cmd.x, cmd.y)) b.fireAt = foe ? { target, x: foe.x, y: foe.y, z: foe.z } : { target: 0, x: cmd.x, y: cmd.y, z: groundZ(this.map, cmd.x, cmd.y) };
@@ -393,7 +408,7 @@ export class World {
     let { x, y } = this.onMap(cmd.x, cmd.y);
     if (cmd.target) {
       const foe = this.byId.get(cmd.target);
-      if (foe && foe.team !== cmd.team) {
+      if (foe && foe.team !== cmd.team && this.sight.found(cmd.team, foe)) {
         target = foe.id;
         x = foe.x;
         y = foe.y;
@@ -542,6 +557,7 @@ export class World {
     this.wreckage.assign();
     keepPaths(this);
     this.mover.step();
+    this.sight.step();
     if (this.combat) this.combat.step();
     this.construction.step();
     this.ending.step();
@@ -559,7 +575,7 @@ export class World {
       words.push(
         e.id, e.team, e.angle, e.turret, e.orders.length, e.target, e.scanAt, e.vent,
         (e.halt ? 1 : 0) | (e.wasHalted ? 2 : 0) | (e.hold ? 4 : 0) | (e.direct ? 8 : 0), e.face, e.building,
-        e.retargetAt, e.progTick, e.progMode, e.unstickUntil, e.wreck, e.marks,
+        e.retargetAt, e.progTick, e.progMode, e.unstickUntil, e.wreck, e.marks, e.fired,
       );
       put(e.strip);
       put(e.stuckX);
@@ -615,7 +631,9 @@ export class World {
     for (const e of this.econ) {
       put(e.alloy);
       put(e.power);
+      words.push(e.blackout);
     }
+    this.sight.state(words);
     for (const t of this.tally) for (const n of Object.values(t)) put(n);
     if (this.over) words.push(this.over.tick, this.over.winner);
     for (const team of this.ending.resigned) words.push(team);

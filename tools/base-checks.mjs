@@ -155,7 +155,7 @@ function economyChecks(check) {
 function mayPlace(w, type, tx, ty) {
   const { map } = w, def = BUILDING_DEFS[type];
   const at = (x, y) => w.buildings.some((b) => x >= b.tx && y >= b.ty && x < b.tx + b.w && y < b.ty + b.h);
-  const DOORS = { botYard: 3, motorYard: 4, heavyYard: 4 }; // factories, and how many rows down their exit strip starts: as wide as they are, 2 deep
+  const DOORS = { botYard: 3, motorYard: 4, heavyYard: 4, advancedYard: 3 }; // factories, and how many rows down their exit strip starts: as wide as they are, 2 deep
   const strip = (x, y) => w.buildings.some((b) => DOORS[b.type] && x >= b.tx && x < b.tx + b.w && y >= b.ty + DOORS[b.type] && y < b.ty + DOORS[b.type] + 2);
   if (type === 'deepExtractor') { // in the place of one of its own side's Extractors, or anywhere one could go
     return w.buildings.some((b) => b.type === 'extractor' && b.team === 0 && b.tx === tx && b.ty === ty && b.built === 1) || mayPlace(w, 'extractor', tx, ty);
@@ -871,7 +871,7 @@ export function placeNear(w, type, tx, ty, fits = () => true) {
   for (let r = 0; r < 40; r++) {
     for (let y = ty - r; y <= ty + r; y++) {
       for (let x = tx - r; x <= tx + r; x++) {
-        if (Math.max(Math.abs(x - tx), Math.abs(y - ty)) === r && w.canPlace(0, type, x, y).ok && fits(x, y)) return { tx: x, ty: y };
+        if (Math.max(Math.abs(x - tx), Math.abs(y - ty)) === r && w.plots.canPlace(type, x, y, 0, true).ok && fits(x, y)) return { tx: x, ty: y };
       }
     }
   }

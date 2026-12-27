@@ -6,12 +6,13 @@ import { button, el } from './pages.js';
 const HOW = [
   ['To win', 'Destroy their Prime. Lose yours, and you have lost.'],
   ['To build', 'Extractors on deposits dig Alloy. Solar Arrays, Wind Turbines and Geothermal Taps make Power. Everything you make uses both, bit by bit, and slows down when either runs short.'],
+  ['To see', 'Where nobody of yours can see it is dark. Hills hide what is behind them, and from up on one you see more. A Radar Mast marks whoever is near it, hills or not, but not who they are. Guns shoot at what somebody sees; artillery at marks on the radar too, but wide.'],
   ['To build well', 'Buildings that touch help each other. Pick one to place, and lines show what it would do there.'],
 ];
 
 const KEYS = [
   ['Orders', [
-    ['Right-click', 'Go there. On an enemy: attack. On your own: help build it or repair it. On a wreck: take its Alloy'],
+    ['Right-click', 'Go there. On an enemy, or a mark on the radar: attack. On your own: help build it or repair it. On a wreck: take its Alloy'],
     ['F, then click', 'Go there, and fight whatever is on the way'],
     ['X', 'Stop, and stay put. Turrets go back to choosing their own targets'],
     ['C, then click', "Surge Shot, your Prime's one huge shot"],
@@ -27,7 +28,7 @@ const KEYS = [
     ['Z', 'Every fighting unit, but not your Prime. Again: go to them'],
   ]],
   ['Build', [
-    ['1 to 9, 0, B', 'With a builder or a factory selected: what to make'],
+    ['1 to 9, 0, B, T', 'With a builder or a factory selected: what to make'],
     ['Tab', 'With an Advanced Builder: tech level 1 or 2'],
     ['Shift+click', 'Place several, one after another'],
     ['Drag', 'Barricades, in a line'],

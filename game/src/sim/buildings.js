@@ -94,9 +94,10 @@ export class Plots {
    * May a building go here? `tiles` has a yes or no for every tile of the
    * footprint, row by row; `strip` the same for its exit strip (empty if it has
    * none); `why` is the first thing wrong, in words for the player. `old` is the
-   * building of this team's own that would make way for it, or null.
+   * building of this team's own that would make way for it, or null. An enemy building this team
+   * knows nothing of is no obstacle, unless it's asked how things `truly` are.
    */
-  canPlace(type, tx, ty, team = -1) {
+  canPlace(type, tx, ty, team = -1, truly = false) {
     const def = BUILDING_DEFS[type];
     if (!def || !Number.isInteger(tx) || !Number.isInteger(ty)) return { ok: false, why: 'No such building', tiles: [], strip: [], old: null };
     const tiles = [], strip = [], old = this.makesWay(type, tx, ty, team);
@@ -105,7 +106,7 @@ export class Plots {
     const bare = why !== '';
     for (let y = ty; y < ty + def.h; y++) {
       for (let x = tx; x < tx + def.w; x++) {
-        const wrong = this.tileTrouble(x, y, def.on, old);
+        const wrong = this.tileTrouble(x, y, def.on, old, truly ? -1 : team);
         tiles.push(!wrong && !bare);
         why ||= wrong;
       }
@@ -114,7 +115,7 @@ export class Plots {
       const e = def.exit;
       for (let y = ty + e.dy; y < ty + e.dy + e.h; y++) {
         for (let x = tx + e.dx; x < tx + e.dx + e.w; x++) {
-          const clear = this.inMap(x, y) && !this.at(x, y) && this.world.grids.vehicle.ground[y * this.W + x] === 1;
+          const clear = this.inMap(x, y) && !this.taken(x, y, truly ? -1 : team) && this.world.grids.vehicle.ground[y * this.W + x] === 1;
           strip.push(clear);
           if (!clear) why ||= 'No clear way out of the factory';
         }
@@ -129,11 +130,19 @@ export class Plots {
     return b && b.type === replaces && b.team === team && b.tx === tx && b.ty === ty && finished(b) ? b : null;
   }
 
-  /** What stops a building using this tile, or ''. `on`: what it is meant to cover, if anything. `old`: a building that makes way for it. */
-  tileTrouble(x, y, on, old = null) {
+  /** Is there a building on this tile, as far as this team knows? (-1: is there one?) */
+  taken(x, y, team) {
+    const id = this.at(x, y);
+    if (!id || team < 0) return id !== 0;
+    const b = this.world.byId.get(id); // none: `known` (sight.js) goes by what a side remembers
+    return !b || (b.knownTo & (1 << team)) !== 0;
+  }
+
+  /** What stops a building using this tile, or ''. `on`: what it is meant to cover, if anything. `old`: a building that makes way for it. `team`: see `taken`. */
+  tileTrouble(x, y, on, old = null, team = -1) {
     if (!this.inMap(x, y)) return 'Off the map';
     const { map } = this.world, i = y * this.W + x;
-    if (this.owner[i] && this.owner[i] !== old?.id) return 'Something is built there';
+    if (this.owner[i] !== old?.id && this.taken(x, y, team)) return 'Something is built there';
     if (this.strips[i]) return 'In the way of a factory';
     if (map.heights[i] < SEA_LEVEL) return 'Under water';
     if (map.slope[i] > BUILD_SLOPE) return 'Too steep';
@@ -233,6 +242,7 @@ export class Plots {
       links: [], bonus: {},
       queue: [], progress: 0, working: false,
       rally: { x, y },
+      seenBy: w.sight.own(team), blipTo: 0, knownTo: w.sight.own(team), exposed: 0, // who sees it: sight.js
     };
     if (def.weapon) {
       // A turret: the same as on a unit (see spawnUnit). It starts out facing the middle of
@@ -241,7 +251,7 @@ export class Plots {
       b.turret = b.prevTurret = b.angle;
       b.target = b.scanAt = 0;
       b.cool = def.weapon.rotary ? 0 : def.weapon.reloadT;
-      b.spin = b.heat = b.vent = 0;
+      b.spin = b.heat = b.vent = b.fired = 0;
       b.fireAt = null; // what it has been told to shoot: { target, x, y, z }, target 0 for a spot on the ground
     }
     if (def.exit) {

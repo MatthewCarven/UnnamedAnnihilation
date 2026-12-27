@@ -6,6 +6,9 @@
 // `answer`: an attack-move after a moving target. Then `return` takes it back to
 // its post, which is where it stood when it was last idle.
 //
+// Whoever is hurt knows where that came from, even out of the fog. If there's nobody to be seen when
+// they get there, they go back.
+//
 // Any order from the player replaces these at once (World.command). Everything else
 // in the sim takes a unit on one of them for idle (common.js).
 //
@@ -83,7 +86,7 @@ export function answerFire(combat, hurts) {
 function wouldGo(combat, u, foe) {
   const def = UNIT_DEFS[u.type], wp = def.weapon;
   if (!wp || def.builds || u.hold) return false;
-  if (!inLeash(foe, postOf(u), wp) || combat.canHit(u, wp, foe)) return false;
+  if (!inLeash(foe, postOf(u), wp) || (combat.spots(u, wp, foe) && combat.canHit(u, wp, foe))) return false;
   // Is there a way there, or at least to somewhere in range of it?
   const { map } = combat.world, goal = goalFor(combat.world, u, foe);
   if (goal < 0) return false;

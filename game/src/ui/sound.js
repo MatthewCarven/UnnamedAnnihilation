@@ -96,14 +96,15 @@ export class Sound {
       const loud = p.gain * (0.5 + 0.5 * size);
       if (loud >= QUIET) (wanted[kind] ??= []).push({ ...p, loud, size });
     };
-    for (const e of world.events) {
+    // Big guns in the dark are heard, and from which side.
+    for (const e of world.distant?.length ? [...world.events, ...world.distant] : world.events) {
       if (e.type === 'shot') {
         const wp = WEAPONS[e.weapon];
         const heavy = Math.min(1, wp.damage / 45);
         if (wp.look === 'bullet') want('crack', e.x, e.y, heavy);
         else if (wp.look === 'shell') want('thump', e.x, e.y, heavy);
         else if (wp.look === 'mortar') want('mortar', e.x, e.y, wp.rotary ? 0.5 : 1);
-        else if (wp.look === 'rocket') want('rocket', e.x, e.y, heavy);
+        else if (wp.look === 'rocket' || wp.look === 'missile') want('rocket', e.x, e.y, heavy);
         else if (wp.look === 'pulse') want('zap', e.x, e.y, heavy);
         else if (wp.look === 'lance') want('lance', e.x, e.y, 0.8);
         else if (wp.look === 'siege') want('siege', e.x, e.y, wp.rotary ? 0.35 : 1, wp.rotary ? FAR_OFF / 2 : FAR_OFF);

@@ -8,13 +8,17 @@ import { advanced } from './view.js';
 const LEAN = 1.6;         // how strongly the table in levels.js counts, at full `lean`
 const HUNGRY = 90;        // Alloy in store below which the base comes first, if all is quiet
 const HEAVY_FIRST = 160;  // Alloy in store below which light units wait while there are heavy ones to make, if all is quiet
+const MURK_FOR = 15;      // no Murk for fewer units than this
 const HEAVY_ROOM = 1.2;   // heavy units may take the army this far over its size
 
 export class Factories {
   constructor(mind) {
     this.mind = mind;
-    this.world = mind.world;
     this.rallied = new Map(); // factory id -> where it sends its units, as last told
+  }
+
+  get world() {
+    return this.mind.world;
   }
 
   run() {
@@ -47,6 +51,7 @@ export class Factories {
     if (builder && builders < wanted && (!pressed || builders === 0) && !making[builder]) return builder;
     if (master && masters < economy.mastersWanted() && !pressed && !making[master]) return master;
     if (me.fighters.length + total(making) >= this.mind.skill.army * (heavy ? HEAVY_ROOM : 1)) return null;
+    if (can.includes('murk') && this.mind.intel.fog && me.others.length + (making.murk ?? 0) < this.mind.skill.murks && me.fighters.length >= MURK_FOR && !pressed) return 'murk';
     // The same Alloy does more as heavy units.
     if (!heavy && !pressed && economy.stock.alloy < HEAVY_FIRST && me.yards.some((b) => BUILDING_DEFS[b.type].tier > 1 && b.queue.length)) return null;
     // Quiet, and hardly any Alloy: finish what's going up first, unless the enemy is getting ahead.

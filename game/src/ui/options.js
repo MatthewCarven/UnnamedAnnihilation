@@ -24,16 +24,21 @@ export const STARTS = [
   { key: 'army', name: 'Army and base', about: 'A Prime, 17 units and a small base each: straight to the fighting' },
 ];
 
-const LISTS = { size: SIZES, foe: FOES, start: STARTS };
+export const FOGS = [
+  { key: 'on', name: 'On', about: 'You see what your own side sees, and they see what theirs does. Radar tells you of the rest' },
+  { key: 'off', name: 'Off', about: 'Everybody sees the whole map. Simpler, for a first game' },
+];
+
+const LISTS = { size: SIZES, foe: FOES, start: STARTS, fog: FOGS };
 /** What you get if you don't choose: a first game should be one you can win. */
-export const USUAL = Object.freeze({ size: 'medium', foe: 'easy', start: 'prime' });
+export const USUAL = Object.freeze({ size: 'medium', foe: 'easy', start: 'prime', fog: 'on' });
 
 const KEY = 'ua-options';        // one thing in storage for all of this
 const SEED_LENGTH = 40;          // the longest seed anybody can type
 
 export const nameOf = (list, key) => list.find((o) => o.key === key)?.name ?? '';
 
-/** The size, opponent and start in `from`, each the usual one if it makes no sense. */
+/** The size, opponent, start and fog in `from`, each the usual one if it makes no sense. */
 export function choices(from) {
   const out = {};
   for (const k in LISTS) {
@@ -52,20 +57,20 @@ export function parseSeed(typed) {
   return /^\d+$/.test(v) ? Number(v) >>> 0 : hashString(v);
 }
 
-/** The game an address asks for, { seed, size, foe, start }, or null if it doesn't ask for one. */
+/** The game an address asks for, { seed, size, foe, start, fog }, or null if it doesn't ask for one. */
 export function readAddress(search) {
   const p = new URLSearchParams(search);
   if (!['seed', ...Object.keys(LISTS)].some((k) => p.has(k))) return null;
   return { seed: parseSeed(p.get('seed')) ?? randomSeed(), ...choices(Object.fromEntries(p)) };
 }
 
-export const addressOf = ({ seed, size, foe, start }) => `?seed=${seed}&size=${size}&foe=${foe}&start=${start}`;
+export const addressOf = ({ seed, size, foe, start, fog }) => `?seed=${seed}&size=${size}&foe=${foe}&start=${start}&fog=${fog}`;
 
 // --- between visits ---
 
 let kept = null;
 
-/** What was remembered: { size, foe, start, seed (as typed, '' for a new one each time), tips }. Any of it may be missing, or rubbish. */
+/** What was remembered: { size, foe, start, fog, seed (as typed, '' for a new one each time), tips }. Any of it may be missing, or rubbish. */
 export function recall() {
   if (kept) return kept;
   kept = {};

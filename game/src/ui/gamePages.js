@@ -19,7 +19,7 @@ export function clockText(ticks) {
 const foeName = (foe) => (foe === 'none' ? 'The other side' : `${nameOf(FOES, foe)} opponent`);
 
 /** This game in a line: who against, on what map. */
-export const gameLine = ({ foe, size, start, seed }) => `${foeName(foe)}  ·  ${nameOf(SIZES, size)} map ${seed}  ·  ${nameOf(STARTS, start)}`;
+export const gameLine = ({ foe, size, start, seed, fog }) => `${foeName(foe)}  ·  ${nameOf(SIZES, size)} map ${seed}  ·  ${nameOf(STARTS, start)}${fog === 'off' ? '  ·  No fog' : ''}`;
 
 /**
  * The game menu. does: { carryOn, controls, sound: (button) => void, giveUp (null if there's nothing to give up),

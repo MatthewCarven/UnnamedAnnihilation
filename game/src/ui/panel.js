@@ -20,15 +20,16 @@ import { sweepers, wreckName } from './sweep.js';
 const EVERY_MS = 125;
 const LINES = 8;              // most facts shown about a building
 const ONE_COLUMN = 5;         // rows, before they go two abreast
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'B'];
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'B', 'T'];
 /** What to call each gun, by its key in defs.js. */
 const GUNS = {
   rifle: 'Rifle', chainRifle: 'Rotary rifle', cannon: 'Cannon', chainCannon: 'Rotary cannon', howitzer: 'Long-range artillery',
   chainMortar: 'Rotary mortar', rockets: 'Rockets', autogun: 'Light gun', primeRifle: 'Heavy rifle', pulse: 'Pulse gun', spinner: 'Rotary gun',
   heavyCannon: 'Heavy cannon', heavyChain: 'Heavy rotary cannon', lance: 'Beam gun', heavySpinner: 'Heavy rotary gun', siegeGun: 'Siege gun', chainSiege: 'Rotary siege gun',
+  needleBeam: 'Long-range beam', salvo: 'Eight missiles at once',
 };
 /** Names too long for a row. */
-const SHORT = { advancedBot: 'Adv. Builder', advancedRover: 'Adv. Builder' };
+const SHORT = { advancedBot: 'Adv. Builder', advancedRover: 'Adv. Builder', longRadar: 'Long Radar' };
 
 /** The tools for wrecks: name, key, and the tooltip. */
 const TOOLS = {
@@ -59,7 +60,7 @@ const reach = (w) => (w.minRange ? `${whole(w.minRange)} to ${whole(w.range)}` :
 function blurb(type, world, pace = 1) {
   const b = BUILDING_DEFS[type];
   if (!b) {
-    const u = UNIT_DEFS[type], what = u.weapon ? `${GUNS[u.weapon.key] ?? 'Gun'}${u.weapon.power ? ', uses Power' : ''}` : 'Builds and repairs';
+    const u = UNIT_DEFS[type], what = u.weapon ? `${GUNS[u.weapon.key] ?? 'Gun'}${u.weapon.power ? ', uses Power' : ''}` : u.jams ? watches(u) : 'Builds and repairs';
     return `${Math.round(u.work / pace)} s to make. ${what}`; // the time first: in a low window the rest may be cut short
   }
   switch (b.role) {
@@ -73,6 +74,7 @@ function blurb(type, world, pace = 1) {
     case 'battery': return `Stores ${whole(b.stores.power)} Power${b.blast ? ' · explodes' : ''}`;
     case 'gun': return `${GUNS[b.weapon.key]}, range ${reach(b.weapon)}, draws up to ${rate(drawOf(b.weapon))} Power/s`;
     case 'wall': return 'Blocks the way and stops enemy shots. Drag to draw a line';
+    case 'radar': case 'jammer': return `${watches(b)}. Uses ${rate(b.upkeep)} Power/s`;
     default: return `Makes ${list(b.builds.map((t) => UNIT_DEFS[t].name))}`;
   }
 }
@@ -83,6 +85,8 @@ function details(type, pace = 1) {
   if (!b) {
     const u = UNIT_DEFS[type], w = u.weapon, lines = [`${u.name}: ${Math.round(u.work / pace)} s to make, health ${whole(u.hp)}`];
     if (w) lines.push(`Range ${reach(w)}${w.power ? `, draws ${rate(drawOf(w))} Power a second at full speed` : ''}`);
+    if (u.jams) lines.push(`No gun. ${watches(u)}. Uses ${rate(u.upkeep)} Power a second`);
+    else lines.push(`Sees ${whole(u.sight)} far`);
     if (u.builds) lines.push(`No gun. Builds at ${rate(u.workRate * 100)}% of a Prime's pace`);
     return lines.join('\n');
   }
@@ -96,6 +100,13 @@ function details(type, pace = 1) {
 }
 
 const defOf = (x) => BUILDING_DEFS[x.type] ?? UNIT_DEFS[x.type];
+/** Is there any point to it without fog? */
+const forFog = (type) => {
+  const { radar, jams } = BUILDING_DEFS[type] ?? UNIT_DEFS[type];
+  return !!(radar || jams);
+};
+/** What a radar or a jammer does, in a line. */
+const watches = ({ radar, jams }) => (radar ? `Marks whoever is within ${whole(radar)}, hills or not` : `Your own don't show on their radar within ${whole(jams)}`);
 const percent = (k) => `${Math.floor(k * 100 + 1e-6)}%`;
 
 /** How a Prime's Surge Shot is coming along: it recharges on Power, as fast as the guns' share of it allows. */
@@ -227,7 +238,7 @@ export class Panel {
     if (!mode) return;
 
     const group = mode === 'build' ? builders : mode === 'fight' ? units : buildings;
-    const all = mode === 'info' || mode === 'fight' ? [] : [...new Set(group.flatMap((x) => defOf(x).builds))];
+    const all = mode === 'info' || mode === 'fight' ? [] : [...new Set(group.flatMap((x) => defOf(x).builds))].filter((t) => world.sight.fog || !forFog(t));
     const tiers = mode === 'build' ? [...new Set(all.map((t) => BUILDING_DEFS[t].tier))].sort() : [];
     this.tiers = tiers.length > 1 ? tiers : [];
     this.shown = tiers.includes(this.tier) ? this.tier : tiers.at(-1);
@@ -390,13 +401,17 @@ export class Panel {
         : busy ? `${busy === units.length ? 'All' : busy} under orders` : 'Standing by');
       this.setMeter(-1);
     }
-    const w = UNIT_DEFS[u.type].weapon, marked = units.filter((x) => x.marks);
-    const facts = [];
-    if (units.every((x) => x.type === u.type)) {
+    const { weapon: w, sight, upkeep } = UNIT_DEFS[u.type], marked = units.filter((x) => x.marks);
+    const facts = [], alike = units.every((x) => x.type === u.type);
+    if (alike && !w) {
+      facts.push(watches(UNIT_DEFS[u.type]), `Uses ${rate(upkeep * units.length)} Power a second`);
+      if (econ.blackout > 0) facts.push('! No Power for it: it does nothing');
+    } else if (alike) {
       const least = Math.min(...units.map((x) => x.marks ?? 0)), most = Math.max(...units.map((x) => x.marks ?? 0));
       const each = least < most ? `${hits(w, least)} to ${hits(w, most)}` : hits(w, least);
-      facts.push(w.rotary ? `${each} damage a shot, ${rate(1 / w.reload)} shots a second at full spin` : `${each} damage, every ${rate(w.reload)} s`);
+      facts.push(w.rotary ? `${each} damage a shot, ${rate(1 / w.reload)} shots a second at full spin` : `${w.burst > 1 ? `${w.burst} × ` : ''}${each} damage, every ${rate(w.reload)} s`);
       facts.push(`Range ${reach(w)}${w.power ? `, draws up to ${rate(drawOf(w))} Power/s` : ''}`);
+      if (world.sight.fog && w.range > sight) facts.push(`Sees only ${whole(sight)}: others must see for it`);
       if (w.power && TopBar.gunsShort(econ)) facts.push('! Short of Power');
     }
     if (lone && u.marks) facts.push(`+ ${marksText(u.marks)}`);
@@ -457,6 +472,10 @@ export class Panel {
       this.showMaking(lone, makers);
     } else if (lone && BUILDING_DEFS[lone.type].weapon) {
       this.showGun(world, lone, fireAtOf(coming, lone));
+    } else if (lone && BUILDING_DEFS[lone.type].upkeep) {
+      const off = econ.blackout > 0;
+      setText(this.state, off ? 'Off: no Power for it' : BUILDING_DEFS[lone.type].role === 'jammer' ? 'Jamming' : `Sweeping: ${world.blips?.length ? `${world.blips.length} ${plural(world.blips.length, 'mark')} on your radar` : 'nobody out there'}`);
+      this.setMeter(-1);
     } else {
       setText(this.state, unfinished ? `${unfinished} not finished` : told ? `${told} following your orders` : lone ? (BUILDING_DEFS[lone.type].role === 'wall' ? 'Standing' : 'Working') : '');
       this.setMeter(-1);
@@ -520,6 +539,7 @@ export class Panel {
     const w = BUILDING_DEFS[b.type].weapon, foe = b.target ? world.byId.get(b.target) : null;
     const full = loaded(b, w), wanted = order?.target ? world.byId.get(order.target) : null;
     let state = foe ? `Shooting at: ${nameOf(foe.type)}` : full < 1 ? `Loading, ${percent(full)}` : 'Watching';
+    if (!foe && b.target) state = 'Shooting at a mark on the radar';
     if (wanted) state = foe === wanted ? `${state}, as told` : `Waiting to shoot: ${nameOf(wanted.type)}`;
     else if (order && !order.target) state = 'Shelling the spot you picked';
     if (b.vent > 0) state = 'Too hot: letting it cool';
@@ -543,6 +563,10 @@ export class Panel {
       if (short) facts.push(`! Short of Power: ${w.rotary ? 'firing' : 'loading'} at ${percent(w.rotary ? w.rotary.minRate + (1 - w.rotary.minRate) * econ.gunShare : econ.gunShare)} speed`);
     }
     if (def.role === 'wall') facts.push('Blocks the way and stops enemy shots');
+    if (def.upkeep) {
+      facts.push(watches(def), `Uses ${rate(def.upkeep)} Power a second`);
+      if (econ.blackout > 0) facts.push('! Radars and jammers go off when there is no Power');
+    }
     for (const rule in b.bonus) {
       const givers = b.links.filter((l) => l.rule === rule).map((l) => world.byId.get(l.id)?.type).filter(Boolean);
       const kinds = [...new Set(givers)].map((t) => {

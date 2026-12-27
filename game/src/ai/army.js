@@ -8,6 +8,7 @@ import { defOf } from '../sim/common.js';
 import { apart } from './land.js';
 import { near2, total, worth } from './view.js';
 import { Group, PREY_GUARD } from './group.js';
+import { Scout } from './scout.js';
 
 const GATHER = [11, 0.36];   // the gathering place: at least so many tiles from home, at most this share of the road
 const MOVE_UP = 7 * TILE;    // it moves when the base has grown by this much
@@ -29,11 +30,13 @@ const WAVE_MORE = 1.4;       // each attack is this many times the one before
 const FITS = 1.25;           // a small attack is at most this many times what it should be
 const FULL = 0.8;            // with this share of all it may have, an army is as good as full
 const SCRATCHED = 0.4;       // below this share of its health a unit stays home
+const SCOUTS_APART = 40 * TICK_RATE; // before somebody else goes where the last scout didn't come back from
+const NO_GADFLY = 240 * TICK_RATE;   // from then on, whoever there is will do for a scout
+const WITH = 150;            // a Murk keeps this close to those it hides
 
 export class Army {
   constructor(mind) {
     this.mind = mind;
-    this.world = mind.world;
     this.groups = [];
     this.gather = this.gatherAt();
     this.first = mind.skill.first * Math.max(1, mind.temper.haste);
@@ -41,8 +44,13 @@ export class Army {
     this.ready = this.rested;    // since when an attack has been due
     this.raidAt = this.first;
     this.joinAt = 0;
+    this.scoutAt = 0;
     this.wave = mind.skill.force; // the least the next attack should be
     this.sent = 0;               // attacks so far
+  }
+
+  get world() {
+    return this.mind.world;
   }
 
   /**
@@ -190,7 +198,7 @@ export class Army {
 
   /** The best target for a force of this strength, or null: rich, near, and not too well defended. To `finish` it's their Prime, if that can be had. */
   pick(force, odds, from, finish = false) {
-    const { view } = this.mind, prime = view.foe.prime;
+    const { view } = this.mind, prime = view.lair; // where he is, or most likely is
     let best = null, bestScore = 0;
     const consider = (t) => {
       t.defence = view.defence(t.x, t.y, this.mind.skill.wary);
@@ -274,6 +282,24 @@ export class Army {
       }
     }
     return best;
+  }
+
+  /** In the fog: keep somebody out there looking. The fastest there is. */
+  scout() {
+    const { skill, intel } = this.mind, { tick } = this.world;
+    if (!intel.fog || tick < this.scoutAt || this.groups.filter((g) => g.kind === 'scout').length >= skill.scouts) return;
+    const best = this.reserve().filter((u) => !u.target && (u.type === 'gadfly' || tick > NO_GADFLY)).sort((a, b) => UNIT_DEFS[b.type].speed - UNIT_DEFS[a.type].speed || a.id - b.id)[0];
+    if (!best) return;
+    this.scoutAt = tick + SCOUTS_APART;
+    this.groups.push(new Scout(this, best));
+  }
+
+  /** Those without a gun, Murks: with the attack, if there is one, or else with the reserve. */
+  cover() {
+    const { me } = this.mind.view, front = this.groups.find((g) => g.kind === 'attack' && g.state !== 'back' && !g.joins);
+    const to = front ? front.at : this.gather;
+    const late = me.others.filter((u) => !u.dead && near2(u, to.x, to.y) > WITH * WITH && !(u.orders.length && near2(u.orders[u.orders.length - 1], to.x, to.y) < WITH * WITH));
+    if (late.length) this.mind.march(late, 'move', to);
   }
 
   /** One group's turn. */

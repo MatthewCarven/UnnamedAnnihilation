@@ -13,7 +13,7 @@ function orderOf(world, cmd) {
     const { building, tx, ty } = cmd, d = BUILDING_DEFS[building];
     return { kind, building, tx, ty, target: 0, x: (tx + d.w / 2) * TILE, y: (ty + d.h / 2) * TILE };
   }
-  const on = cmd.target ? (kind === 'reclaim' || kind === 'salvage' ? world.wreck(cmd.target) : world.byId.get(cmd.target)) : null;
+  const on = cmd.target ? (kind === 'reclaim' || kind === 'salvage' ? world.wreck(cmd.target) : world.byId.get(cmd.target) ?? world.blips?.find((b) => b.id === cmd.target)) : null;
   if (cmd.target && !on) return null;
   const { x, y } = on ?? cmd;
   return { kind, x, y, target: cmd.target ?? 0, area: cmd.r ? { x, y, r: cmd.r } : null };

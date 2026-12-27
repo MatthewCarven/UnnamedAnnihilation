@@ -20,6 +20,9 @@
 // exactly the loading that much Power pays for and says what it took. So nothing
 // is loaded without being paid for, in the same tick, or paid for and not loaded.
 //
+// In the fog (sight.js) a gun can be aimed at what somebody on its side sees. Lobbed fire can also be aimed at a
+// blip on the radar, though it lands wide, and at a building that is only remembered.
+//
 // Heights (z) are world units above sea level. Direct fire flies dead straight.
 // Arc weapons lob: launch slope fixed, speed solved, so only sqrt is needed.
 
@@ -46,6 +49,7 @@ const SHOT_STEP = 9;              // and between terrain samples along a shot's 
 const OVERFLY = 1.2;              // a direct shot that hits nothing goes this far past its range
 const RIM = 0.2;                  // share of splash damage left at the rim
 const SIEGE_UNITS = 2;            // for a siege gun a unit counts as this many times as far off as a building, and more when it moves
+const BLIND = 55;                 // a shell aimed at a blip strays by up to so much more: nobody sees where they land
 const STEADY_SPEED = 0.05;        // slower than this (per tick) counts as standing still
 
 const isWall = (t) => t.kind === 'building' && BUILDING_DEFS[t.type].role === 'wall';
@@ -70,8 +74,8 @@ export class Combat {
     this.walls = [];
     this.best = new Array(SCAN_BEST).fill(null);
     this.bestScore = new Float64Array(SCAN_BEST);
-    // The last aim worked out: a heading, how far, the height difference, the arc.
-    this.aim = { angle: 0, dist: 0, dz: 0, x: 0, y: 0, z: 0, climb: 0 };
+    // The last aim worked out: a heading, how far, the height difference, the arc, and whether it's only at a blip.
+    this.aim = { angle: 0, dist: 0, dz: 0, x: 0, y: 0, z: 0, climb: 0, blind: false };
   }
 
   step() {
@@ -164,17 +168,23 @@ export class Combat {
     // The ordered target if it can be hit from here, else whatever is in range.
     let t = null;
     if (order && (order.kind === 'attack' || order.kind === 'answer')) {
-      const foe = w.byId.get(order.target);
-      order.x = foe.x;
-      order.y = foe.y;
-      if (this.canHit(u, wp, foe, u.wasHalted ? 1 : CHASE_IN)) {
+      const foe = w.byId.get(order.target), spotted = this.spots(u, wp, foe), found = w.sight.found(u.team, foe);
+      if (found) {
+        order.x = foe.x;
+        order.y = foe.y;
+      }
+      if (spotted && this.canHit(u, wp, foe, u.wasHalted ? 1 : CHASE_IN)) {
         t = foe;
         u.halt = true;
         u.target = foe.id;
-      } else if (this.tooClose(u, wp, foe)) {
+      } else if (spotted && this.tooClose(u, wp, foe)) {
         u.halt = true; // under its minimum range: walking up to it won't help
-      } else {
+      } else if (found || !w.sight.sees(u.team, order.x, order.y)) {
         follow(w, u, order);
+      } else { // nothing where it was last seen
+        if (order.kind === 'answer') goBack(w, u);
+        else w.mover.nextOrder(u);
+        order = u.orders[0];
       }
     }
     if (!t) t = this.autoTarget(u, wp, order);
@@ -196,7 +206,10 @@ export class Combat {
     let aimed = false;
     if (t || spot) {
       if (t) this.aimAt(u, wp, t);
-      else this.aimAtPoint(u, spot.x, spot.y, spot.z);
+      else {
+        this.aim.blind = false; // it's on the map
+        this.aimAtPoint(u, spot.x, spot.y, spot.z);
+      }
       aimed = this.traverse(u, wp, this.aim.angle, standing);
     } else if (!turret) {
       this.traverse(u, wp, u.angle, false);
@@ -213,7 +226,7 @@ export class Combat {
       if (target) b.fireAt = null;
       return null;
     }
-    if (!this.canHit(b, wp, foe)) return null;
+    if (!this.spots(b, wp, foe) || !this.canHit(b, wp, foe)) return null;
     b.target = foe.id;
     return foe;
   }
@@ -268,7 +281,12 @@ export class Combat {
     if (firing) {
       while (u.cool <= 0) {
         this.fire(u, wp);
-        u.cool += wp.reloadT;
+        if (wp.burst > 1 && ++u.fired < wp.burst) {
+          u.cool += wp.gapT;
+        } else {
+          u.fired = 0;
+          u.cool += wp.reloadT;
+        }
         if (r) {
           u.heat += r.heatPerShot;
           if (u.heat >= 1) {
@@ -314,6 +332,11 @@ export class Combat {
   }
 
   // --- choosing targets ---
+
+  /** May u's gun be aimed at this at all? Somebody on its side has to see it; for lobbed fire, a blip or a building they know of will do. */
+  spots(u, wp, t) {
+    return ((wp.arc ? t.seenBy | t.blipTo | t.knownTo : t.seenBy) & (1 << u.team)) !== 0;
+  }
 
   /** How far the weapon reaches from u to something at height z. */
   reach(wp, uz, z) {
@@ -369,7 +392,7 @@ export class Combat {
   autoTarget(u, wp, order) {
     const w = this.world;
     let t = u.target ? w.byId.get(u.target) : null;
-    if (t && (!this.canHit(u, wp, t) || (order && isWall(t)))) t = null;
+    if (t && (!this.spots(u, wp, t) || !this.canHit(u, wp, t) || (order && isWall(t)))) t = null;
     if (!t && u.target) {
       u.target = 0;
       u.scanAt = w.tick; // lost it: look again now
@@ -400,7 +423,7 @@ export class Combat {
       for (let cx = x0; cx <= x1; cx++) {
         for (let j = this.head[cy * this.cw + cx]; j >= 0; j = this.next[j]) {
           const o = units[j];
-          if (o.team === u.team) continue;
+          if (o.team === u.team || !this.spots(u, wp, o)) continue;
           const dx = o.x - u.x, dy = o.y - u.y;
           const d2 = dx * dx + dy * dy;
           if (d2 > far * far || d2 < wp.minRange * wp.minRange) continue;
@@ -433,7 +456,7 @@ export class Combat {
   /** Add the enemy buildings in a list that are in range to the shortlist, by how near they are. */
   listBuildings(list, u, wp, limited, current, n) {
     for (const b of list) {
-      if (b.team === u.team) continue;
+      if (b.team === u.team || !this.spots(u, wp, b)) continue;
       const d2 = footprintDist2(b, u.x, u.y), far = this.reach(wp, u.z, b.z);
       if (d2 > far * far || d2 < wp.minRange * wp.minRange) continue;
       if (limited && Math.abs(angleDiff(u.angle, atan2(b.y - u.y, b.x - u.x))) > wp.swingT) continue;
@@ -463,6 +486,7 @@ export class Combat {
 
   /** Where to point to hit a unit, leading it if it moves. Fills this.aim. */
   aimAt(u, wp, t) {
+    this.aim.blind = !((t.seenBy | t.knownTo) & (1 << u.team));
     if (t.kind === 'building') {
       this.aimAtPoint(u, t.x, t.y, t.z + BUILDING_DEFS[t.type].height * AIM_HEIGHT);
       return;
@@ -533,7 +557,7 @@ export class Combat {
       this.launch(u, wp, (a.angle + off) & ANGLE_MASK, a.dist, a.z, tilt);
       return;
     }
-    const way = rng.int(0, ANGLE_MASK), r = Math.sqrt(rng.next()) * wp.arc.scatter * a.dist;
+    const way = rng.int(0, ANGLE_MASK), r = Math.sqrt(rng.next()) * (wp.arc.scatter * a.dist + (a.blind ? BLIND : 0));
     this.lob(u, wp, a.x + cos(way) * r, a.y + sin(way) * r, a.z);
   }
 
@@ -573,14 +597,15 @@ export class Combat {
       x, y, z, vx, vy, vz, prevX: x, prevY: y, prevZ: z, life,
     };
     w.shots.push(p);
-    w.events.push({ type: 'shot', id: u.id, weapon: wp.key, shot: p.id, x, y, z, vx, vy });
+    w.events.push({ type: 'shot', id: u.id, team: u.team, weapon: wp.key, siege: wp.siege, shot: p.id, x, y, z, vx, vy });
     return p;
   }
 
   /** The Prime's Surge Shot: walk into range, turn to face, fire once. True while it has the turret. */
   useSpecial(u, def, order) {
     const w = this.world, sp = def.special;
-    const foe = order.target ? w.byId.get(order.target) : null;
+    let foe = order.target ? w.byId.get(order.target) : null;
+    if (foe && !this.spots(u, sp, foe)) foe = null; // out of sight: at the last place, then
     if (foe) {
       order.x = foe.x;
       order.y = foe.y;
@@ -806,6 +831,7 @@ export class Combat {
 
   /** Remember who hurt whom, if it's somebody who would do something about it. Blasts have no owner. */
   noteHurt(who, by) {
+    if (by) this.world.sight.expose(by, who.team);
     if (by && (who.kind === 'building' || idle(who))) this.hurts.push({ who, by });
   }
 
