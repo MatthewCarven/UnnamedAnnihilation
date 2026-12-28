@@ -53,7 +53,9 @@ export async function aiChecks(check) {
   stuckChecks(check, of('stuck'));
   sceneChecks(check, of('scene'));
   varietyChecks(check);
-  timeChecks(check); // last, when nothing else is running
+  // Last, when nothing else is running. Full Spin looks half as often again as Hard, so it may take that much longer.
+  timeChecks(check, 'hard', 0.15);
+  timeChecks(check, 'spin', 0.225);
 }
 
 // --- It plays by the rules. ---
@@ -962,8 +964,8 @@ function varietyChecks(check) {
 }
 
 // --- What it costs. ---
-function timeChecks(check) {
-  const w = arenaFor({ seed: 6, size: 'medium', start: 'army' }), foes = [0, 1].map((t) => new Opponent(w, t, 'hard')), thinks = [], ticks = [];
+function timeChecks(check, level, limit) {
+  const w = arenaFor({ seed: 6, size: 'medium', start: 'army' }), foes = [0, 1].map((t) => new Opponent(w, t, level)), thinks = [], ticks = [];
   // Two hundred units from the start, and no game over: both are out for each other the whole time.
   w.ending.step = () => {};
   for (const [team, s] of w.map.starts.entries()) for (let k = 0; k < 80; k++) w.spawnUnit(['trooper', 'chatter', 'anvil', 'stovepipe'][k % 4], team, s.x + (team ? -1 : 1) * (150 + 32 * (k % 10)), s.y + 32 * (Math.floor(k / 10) - 4));
@@ -984,10 +986,10 @@ function timeChecks(check) {
   thinks.sort((a, b) => a - b);
   ticks.sort((a, b) => a - b);
   const mean = sum(thinks) / thinks.length, rare = thinks[Math.floor(0.9999 * thinks.length)], worst = thinks.at(-1);
-  check(mean < 0.15, `a think costs ${mean.toFixed(3)} ms on average`);
+  check(mean < limit, `${level}: a think costs ${mean.toFixed(3)} ms on average`);
   // The very worst is as often the machine's doing (rubbish collection, somebody else's work) as ours.
-  check(rare < 12, `one think in ten thousand takes ${rare.toFixed(1)} ms`);
-  console.log(`cost   ${units.toFixed(0)} units on average: a think ${mean.toFixed(3)} ms, one in 10,000 over ${rare.toFixed(1)}, worst ${worst.toFixed(1)}; ` +
+  check(rare < 12, `${level}: one think in ten thousand takes ${rare.toFixed(1)} ms`);
+  console.log(`cost   ${level}, ${units.toFixed(0)} units on average: a think ${mean.toFixed(3)} ms, one in 10,000 over ${rare.toFixed(1)}, worst ${worst.toFixed(1)}; ` +
     `a tick with both and the step ${(sum(ticks) / ticks.length).toFixed(2)}, one in 1000 over ${ticks[Math.floor(0.999 * ticks.length)].toFixed(1)}, worst ${ticks.at(-1).toFixed(1)}`);
 }
 

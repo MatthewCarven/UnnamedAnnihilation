@@ -424,6 +424,23 @@ their code yet.
   (about 20, 28 and 36), three Rift vents and a geothermal vent as near to each base as it was. So there's room between the sides, deposits are further apart, and each is worth more. The Skybreaker and the
   Skywheel reach half as far again, so that they still go from base to base on every small map (Claude). The same map number gives another map than before.
 
+- **2026-12-28 — A fourth level, Full Spin** (Matthew's name), above Hard. Its numbers were bred, not chosen: 3,000 games between opponents, the best kept each time. It attacks from about minute five, builds no turrets
+  and no radar, and makes mostly Anvils. Easy, Normal and Hard stay as they are, and Easy is still what a first game gets. `docs/bred.md` has what wins and what was measured.
+
+### The opponent's levels with Full Spin
+
+In the fog, on today's bigger maps, each map from both sides, on maps nothing was tuned on. More in `docs/bred.md`.
+
+| | Games | Result | Median length |
+|---|---|---|---|
+| Full Spin v Hard, small | 120 | 117 to 3 | 12:32 |
+| Full Spin v Hard, medium | 120 | 116 to 4 | 15:11 |
+| Full Spin v Hard, large | 40 | 36 to 4 | 23:30 |
+| Full Spin v Normal, small | 120 | 120 to 0 | 11:32 |
+| Full Spin v Normal, medium | 120 | 120 to 0 | 14:41 |
+| Hard v Normal, small | 120 | 113 to 7 | 16:53 |
+| Hard v Normal, medium | 120 | 115 to 5 | 22:27 |
+
 ### The opponent's levels as of M6 step 3
 
 Against each other as in the table for M5 step 3 below. Against what it was, on small maps it wasn't tuned on:

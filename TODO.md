@@ -39,7 +39,8 @@
   - [x] Step 1 (2026-12-28), **the biggest guns and what stops them** (`docs/m6-step1.md`): Skybreaker, Skywheel, Groundswell and the Bell Jar
   - [x] Step 2 (2026-12-28), **Sunfall Silo and Parasol** (`docs/m6-step2.md`): a missile that takes minutes to make and is launched by hand, a countdown for whoever it's coming at, and what shoots it down
   - [x] Step 3 (2026-12-28), **an opponent that uses and answers all of it** (`docs/m6-step3.md`): it walks out from under Sunfalls, launches its own, and builds Skybreakers, Groundswells, Bell Jars and Parasols. No harder for it; Easy does none of it
-- [ ] **Breed a better Hard** (Matthew, 2026-12-24), once the units are finished: many computer games to find which combinations of units win, and numbers for `src/ai/levels.js` mutated and kept when they win. Matthew finds Hard next to unbeatable as it is, even slowed down, so the bred one may want to be a level of its own above it. A start for it: `measure` in `economy.js` counts only the dearest buildings as of now, so Hard often begins a cheap one twice. Counting them all that way won 23 games of 30 against Hard as it is
+- [x] **Breed a better Hard** (Matthew, 2026-12-24; done 2026-12-29): `tools/breed.mjs`, and a level of its own above Hard, Full Spin. It beats Hard 117 to 3 on small maps and 116 to 4 on medium ones (`docs/bred.md`). Matthew decides when it's merged
+- [ ] Matthew: play Full Spin. It has only met other computers. It has no turrets and no radar and attacks from about minute five, so there may be an easy way round it
 - [ ] M7 Polish and release
 
 
@@ -83,17 +84,23 @@
 - [ ] The worst tick with 1,000 wrecks and a battle is about 8 ms (0.4 on average). What it's spent on hasn't been looked into
 - [ ] At 1024×640 the build panel ends 8 pixels above the minimap. One more row of buildings won't fit
 
+## Follow-ups from the breeding
+- [ ] Matthew decides: breed again on today's maps? `claim` was wrong by a good deal for them, others may be by a little. Two and a half hours and more with nine workers (`docs/bred.md`)
+- [ ] The opponent calls a whole attack home when a few raiders turn up at its base (`recall` in `src/ai/army.js`). Seen while watching Full Spin, but Hard does it too
+- [ ] Hard would probably win more if it counted its buildings as of now (`counts: 1`), built no turrets and liked Anvils more. Left alone on purpose
+- [ ] "Medium" under Size on the start page is 4 pixels too wide for its button in a window 375 wide
+
 ## Follow-ups from M5 step 2
 - [ ] How the fog feels: is it dark enough, is sight long enough, do radar marks say enough? Nobody has played in it yet, or heard the Volley
-- [ ] For the breeding pass: the maps grew by half on 2026-12-28, after the breeding had begun. What it comes up with has to be tested on the new sizes before it goes in, against Hard as it is
-- [ ] For the breeding pass: scouts, radar, Murks and jammers make next to no difference between two computers (`docs/m5-step2.md`). Whoever breeds them should look at that, and at Needles and Volleys, which do well for their price but win no more games
+- [x] The breeding began before the maps grew by half (2026-12-28): what came out of it was tested on the new sizes, and one of its numbers put back for them (`docs/bred.md`)
+- [x] Breeding: radar costs games between two computers, scouts, Murks and jammers make next to no difference. It leant towards fewer Volleys and left Needles where they were, neither clear of chance (`docs/bred.md`)
 - [ ] The opponent doesn't aim to kill a radar or a jammer, or move its Prime out of an enemy radar's reach
 - [ ] There's no way to see how far your own side sees at a place before you build there
 
 ## Follow-ups from M5 step 1
 - [ ] Nobody has heard the new sounds: the Limelight's beam, and the big guns, which are heard wherever you're looking
 - [ ] How tech level 2 feels to play against: when Hard gets there, and whether a Longreach shelling your base from out of sight is fun or a nuisance
-- [ ] For the breeding pass: `tools/trials.mjs units` says a Highball earns 2.9 times its price in whole games and a Riveter 0.5. The opponent's tastes in `levels.js` are mostly guesses
+- [x] Breeding: it leant towards more Highballs than Hard makes (1.75 for 1) and fewer Riveters (0.35 for 0.7), as `tools/trials.mjs units` says, but not clear of chance. What is clear is Anvils (`docs/bred.md`). Hard keeps its own tastes
 - [ ] On small maps Hard seldom gets to tech level 2 against itself: the game is decided before it can afford to
 - [ ] Easy goes for tech level 2 after 25 minutes, so new players hardly ever see it from the other side. On purpose, for now
 

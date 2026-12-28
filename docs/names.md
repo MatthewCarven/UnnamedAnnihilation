@@ -51,6 +51,10 @@ Both are in the game, but only in the "Army and base" start.
 always smaller games. A wiki without a page by a name isn't proof that the game doesn't use it. This is a check that we aren't
 borrowing by accident, not legal advice about trademarks.
 
+## The level above Hard
+
+**Full Spin** (Matthew, 2026-12-28): what a gatling gun does once it's up to speed. A web search the same day found no strategy game with a difficulty by that name.
+
 ## The game's own name
 
 **Heavy Rotation** (Matthew, 2026-12-24). The shortlist, looked up the same day in Steam's search and with a web search each; no game by any of these names turned up:

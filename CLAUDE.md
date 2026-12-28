@@ -35,9 +35,10 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
       Costs, incomes and stores are all `{ alloy, power, isotope }`. Giants are the movement class `walker` (over Barricades, up steeper slopes, a field of their own), the Groundswell `crawler`. Turrets take `attack`, `bombard` and `stop` (`b.fireAt`), and `holdFire` with `on` (`b.holdFire`): nothing by their own choice.
     - Nothing outside the sim changes units: the UI calls `world.submit(cmd)`,
       applied at the next tick and kept in `world.commandLog` for replays.
-  - `src/ai/`: the computer opponent, by the sim's rules (deterministic, no DOM). `new Opponent(world, team, 'easy' | 'normal' | 'hard')`,
+  - `src/ai/`: the computer opponent, by the sim's rules (deterministic, no DOM). `new Opponent(world, team, 'easy' | 'normal' | 'hard' | 'spin')`,
     then `think()` once before every `world.step()`. It acts only through `world.submit`, for its own side, and gets nothing for free.
     Its parts read `mind.world`, the world as its side knows it. `late.js` is what Isotope goes on and what answers the enemy's; `ducking.js` gets everybody out from under a Sunfall, and every order goes past its `allow`. `opponent.js` lists the other files at its top. How a level plays is numbers in `levels.js`, each explained there; start with those.
+    `spin` is Full Spin, the level above Hard: its numbers were bred, not chosen (`docs/bred.md`), and it has temperaments of its own (`tempersOf(level)`).
   - `src/render/`: drawing. `terrainPaint.js` stays DOM-free so Node can use it.
     `units.js` is the unit artwork (hull and turret apart), `buildings.js` the building
     artwork, `wrecks.js` wrecks and rubble (baked), their outlines, circles and labels,
@@ -58,7 +59,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
 
 ## Running and checking
 
-- Play: `node tools/serve.mjs`, then http://127.0.0.1:8765/ (`?seed=N&size=small|medium|large&foe=easy|normal|hard|none&start=prime|army&fog=on|off`
+- Play: `node tools/serve.mjs`, then http://127.0.0.1:8765/ (`?seed=N&size=small|medium|large&foe=easy|normal|hard|spin|none&start=prime|army&fog=on|off`
   starts that game straight away; without `seed` it's the start page).
   In the desktop app's browser pane: `preview_start` with name `game`.
 - After any sim change: `node tools/headless.mjs` (exits 1 on failure). It
@@ -77,6 +78,9 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
 - What units are worth, and whether a change to the opponent pays: `node tools/trials.mjs table | mix | units | paired` (at its top). `paired` plays the
   same seeds with and without a change, and says which games it turned round; `units` what each type earned for its price in whole games, which
   isn't what fights on open ground say.
+- Breeding numbers for the opponent: `node tools/breed.mjs run | read | numbers | test` (at its top, with how it works). `run` goes on where it was after being stopped, and changes some 60 numbers at once;
+  `read` says what each is worth; `test --who spin --foe hard --seeds 9001-9060` plays every map twice, once from either side, as some maps favour one side whoever plays it. Its files go in `breeding/`, which git leaves alone.
+  Results count only for the rules and map sizes they were played with. Try whatever wins on all sizes, and see how it does in long games by themselves: half the breeding's are over by minute 13.
 - See terrain without a browser: `node tools/map-preview.mjs <seed> <size> <outdir>`,
   then read the PNGs.
 - In the pane, `window.UA` exposes `start({ seed, size, foe, start })`, `toStart()`, `game`, `foe` (the opponent), `pause(on)`, `speed(n)`,

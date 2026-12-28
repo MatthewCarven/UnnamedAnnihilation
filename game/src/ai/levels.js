@@ -88,9 +88,11 @@ export const SKILL = Object.freeze({
   },
   // Nobody chose these: they're what won, out of some thousands of games between opponents with all sorts of numbers (tools/breed.mjs, docs/bred.md).
   // It looks oftener than Hard, puts up no turrets and no radar, spends less on factories and attacks from minute two, again and again.
+  // All but `claim`: that was bred down to 0.44 on maps two thirds as wide as today's. On these it left Full Spin without
+  // enough Alloy for a long game, so it's Hard's again.
   spin: {
     look: 8, hands: 1, queue: 1,
-    builders: 8, yards: 6, digs: 40, claim: 0.44, guns: 0, posts: false, savvy: true,
+    builders: 8, yards: 6, digs: 40, claim: 0.65, guns: 0, posts: false, savvy: true,
     crew: 9, spend: 0.65, spark: 1.17, counts: 1,
     tech: 39, techAt: seconds(240), lead: 1.85, masters: 1, heavy: 2, siege: 0,
     army: 90, lean: 0.86, first: seconds(128), rest: seconds(24), force: 525, swell: 1.38, mercy: 0, match: 0, odds: 1.45, patience: seconds(180), settle: 0.42, wary: 0.74, nerve: 0.65,
@@ -137,12 +139,30 @@ export const TEMPERS = Object.freeze([
   },
 ]);
 
-/** And Full Spin's own, bred with its numbers. */
+/**
+ * And Full Spin's own. The first is as it was bred; the others lean another way, but not far. They come out
+ * about even with it or a little behind, and with the leanings that TEMPERS have they lost clearly (docs/bred.md).
+ */
 const SPINS = Object.freeze([
   {
     key: 'anvils', raiders: 6, haste: 1, guns: 1, wheels: 0.62, finish: ['giants', 'guns', 'sunfalls'],
     opening: ['solar', 'extractor', 'botYard', 'extractor', 'solar', 'extractor', 'solar', 'motorYard'],
     taste: { trooper: 1.35, chatter: 0.3, stovepipe: 1.25, gadfly: 0.17, anvil: 2.9, riveter: 0.35, slab: 1, millstone: 1, highball: 1.75, drumroll: 0.6, needle: 0.65, volley: 0.16, steeplejack: 2.15, carousel: 1.15, groundswell: 0.6 },
+  },
+  {
+    key: 'troopers', raiders: 6, haste: 1, guns: 1, wheels: 0.55, finish: ['sunfalls', 'giants', 'guns'],
+    opening: ['solar', 'extractor', 'botYard', 'extractor', 'solar', 'extractor', 'motorYard'],
+    taste: { trooper: 1.6, chatter: 0.45, stovepipe: 1.25, gadfly: 0.17, anvil: 2.7, riveter: 0.35, slab: 1, millstone: 1, highball: 1.75, drumroll: 0.6, needle: 0.65, volley: 0.16, steeplejack: 2.15, carousel: 1.15, groundswell: 0.6 },
+  },
+  {
+    key: 'shells', raiders: 4, haste: 1, guns: 1, wheels: 0.62, finish: ['guns', 'giants', 'sunfalls'],
+    opening: ['solar', 'extractor', 'extractor', 'botYard', 'solar', 'extractor', 'solar', 'motorYard'],
+    taste: { trooper: 1.35, chatter: 0.3, stovepipe: 1.4, gadfly: 0.17, anvil: 2.9, riveter: 0.35, slab: 1, millstone: 1, highball: 2.2, drumroll: 0.6, needle: 0.65, volley: 0.16, steeplejack: 2.15, carousel: 1.15, groundswell: 0.6 },
+  },
+  {
+    key: 'slabs', raiders: 6, haste: 1, guns: 1, wheels: 0.66, finish: ['sunfalls', 'guns', 'giants'],
+    opening: ['extractor', 'solar', 'extractor', 'botYard', 'solar', 'extractor', 'solar', 'extractor', 'solar'],
+    taste: { trooper: 1.35, chatter: 0.3, stovepipe: 1.25, gadfly: 0.17, anvil: 3.1, riveter: 0.35, slab: 1.2, millstone: 1, highball: 1.75, drumroll: 0.6, needle: 0.65, volley: 0.16, steeplejack: 2.15, carousel: 0.95, groundswell: 0.6 },
   },
 ]);
 

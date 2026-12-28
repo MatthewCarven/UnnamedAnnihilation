@@ -417,3 +417,18 @@
 - All that was measured before today (how the levels compare, what the units earn) was on the old sizes. So is the breeding of a better Hard that's under way: its winner needs a test on these before it goes in.
 - The two time limits in `ai` haven't been passed on the new sizes yet: the breeding had the processor. Side by side, under the same load, a think took 0.169 to 0.172 ms and on the old maps 0.153 to 0.171. To be run again by itself.
 - With the fix for sites that wait for Isotope against without it, on small maps: Normal 17 to 12 and three without an end, Hard 2 to 5 and one without. No harder that anybody could tell.
+
+## 2026-12-28/29 — Full Spin, a level that was bred
+
+- `tools/breed.mjs` plays opponents with all sorts of numbers against each other and moves towards what wins: 3,000 games in a little over two hours, nine at a time at low priority. `docs/bred.md` has how, what wins and all
+  measurements. Matthew named the level Full Spin and wanted it on the start page. Easy, Normal and Hard play exactly as they did: four games against master's code, identical to the last checksum.
+- What wins, in short: no turrets, mostly Anvils, no radar, nothing begun twice, attacks from about minute five on and up to three at once. Giants, big guns or Sunfalls first makes no difference, as hardly any game gets there.
+- On maps nothing was tuned on: 117 of 120 against Hard on small ones, 116 of 120 on medium, 36 of 40 on large; all 240 against Normal.
+- **It nearly went in with a hole.** As bred it won 97 and 90 of 120 against Hard, which is clear enough, but it beat Normal no oftener than Hard does. Sorting the games by length showed why: it won nearly all that ended before
+  minute 18 and lost most of the rest. One game watched minute by minute had it at eight Extractors with twice the army, and Normal overtaking it. The breeding had cut `claim` from 0.65 to 0.44 on the old small maps, in games that
+  were over before it could matter. Hard's number put back, and that was that.
+- Some maps are better for one side, whoever plays it. Seven temperaments looked bad in a test that gave each map to one side only; `test` plays both now.
+- The start page has five buttons under "Against". At 375 wide two of them were a pixel or two over; narrow windows leave out the lamp now. Looked at from 340 to 1600 wide.
+- Checks: all eleven parts pass, and `ai` by itself, which now times Full Spin as well. The two time limits are passed on the bigger maps for the first time: a think takes 0.113 ms on Hard and 0.106 on Full Spin (0.15 and 0.225 allowed), and one in 10,000 over 8.9 ms on
+  both (12 allowed).
+- Nobody has played against it yet.
