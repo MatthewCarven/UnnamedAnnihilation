@@ -85,6 +85,7 @@
 
 ## Follow-ups from M5 step 2
 - [ ] How the fog feels: is it dark enough, is sight long enough, do radar marks say enough? Nobody has played in it yet, or heard the Volley
+- [ ] For the breeding pass: the maps grew by half on 2026-12-28, after the breeding had begun. What it comes up with has to be tested on the new sizes before it goes in, against Hard as it is
 - [ ] For the breeding pass: scouts, radar, Murks and jammers make next to no difference between two computers (`docs/m5-step2.md`). Whoever breeds them should look at that, and at Needles and Volleys, which do well for their price but win no more games
 - [ ] The opponent doesn't aim to kill a radar or a jammer, or move its Prime out of an enemy radar's reach
 - [ ] There's no way to see how far your own side sees at a place before you build there

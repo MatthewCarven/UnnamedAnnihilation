@@ -12,7 +12,7 @@ export const TICK_MS = 1000 / TICK_RATE;
 export const TAU = 2 * Math.PI;
 
 export const TILE = 32;                     // world units per map tile
-export const MAP_SIZES = { small: 128, medium: 192, large: 256 }; // tiles per side
+export const MAP_SIZES = { small: 192, medium: 288, large: 384 }; // tiles per side
 
 export const SEA_LEVEL = 0.3;               // heights run 0..1; below this is water
 export const HEIGHT_SCALE = 320;            // world units of altitude at height 1.0

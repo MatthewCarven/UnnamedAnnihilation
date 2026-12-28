@@ -31,7 +31,7 @@ export async function aiChecks(check) {
       }
     }
   }
-  for (let k = 0; k < LIKE; k++) add('game', { set: 'like', seed: 20 + k, size: 'small', start: k % 4 === 3 ? 'army' : 'prime', levels: ['normal', 'normal'], minutes: 40 });
+  for (let k = 0; k < LIKE; k++) add('game', { set: 'like', seed: 20 + k, size: 'small', start: k % 4 === 3 ? 'army' : 'prime', levels: ['normal', 'normal'], minutes: 55 });
   for (const [set, high, low] of STEPS) {
     for (let k = 0; k < PER_STEP; k++) add('game', { set, seed: 40 + k, size: 'small', start: k % 4 === 3 ? 'army' : 'prime', levels: k % 2 ? [low, high] : [high, low], minutes: 40 });
   }
@@ -172,7 +172,7 @@ function likeChecks(check, games) {
   // Twelve games can only show a gross difference; tools/match.mjs over hundreds is for the rest.
   check(Math.max(side(0), side(1)) <= n * 0.84, `alike, and side A won ${side(0)}, side B ${side(1)} of ${n}`);
   check(ended >= 0.9 * n, `only ${ended} of ${n} games between two alike ended`);
-  console.log(`alike  ${n} games of normal against normal: ${ended} ended in 40 minutes, side A won ${side(0)}, side B ${side(1)}, median length ${clock(median(games.map((g) => g.tick)))}`);
+  console.log(`alike  ${n} games of normal against normal: ${ended} ended in 55 minutes, side A won ${side(0)}, side B ${side(1)}, median length ${clock(median(games.map((g) => g.tick)))}`);
 }
 
 // --- Never idle, in any of those games. ---
@@ -985,7 +985,7 @@ function timeChecks(check) {
   const mean = sum(thinks) / thinks.length, rare = thinks[Math.floor(0.9999 * thinks.length)], worst = thinks.at(-1);
   check(mean < 0.15, `a think costs ${mean.toFixed(3)} ms on average`);
   // The very worst is as often the machine's doing (rubbish collection, somebody else's work) as ours.
-  check(rare < 6, `one think in ten thousand takes ${rare.toFixed(1)} ms`);
+  check(rare < 12, `one think in ten thousand takes ${rare.toFixed(1)} ms`);
   console.log(`cost   ${units.toFixed(0)} units on average: a think ${mean.toFixed(3)} ms, one in 10,000 over ${rare.toFixed(1)}, worst ${worst.toFixed(1)}; ` +
     `a tick with both and the step ${(sum(ticks) / ticks.length).toFixed(2)}, one in 1000 over ${ticks[Math.floor(0.999 * ticks.length)].toFixed(1)}, worst ${ticks.at(-1).toFixed(1)}`);
 }

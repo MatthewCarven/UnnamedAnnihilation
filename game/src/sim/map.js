@@ -8,7 +8,7 @@
 
 import { Rng, hashWords } from './rng.js';
 import { fbm, ridged, smoothstep } from './noise.js';
-import { TILE, SEA_LEVEL, HEIGHT_SCALE } from './constants.js';
+import { TILE, SEA_LEVEL, HEIGHT_SCALE, MAP_SIZES } from './constants.js';
 
 const FEATURE = 1 / 44; // base terrain features span about 44 tiles
 
@@ -147,8 +147,8 @@ export function generateMap({ seed, size }) {
     k++;
   }
 
-  // Alloy deposit clusters out in the field.
-  const clusters = Math.round(5 * (size / 192));
+  // Alloy deposit clusters out in the field: three pairs on a small map, five on a medium one, seven on a large one.
+  const clusters = Math.round(5 * (size / MAP_SIZES.medium));
   for (let c = 0, tries = 0; c < clusters && tries < 2000; tries++) {
     const tx = rng.int(3, W - 4), ty = rng.int(3, H / 2 - 3);
     if (at(tx, ty) < SEA_LEVEL + 0.04 || roughness(tx, ty, 2) > 0.08) continue;
@@ -186,7 +186,7 @@ export function generateMap({ seed, size }) {
   for (let tries = 0; tries < 2000; tries++) {
     const tx = rng.int(3, W - 4), ty = rng.int(3, H / 2 - 3);
     const ds = dist(tx, ty, s0.tx, s0.ty);
-    if (ds < 14 || ds > W * 0.35) continue;
+    if (ds < 14 || ds > W * 0.233) continue;
     if (at(tx, ty) < SEA_LEVEL + 0.04 || roughness(tx, ty, 2) > 0.1) continue;
     if (!farFromStarts(tx, ty, 14) || !farFromAll(tx, ty, 8)) continue;
     addPair(vents, { tx, ty });

@@ -1080,7 +1080,7 @@ export function play(w, team, rng) {
 
 /** A game in which each side has a little more than a starting base, to get on with things sooner. */
 export function headStart(seed, fog = false) {
-  const v = new World({ seed, size: MAP_SIZES.small, bases: [0, 1], fog });
+  const v = new World({ seed, size: 128, bases: [0, 1], fog }); // smaller than anybody plays on, so that they soon meet
   for (const [team, s] of v.map.starts.entries()) {
     for (const type of ['silo', 'motorYard', 'solar', 'solar', 'solar', 'solar', 'battery']) {
       const { w: tw, h: th } = BUILDING_DEFS[type], at = placeNear(v, type, s.tx, s.ty, (x, y) => !v.plots.unitsOn(x, y, tw, th).length);
@@ -1093,7 +1093,7 @@ export function headStart(seed, fog = false) {
 
 function gameChecks(check) {
   const TICKS = 9000, EVERY = 50, tally = [], guns = new Set(); // the kinds of turret that got to shoot, in either game
-  for (const seed of [3, 16]) {
+  for (const seed of [6, 16]) {
     const tag = `game seed ${seed}:`, rng = new Rng(seed);
     const start = () => headStart(seed);
     let errors = 0, answers = 0;

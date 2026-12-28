@@ -1144,7 +1144,7 @@ function govern(w, team, rng) {
 function gameChecks(check) {
   const TICKS = 9000, EVERY = 50;
   const play = (seed, feed, look = () => {}) => {
-    const w = new World({ seed, size: MAP_SIZES.small, bases: [1] });
+    const w = new World({ seed, size: 128, bases: [1] }); // smaller than anybody plays on, so that they soon meet
     const sums = [];
     while (w.tick < TICKS) {
       feed(w);

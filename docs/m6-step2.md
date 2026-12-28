@@ -9,7 +9,7 @@ holds unless this page changes it. The game design is in `DESIGN.md`.
 
 - **A Sunfall Silo** makes Sunfalls when it's told to, one at a time like a factory, and keeps up to three. 1,500 Alloy, 24,000 Power, 600 Isotope and three minutes each; builders can help.
 - **Launching** is always by hand: L or the button, then a click on the map or the minimap. One click, one missile, from the fullest silo that has one. Anywhere on the map, but not within 900 of the silo.
-- **It can't be called back or turned.** Where and when it lands is settled when it goes: 10 s and one more for every 260 of the way. From start to start that's 23 s on a small map and 36 s on a large one.
+- **It can't be called back or turned.** Where and when it lands is settled when it goes: 10 s and one more for every 260 of the way. From start to start that's 30 s on a small map and 49 s on a large one.
 - **Everybody sees all of it**, fog or not: that it went up, the way it goes, the ring where it lands and the seconds left. The silo is on everybody's radar for 15 s after, unless there's a jammer by it.
   So a Sunfall is for what can't walk away. A Prime needs 8 s to get out from the middle of the ring.
 - **Where it lands:** 9,000 damage in the middle, 1,800 at the edge, 420 away. Units and buildings alike, whoever they belong to. A giant survives one, just.

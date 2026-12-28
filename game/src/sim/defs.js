@@ -85,7 +85,7 @@ const siegeGun = {
 };
 /** Most of the map: from one base to the other, but on the biggest maps. */
 const skyGun = {
-  ...siegeGun, range: 5200, minRange: 900, damage: 1500, reload: 14, splash: 150, power: 3500,
+  ...siegeGun, range: 7800, minRange: 900, damage: 1500, reload: 14, splash: 150, power: 3500,
   arc: { ...siegeGun.arc, scatter: 0.011 }, turn: 9, muzzle: [80, 52], size: 7,
 };
 
@@ -162,7 +162,7 @@ const WEAPON_ROWS = {
   },
   skyGun,
   chainSky: {
-    ...skyGun, range: 4600, damage: 360, reload: 0.9, splash: 115, size: 4.6, power: 850, turn: 7,
+    ...skyGun, range: 6900, damage: 360, reload: 0.9, splash: 115, size: 4.6, power: 850, turn: 7,
     arc: { ...skyGun.arc, scatter: 0.055 },
     rotary: { minRate: 0.2, spinUp: 10, spinDown: 8, heatTime: 24, coolTime: 20, vent: 10 },
   },

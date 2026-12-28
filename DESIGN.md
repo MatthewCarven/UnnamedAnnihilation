@@ -147,7 +147,7 @@ extreme (the superweapons reach most of the map).
 | Needle | Long-range laser bot, sniper | — |
 | Murk | Radar-jammer vehicle | — |
 | Limelight | Heavy laser tower | **Turnstile** — heavy gatling emplacement |
-| **Longreach** | **The big long-range cannon.** Fixed. Shells targets about a third of the map away: slow, huge hit, big Power per shot | **Downpour** — six barrels, spins up, hurls a stream of smaller shells with wide scatter. Area denial |
+| **Longreach** | **The big long-range cannon.** Fixed. Shells targets about a third of a small map away: slow, huge hit, big Power per shot | **Downpour** — six barrels, spins up, hurls a stream of smaller shells with wide scatter. Area denial |
 | Skyguard | Missile anti-air battery | — |
 | Long-range Radar, Jammer Tower | Radar war | — |
 | Deep Extractor, Fusion Plant, Isotope Tap, Synthesizer, Vault (big storage) | Economy | — |
@@ -231,7 +231,7 @@ their code yet.
 - **2026-12-15 — Maps are generated from a seed, mirrored for fairness** (Claude,
   M0). Every map has 180° rotational symmetry, so both players get the same
   ground, deposits and vents. Sizes: small 128, medium 192, large 256 tiles of 32
-  world units. Each start sits on a flat pad with four Alloy deposits; Rift vents
+  world units (since 2026-12-28 192, 288 and 384, below). Each start sits on a flat pad with four Alloy deposits; Rift vents
   sit dead centre and as a midfield pair; one geothermal vent pair per map.
   Hand-made maps can come later in the same format.
 - **2026-12-23 — Deterministic trig** (Claude, M1). Angles are integers, 65,536
@@ -407,7 +407,7 @@ their code yet.
 
 - **2026-12-28 — A dome stops shots and nobody else** (Claude, M6 step 1). It keeps out all that comes from outside, big or small, and nothing that's
   inside already. So the answer to a Bell Jar is to walk in, or more fire than it can take, and it's no use for sitting behind.
-- **2026-12-28 — The biggest guns reach the other base** (Claude, M6 step 1), but on large maps. A shell takes seven seconds and strays, so they're for buildings; and one Bell Jar with
+- **2026-12-28 — The biggest guns reach the other base** (Claude, M6 step 1), but on large maps. A shell takes seven to ten seconds and strays, so they're for buildings; and one Bell Jar with
   Power holds off one Skybreaker for good.
 
 - **2026-12-28 — Everybody sees a Sunfall coming, and where** (Claude, M6 step 2). One that lands without a word would end games out of nowhere. This way the Prime can walk out of the ring, and
@@ -419,6 +419,10 @@ their code yet.
   reaches the other base, or with a Sunfall. Domes and Parasols it builds as answers, once it has something to answer.
 - **2026-12-28 — On Easy nobody runs from a Sunfall** (Claude, M6 step 3). Whoever is new and gets that far has earned the win. On Normal and Hard everybody walks out of the ring.
 - **2026-12-28 — The opponent may get harder, but needn't** (Matthew): "I can always knock it down to easy", "don't go out of your way though". It came out even with what it was.
+
+- **2026-12-28 — Bigger maps, and no more Alloy on them** (Matthew). Each size is half as wide again: 192, 288 and 384 tiles across, more than twice the ground, with as many deposits as before
+  (about 20, 28 and 36), three Rift vents and a geothermal vent as near to each base as it was. So there's room between the sides, deposits are further apart, and each is worth more. The Skybreaker and the
+  Skywheel reach half as far again, so that they still go from base to base on every small map (Claude). The same map number gives another map than before.
 
 ### The opponent's levels as of M6 step 3
 
@@ -500,8 +504,8 @@ has them second only to the Highball for what they do for their price.)
 | Longreach | 2800 | 500–2200 | 650 | 12 s | 110 | 1200 a shot | big gun; strays 1.2% |
 | **Downpour** | 3200 | 500–1900 | 155 | 0.8 s | 80 | 170 a second | big gun; strays 8.5%; rotary: 8 s up, 20 s of heat, 8 s vent |
 | Groundswell | 6500 | 420–1700 | 600 | 11 s | 105 | 900 a shot | a big gun on tracks, only standing still; strays 1.6%; dies with a blast: 500 over 150 |
-| Skybreaker | 4500 | 900–5200 | 1500 | 14 s | 150 | 3500 a shot | big gun; strays 1.1% |
-| **Skywheel** | 5200 | 900–4600 | 360 | 0.9 s | 115 | 850 a shot | big gun; strays 5.5%; rotary: 10 s up, 24 s of heat, 10 s vent |
+| Skybreaker | 4500 | 900–7800 | 1500 | 14 s | 150 | 3500 a shot | big gun; strays 1.1% |
+| **Skywheel** | 5200 | 900–6900 | 360 | 0.9 s | 115 | 850 a shot | big gun; strays 5.5%; rotary: 10 s up, 24 s of heat, 10 s vent |
 
 A Bell Jar (2,200 health) stops 8,000 damage over a circle of 300, and gets 100 a second back for 150 Power.
 A Sunfall does 9,000 in the middle and 1,800 at the edge, 420 away; a Parasol (2,400 health) stops two, coming down within 1,100 of it.

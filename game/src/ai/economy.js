@@ -7,7 +7,7 @@
 // Nothing is started that can't be paid for soon. In a flow economy a dozen half-paid
 // jobs are a dozen things that aren't finished.
 
-import { TILE, TICK_RATE } from '../sim/constants.js';
+import { MAP_SIZES, TILE, TICK_RATE } from '../sim/constants.js';
 import { BUILDING_DEFS, MADE, MISSILE_DEFS, UNIT_DEFS, START_ROOM } from '../sim/defs.js';
 import { defOf, edgeDist2, finished } from '../sim/common.js';
 import { apart } from './land.js';
@@ -48,7 +48,7 @@ const SHORT = 0.25;          // with less than this share of the store left, All
 const PILE = 1000;           // Alloy lying about that calls for one more factory
 const DRAGS_ON = 900 * TICK_RATE;
 const FURTHER = 28;          // tiles from home to look for room when there's none where a building belongs
-const SMALL = 128;           // tiles across a small map
+const SMALL = MAP_SIZES.small;
 const SILOS_MAX = 4;         // a store that is full with this many is a sign of something else
 const CROWD = 3;             // most builders at one site
 const DEAREST = Object.keys(BUILDING_DEFS).filter((type) => BUILDING_DEFS[type].tier === 3);
@@ -84,8 +84,9 @@ export class Economy {
       big += def.upkeep;
       if (def.turns) big += def.turns.power * SYNTH_EATS;
       if (def.loads && b.queue.length) big += MISSILE_DEFS[def.loads.type].cost.power / MISSILE_DEFS[def.loads.type].work;
-      owed.alloy += def.cost.alloy * (1 - b.built);
-      owed.power += def.cost.power * (1 - b.built);
+      const left = (1 - b.built) * (def.cost.isotope ? w.econ[team].isotopeShare : 1); // what waits for Isotope hardly takes the rest either
+      owed.alloy += def.cost.alloy * left;
+      owed.power += def.cost.power * left;
     }
     for (const u of me.others) big += UNIT_DEFS[u.type].upkeep;
     for (const u of me.builders) {
@@ -218,7 +219,7 @@ export class Economy {
   }
 
   digWants() {
-    if (this.digs >= (this.mind.skill.digs * this.greed() * this.land.W) / SMALL) return;
+    if (this.digs >= (this.mind.skill.digs * this.greed() * Math.max(SMALL, this.land.W)) / SMALL) return;
     const short = this.income.power < KEEPS_UP * this.needPower || this.dark;
     this.freeDeposits().slice(0, 6).forEach((d, k) => this.wantDig(d, (short ? 62 : 84) + 10 * (d.p.richness - 1) - 2 * k));
   }

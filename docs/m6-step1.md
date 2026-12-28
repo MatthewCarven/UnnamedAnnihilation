@@ -13,9 +13,9 @@ M6 comes in three steps, each with a threat and its answer:
 
 ## Rules
 
-- **Skybreaker**: 900 to 5,200. From start to start on every small map, on about half the medium ones, and on no large one. 1,500 damage every 14 s, for 3,500 Power a shell.
+- **Skybreaker**: 900 to 7,800 (5,200 before the maps grew by half). From start to start on every small map, on about half the medium ones, and on no large one. 1,500 damage every 14 s, for 3,500 Power a shell.
   A Longreach in all else: it shells what a radar or somebody out there finds for it, or the spot it's given.
-- **Skywheel**: the rotary one, to 4,600. Nearly four times the damage a second at full spin, strewn five times as wide, for up to 940 Power a second.
+- **Skywheel**: the rotary one, to 6,900 (4,600 before). Nearly four times the damage a second at full spin, strewn five times as wide, for up to 940 Power a second.
 - **Groundswell**, from the Crucible: a little less than a Longreach in everything, on tracks. It has to stand still to fire, and can't hit what's nearer than 420. It rolls over
   Barricades and up steeper slopes than tanks, but it's no climber (`crawler`, a movement class of its own). In a mixed group it goes behind the others, where giants go in front.
 - **The Bell Jar's dome** reaches 300 all round, upwards too. It stops every enemy shot that comes in from outside: bullets, beams, missiles and shells, the Surge Shot as well.

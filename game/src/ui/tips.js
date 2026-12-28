@@ -100,7 +100,7 @@ const TIPS = [
     key: 'level2',
     when: (s) => s.yards > 0 && s.digs >= 6 && s.generators >= 4 && s.fighters >= 6,
     done: (s) => s.advanced,
-    text: () => 'Ready for bigger things? Your yard can make an Advanced Builder. It puts up tech level 2: heavy tanks, stronger towers, and guns that reach a third of the map.',
+    text: () => 'Ready for bigger things? Your yard can make an Advanced Builder. It puts up tech level 2: heavy tanks, stronger towers, and guns that shell from far away.',
   },
   {
     key: 'vents',

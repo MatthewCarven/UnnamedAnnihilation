@@ -402,3 +402,17 @@
 - What the first six minutes look like, with Hard building in eight orders on twelve small maps each: Power runs out first, at about 2:00, because an Extractor takes 400 of it and a Bot Yard 1,200. Two Solar Arrays before the first
   Extractor: 16 seconds short of Power. Two or three Extractors first: 44 to 48. All of them have five fighters out between 3:36 and 4:24.
 - Browser: both hints came, went when followed and went when it was over; the text fits. No console errors.
+
+## 2026-12-28 — Bigger maps, no more Alloy
+
+- Matthew asked for bigger maps without more Alloy on them. Every size is half as wide again (`MAP_SIZES`: 192, 288, 384). Over 60 seeds each has as many deposits as before: 20, 28 and 36 in the middle. The starts are 5,100, 7,700 and 10,200
+  apart (3,400, 5,100 and 6,800 before), and the fifth deposit is 1,100 to 1,800 from the start (900 to 1,150 before). The geothermal vent stays about as near as it was.
+- The Skybreaker would have reached the other base on only half the small maps, so its range and the Skywheel's grew with the maps. Longreach and all others are as they were.
+- What it costs: the ground takes longer to paint before a game (about 1 s, 3 s and 4 s, from 0.6, 1.1 and 1.9) and the large map 200 MB of pictures, from 90. Drawing a large map takes 2 to 4 ms a frame, as only what's in view is drawn.
+- Games between two computers on a small map take some minutes more: Hard 21, Normal 33 (medians of 10 and 8 games; 19 and 28 before).
+- Checks: the random games in `base`, `t1`, `t2` and `t3` stay on maps of 128, or the sides don't meet in time; one of them has another seed; and crossing a medium map may take 260 seconds.
+- They brought out a fault from M6 step 3: while a Sunfall Silo or a Crucible waited for Isotope, the opponent kept aside all the Alloy and Power the site would ever take, thought it could afford nothing else, and sat on full stores
+  for minutes. Now it keeps aside what the site can use at the rate Isotope comes in. On test maps smaller than a small one it digs as much as on a small one.
+- `ai`: two alike get 55 minutes to end it, and one think in ten thousand may take 12 ms, as there's more than twice the ground to go over. On average a think costs a tenth more than before.
+- All that was measured before today (how the levels compare, what the units earn) was on the old sizes. So is the breeding of a better Hard that's under way: its winner needs a test on these before it goes in.
+- The two time limits in `ai` haven't been passed on the new sizes yet: the breeding had the processor. Side by side, under the same load, a think took 0.169 to 0.172 ms and on the old maps 0.153 to 0.171. To be run again by itself.
