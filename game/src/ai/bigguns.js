@@ -7,9 +7,11 @@ import { near2, soft } from './view.js';
 const SPREAD = 110;     // what stands this near a target is likely to be hit as well...
 const BESIDE = 0.35;    // ...and counts for this much of its worth
 const STARTED = 0.3;    // a site counts for at least this share of the finished thing
+const UNDER = 0.12;     // under a dome a building counts for no more than this: what we shoot goes into that
+const DOME = BUILDING_DEFS.bellJar.shield.radius;
 
 /** What a shell on a building is worth to us. */
-const prize = (b) => BUILDING_DEFS[b.type].cost.alloy * soft(BUILDING_DEFS[b.type]) * Math.max(STARTED, b.built);
+export const prize = (b) => BUILDING_DEFS[b.type].cost.alloy * soft(BUILDING_DEFS[b.type]) * Math.max(STARTED, b.built);
 
 /** The enemy building most worth shelling from a point with this gun, and how much there is within its reach altogether: { target, all }. */
 export function shelling(view, wp, x, y) {
@@ -18,11 +20,13 @@ export function shelling(view, wp, x, y) {
     const d = near2(b, x, y);
     return !b.dead && d < wp.range * wp.range && d > (wp.minRange + 40) * (wp.minRange + 40);
   });
+  const domes = near.filter((b) => b.domed);
+  const value = (b) => prize(b) * (domes.some((o) => near2(o, b.x, b.y) < DOME * DOME) ? UNDER : 1);
   for (const b of near) {
-    const own = prize(b);
+    const own = value(b);
     let score = own;
     all += own;
-    for (const o of near) if (o !== b && near2(o, b.x, b.y) < SPREAD * SPREAD) score += BESIDE * prize(o);
+    for (const o of near) if (o !== b && near2(o, b.x, b.y) < SPREAD * SPREAD) score += BESIDE * value(o);
     if (score > best) {
       best = score;
       target = b;

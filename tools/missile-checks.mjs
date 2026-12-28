@@ -430,30 +430,34 @@ function gameChecks(check) {
   console.log(`game   ${tally.join('; ')}; replays agree`);
 }
 
-// --- The computer, which knows nothing of all this yet, has to live with it. ---
+// --- The computer has to live with it: one on its Prime's head every 50 seconds, on real maps, and he walks out of it every time. ---
 function opponentChecks(check) {
-  const w = new World({ seed: 4, size: MAP_SIZES.small, startingForces: 'prime', victory: 'prime', fog: true }), [p, q] = w.map.starts, mind = new Opponent(w, 1, 'normal');
-  const at = placeNear(w, 'sunfallSilo', p.tx, p.ty), s = silo(w, 0, at.tx, at.ty, 3), shade = placeNear(w, 'parasol', p.tx, p.ty);
-  s.hp = FOREVER;
-  w.spawnBuilding('parasol', 0, shade.tx, shade.ty);
-  let hits = 0, crash = '';
-  const rng = new Rng(2), TICKS = 8 * 60 * TICK_RATE;
-  while (w.tick < TICKS && !w.over && !crash) {
-    try {
-      mind.think();
-    } catch (e) {
-      crash = String(e.stack).slice(0, 300);
+  const tally = [];
+  for (const [level, seed] of [['normal', 4], ['hard', 2]]) {
+    const w = new World({ seed, size: MAP_SIZES.small, startingForces: 'prime', victory: 'prime', fog: true }), [p] = w.map.starts, mind = new Opponent(w, 1, level);
+    const at = placeNear(w, 'sunfallSilo', p.tx, p.ty), s = silo(w, 0, at.tx, at.ty, 3), prime = w.entities.find((u) => u.team === 1);
+    s.hp = FOREVER;
+    let hits = 0, hurt = 0, crash = '';
+    while (w.tick < 8 * 60 * TICK_RATE && !w.over && !crash) {
+      try {
+        mind.think();
+      } catch (e) {
+        crash = String(e.stack).slice(0, 300);
+      }
+      if (w.tick % (50 * TICK_RATE) === 600) {
+        s.stock = 1;
+        launch(w, 0, [s.id], prime.x, prime.y);
+      }
+      const had = prime.hp;
+      w.step();
+      if (!events(w, 'landed').length) continue;
+      hits++;
+      if (prime.hp < had) hurt++;
     }
-    if (w.tick % (50 * TICK_RATE) === 600) {
-      s.stock = 1;
-      const around = rng.next() * 6.283, off = S.splash + 260; // near its base, not on its Prime
-      launch(w, 0, [s.id], q.x + Math.cos(around) * off, q.y + Math.sin(around) * off);
-    }
-    w.step();
-    hits += events(w, 'landed').length;
+    check(!crash && !w.over && hits >= 8 && !hurt, `opponent: ${level}: ${crash || `${hits} landed, ${hurt} on its Prime${w.over ? ', and it lost' : ''}`}`);
+    tally.push(`${level} under ${hits}`);
   }
-  check(!crash && hits >= 5, `opponent: ${crash || `only ${hits} landed`}`);
-  console.log(`foe    Normal under ${hits} Sunfalls in ${Math.round(w.tick / TICK_RATE / 60)} minutes: ${w.over ? 'beaten' : `${w.entities.filter((u) => u.team === 1).length} units and ${w.buildings.filter((b) => b.team === 1).length} buildings left`}`);
+  console.log(`foe    a Sunfall on its Prime every 50 s for 8 minutes: ${tally.join(', ')}, and never caught by one`);
 }
 
 // --- How long it takes. ---

@@ -27,7 +27,7 @@ export class PrimeMind {
 
   run() {
     const { view, skill } = this.mind, p = view.me.prime;
-    if (!p || p.dead) return;
+    if (!p || p.dead || this.mind.ducking.gone.has(p.id)) return; // on its way out from under a Sunfall
     const hit = p.hp < this.hp;
     this.hp = p.hp;
     if (this.surge(p)) {
@@ -56,7 +56,7 @@ export class PrimeMind {
     let best = null, bestScore = -Infinity;
     for (const [ahead, aside] of [[0, 0], [-8, 0], [-14, 0], [-6, 10], [-6, -10], [0, 14], [0, -14], [6, 0]]) {
       const q = places.from(ahead, aside);
-      if (grid.compAt(q.x, q.y) !== here) continue;
+      if (grid.compAt(q.x, q.y) !== here || this.mind.ducking.ring(q.x, q.y)) continue;
       const foe = nearest(view.foe.fighters, q.x, q.y), gap = foe ? Math.sqrt(near2(foe, q.x, q.y)) : 2000;
       // Friends there, that is: it can't hide behind itself.
       const friends = view.ours(q.x, q.y, 400) - (near2(p, q.x, q.y) < 400 * 400 ? worth(p) : 0);

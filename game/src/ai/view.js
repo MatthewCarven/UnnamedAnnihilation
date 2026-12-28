@@ -21,7 +21,7 @@ const HOT_RANGE = 450;     // ...and how far round it
 
 // What the enemy lives on counts for more than it cost: without it nothing else gets made. A Deep Extractor
 // is dear enough already. And a big gun has to go, or it takes the base apart one shell at a time.
-export const SOFT = { extractor: 8, generator: 2, tap: 3 };
+export const SOFT = { extractor: 8, generator: 2, tap: 3, launcher: 2.5, parasol: 1.5, shield: 2 };
 const DEEP = 2.5, BIG_GUN = 2.5;
 
 /** How much more a building counts for than it cost, when it comes to picking what to go after. */
@@ -252,6 +252,7 @@ export class View {
 
   /** Is this no place for a builder now? `spare`: how much stronger we want to be than whoever is about. */
   risky(x, y, spare = 1) {
+    if (this.mind.ducking?.ring(x, y)) return true;
     if (this.hot.some((h) => near2(h, x, y) < HOT_RANGE * HOT_RANGE)) return true;
     const foes = this.theirs(x, y, 600);
     return foes > 0 && foes * spare > this.ours(x, y, 450) * 0.8;

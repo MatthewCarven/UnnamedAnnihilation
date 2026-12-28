@@ -35,7 +35,7 @@ M6 comes in three steps, each with a threat and its answer:
 - `render/domes.js` draws them, over the units and under the shots.
 - A unit slow to turn has longer to get going before it gives up on a place near by (`TURN_ROUND` in `movement.js`): a Groundswell sent a little way back used to stay where it was.
 - `tools/t3-checks.mjs`: `node tools/headless.mjs t3`.
-- The opponent makes none of it yet: it has no taste for a Groundswell (`levels.js`), and what it has no taste for it doesn't make.
+- The opponent makes none of it until step 3 (`m6-step3.md`).
 
 ## Measured
 

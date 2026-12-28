@@ -1,6 +1,6 @@
 # Heavy Rotation — design plan
 
-*Draft 1, 2026-12-15, as Unnamed Annihilation. M0 to M3, the first half of M4 and all of M5 are built, and everything of tech level 3 (see "Decided"), though the opponent doesn't use the last of it yet; the rest is the plan to argue with.*
+*Draft 1, 2026-12-15, as Unnamed Annihilation. M0 to M3, the first half of M4 and all of M5 and M6 are built (see "Decided"); the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -414,6 +414,20 @@ their code yet.
   what's lost is what can't walk. Launching is always by hand.
 - **2026-12-28 — A Parasol never misses, and never has more than two** (Claude, M6 step 2). Defence costs between a fourth and a fifth of the attack, missile for missile, but it can be swamped; so it's worth
   saving three up, and worth having two Parasols. A Bell Jar is no help against it, or nobody would build a Parasol.
+
+- **2026-12-28 — What a computer spends its Isotope on is a matter of temperament** (Claude, M6 step 3). There's never enough for everything, so games end differently: with giants, with a gun that
+  reaches the other base, or with a Sunfall. Domes and Parasols it builds as answers, once it has something to answer.
+- **2026-12-28 — On Easy nobody runs from a Sunfall** (Claude, M6 step 3). Whoever is new and gets that far has earned the win. On Normal and Hard everybody walks out of the ring.
+- **2026-12-28 — The opponent may get harder, but needn't** (Matthew): "I can always knock it down to easy", "don't go out of your way though". It came out even with what it was.
+
+### The opponent's levels as of M6 step 3
+
+Against each other as in the table for M5 step 3 below. Against what it was, on small maps it wasn't tuned on:
+
+| | Games | Result | Median length |
+|---|---|---|---|
+| Hard v Hard as it was | 30 | 15 to 13, two without an end | 18:42 |
+| Normal v Normal as it was | 30 | 12 to 18 | 28:18 |
 
 ### The opponent's levels as of M5 step 3
 

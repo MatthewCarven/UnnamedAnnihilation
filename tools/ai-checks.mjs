@@ -344,7 +344,187 @@ const start = FIELDS.open.starts[0];
 const living = (w, team, type) => w.entities.filter((u) => u.team === team && (!type || u.type === type));
 const armed = (w) => living(w, 0).filter((u) => !UNIT_DEFS[u.type].builds);
 
-const SCENES = {
+/** As if somebody had launched a Sunfall from far off, to come down here in so many seconds. */
+const sunfall = (w, team, x, y, secs) => {
+  const from = { x, y: y + 3000, z: 100 }, m = { id: w.missiles.nextId++, team, by: 0, ...from, prevX: x, prevY: from.y, prevZ: 100, from, to: { x, y, z: 60 }, at: w.tick, lands: w.tick + secs * TICK_RATE, met: false };
+  w.missiles.list.push(m);
+  return m;
+};
+const plenty = (w) => {
+  const e = w.econ[0];
+  Object.assign(e, { alloy: e.alloyMax, power: e.powerMax, isotope: e.isotopeMax });
+};
+/** A base for side 0 with a factory of tech level 2, and somebody who can put up what comes after that. */
+const grown = (w) => {
+  w.spawnUnit('prime', 0, start.x, start.y + 100);
+  squad(w, 'anvil', 0, 20, start.x + 250, start.y - 60);
+  squad(w, 'advancedRover', 0, 2, start.x + 150, start.y + 150);
+  for (let k = 0; k < 3; k++) w.spawnBuilding('vault', 0, 3 + 6 * k, 70);
+  for (let k = 0; k < 4; k++) w.spawnBuilding('fusionPlant', 0, 3 + 7 * k, 80);
+  w.spawnBuilding('heavyYard', 0, 20, 60);
+};
+
+export const SCENES = {
+  // A Sunfall coming down on the base: everybody walks out of the ring in time, nobody walks in, and then it's back to work. Easy stays where it is.
+  sunfall() {
+    const under = (level, secs, own = false) => {
+      const s = scene((w) => {
+        w.spawnUnit('prime', 0, start.x, start.y + 100);
+        squad(w, 'trooper', 0, 20, start.x + 120, start.y - 60);
+        squad(w, 'slab', 0, 5, start.x - 60, start.y - 200);
+        squad(w, 'builderBot', 0, 3, start.x + 60, start.y + 60);
+        for (const b of w.buildings) b.hp = 1e7;
+      }, { level, tweak: { first: 1e9 } });
+      s.run(5);
+      const had = living(s.w, 0);
+      sunfall(s.w, own ? 0 : 1, start.x, start.y, secs);
+      let late = 0, told = s.w.commandLog.length, wrong = 0;
+      s.run(secs, () => {
+        if (s.w.missiles.list.length) late = living(s.w, 0).filter((u) => apart(u, start) < 420).length;
+        // Nobody is sent in there, and those on the way out get no other order.
+        for (; told < s.w.commandLog.length; told++) {
+          const { cmd } = s.w.commandLog[told], to = s.w.byId.get(cmd.target) ?? (cmd.tx === undefined ? cmd : { x: cmd.tx * TILE, y: cmd.ty * TILE });
+          if (level !== 'easy' && s.w.byId.get(cmd.ids[0])?.kind === 'unit' && s.f.ducking.rings.length && (apart(to, start) < 420 || (cmd.type !== 'move' && cmd.ids.some((id) => s.f.ducking.gone.has(id))))) wrong++;
+        }
+      });
+      s.run(2);
+      wrong += s.f.ducking.gone.size;
+      const left = had.filter((u) => !u.dead), hurt = left.filter((u) => u.hp < UNIT_DEFS[u.type].hp - 1).length, prime = left.some((u) => u.type === 'prime');
+      s.run(25);
+      return { lost: had.length - left.length, hurt, late, wrong, prime, busy: living(s.w, 0).filter((u) => UNIT_DEFS[u.type].builds && u.orders.length).length };
+    };
+    for (const level of ['normal', 'hard']) {
+      const r = under(level, 22);
+      if (r.lost || r.hurt || r.late || r.wrong || !r.prime) return `${level}: ${JSON.stringify(r)}`;
+      if (r.busy < 2) return `${level}: only ${r.busy} builders at work half a minute after it`;
+    }
+    const own = under('normal', 22, true), easy = under('easy', 22);
+    if (own.lost) return `${own.lost} lost to one of its own`;
+    return !easy.prime || 'on Easy the Prime got away';
+  },
+  // Whatever else it has in mind: whoever is getting out of a ring gets no other order, and nobody is sent into one.
+  sentIn() {
+    let inside, outside;
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x - 200, start.y);
+      inside = w.spawnUnit('trooper', 0, start.x + 700, start.y);
+      outside = w.spawnUnit('trooper', 0, start.x + 100, start.y);
+    }, { tweak: { first: 1e9 } });
+    sunfall(s.w, 1, inside.x, inside.y, 22);
+    s.run(3);
+    const taken = (cmd) => {
+      const had = s.w.pending.length;
+      s.f.submit(cmd);
+      return s.w.pending.slice(had).flatMap((p) => p.cmd.ids).length;
+    };
+    const far = { x: start.x + 100, y: start.y + 700 }, both = [inside.id, outside.id];
+    const got = [taken({ type: 'attackMove', ids: both, ...far }), taken({ type: 'move', ids: [inside.id], ...far }), taken({ type: 'move', ids: [outside.id], x: start.x + 800, y: start.y }), taken({ type: 'build', ids: [outside.id], building: 'solar', tx: Math.floor(start.x / TILE) + 20, ty: Math.floor(start.y / TILE) })].join();
+    s.run(25);
+    return (got === '1,0,0,0' && taken({ type: 'move', ids: both, ...far }) === 2 && !inside.dead) || `orders that got through: ${got}`;
+  },
+  // With a Parasol that has it, nobody need move.
+  covered() {
+    const s = scene((w) => {
+      w.spawnBuilding('parasol', 0, 20, 34).stock = 1;
+      squad(w, 'trooper', 0, 12, start.x + 120, start.y - 60);
+      w.spawnUnit('prime', 0, start.x, start.y + 100);
+    }, { tweak: { first: 1e9 } });
+    s.run(5);
+    sunfall(s.w, 1, start.x, start.y, 22);
+    let ran = 0;
+    s.run(24, () => { ran = Math.max(ran, s.f.ducking.gone.size); });
+    return (!ran && living(s.w, 0, 'trooper').length === 12) || `${ran} ran from one the Parasol had, ${living(s.w, 0, 'trooper').length} of 12 left`;
+  },
+  // Its own go where they do most, as many at once as it takes to get past a Parasol, and not where its own army is.
+  launches() {
+    const send = (set, stock = 3) => {
+      const s = scene((w) => {
+        grown(w);
+        w.spawnBuilding('sunfallSilo', 0, 3, 40).stock = stock;
+        for (let k = 0; k < 3; k++) w.spawnBuilding('heavyYard', 1, 74, 30 + 7 * k);
+        w.spawnBuilding('longreach', 1, 81, 34);
+        w.spawnBuilding('longreach', 1, 81, 41);
+        w.spawnBuilding('solar', 1, 60, 80);
+        set?.(w);
+      }, { level: 'hard', tweak: { first: 1e9 } });
+      s.run(12);
+      const at = s.w.commandLog.filter(({ cmd }) => cmd.type === 'launch').map(({ cmd }) => cmd);
+      return { n: at.length, near: at.every((c) => apart(c, { x: 77 * TILE, y: 38 * TILE }) < 330) };
+    };
+    const bare = send(), shaded = send((w) => { w.spawnBuilding('parasol', 1, 80, 60); }), few = send((w) => { w.spawnBuilding('parasol', 1, 80, 60); }, 2), friends = send((w) => { squad(w, 'steeplejack', 0, 2, 70 * TILE, 38 * TILE); });
+    const good = bare.n === 1 && bare.near && shaded.n === 3 && shaded.near && few.n === 0 && friends.n === 0;
+    return good || `launched ${bare.n} at a base, ${shaded.n} past a Parasol, ${few.n} with only two, ${friends.n} at its own: ${JSON.stringify([bare, shaded])}`;
+  },
+  // In the fog it still remembers what it has just flattened. The next one goes somewhere else.
+  struck() {
+    const s = scene((w) => {
+      grown(w);
+      w.spawnBuilding('sunfallSilo', 0, 3, 40).stock = 2;
+      for (const ty of [14, 72]) {
+        for (let k = 0; k < 2; k++) w.spawnBuilding('longreach', 1, 74, ty + 4 * k);
+        w.spawnBuilding('heavyYard', 1, 78, ty);
+      }
+      return { eyes: [16, 74].map((ty) => w.spawnUnit('gadfly', 0, 68 * TILE, ty * TILE)) };
+    }, { level: 'hard', fog: true, tweak: { first: 1e9, scouts: 0, siege: 0, raids: 0 } });
+    s.w.step();
+    for (const u of s.eyes) u.dmgIn += u.hp;
+    s.run(70);
+    const at = s.w.commandLog.filter(({ cmd }) => cmd.type === 'launch').map(({ cmd }) => cmd);
+    return (at.length === 2 && apart(...at) > 1000) || `${at.length} launched, at ${at.map((c) => `${Math.round(c.x)}, ${Math.round(c.y)}`).join(' and ')}`;
+  },
+  // What its Isotope goes on is a matter of temperament, and there's more than one thing in the end. Without a Tap to pay for it it's always giants.
+  finishes() {
+    const first = {};
+    for (const [temper, type, tap = true] of [['steady', 'crucible'], ['raider', 'sunfallSilo'], ['digger', 'skybreaker'], ['raider', 'crucible', false]]) {
+      const s = scene((w) => {
+        grown(w);
+        for (let k = 0; k < 6; k++) w.spawnBuilding('heavyYard', 1, 78, 12 + 9 * k);
+        if (tap) w.spawnBuilding('isotopeTap', 0, 29, 29);
+        w.rifts.list[0].holder = tap ? 0 : 1;
+      }, { level: 'hard', temper, map: 'rifts', tweak: { techAt: 0, first: 1e9, vents: 0, synths: 0 } });
+      const late = {};
+      s.run(420, () => {
+        plenty(s.w);
+        if (!tap) s.w.econ[0].isotopeIn = 0;
+        for (const b of s.w.buildings) if (b.team === 0 && ['crucible', 'sunfallSilo', 'skybreaker'].includes(b.type)) late[b.type] ||= s.w.tick;
+      });
+      first[temper] = Object.keys(late).join('+');
+      if (!first[temper].startsWith(type) || Object.keys(late).length < 2) return `${temper} put up ${first[temper] || 'nothing'}, not ${type} first`;
+    }
+    return true;
+  },
+  // Something that shells it calls for a Bell Jar, over the best of the base; a Sunfall Silo, or a launch, for a Parasol. Nothing, for nothing.
+  answers() {
+    const up = (set, level = 'hard') => {
+      const s = scene((w) => {
+        grown(w);
+        set?.(w);
+      }, { level, tweak: { techAt: 0, first: 1e9, giants: 0 } });
+      if (set === null) sunfall(s.w, 1, 90 * TILE, 85 * TILE, 5);
+      s.run(240, () => {
+        plenty(s.w);
+        s.w.econ[0].isotope = 700;
+      });
+      return ['bellJar', 'parasol'].map((t) => s.w.buildings.filter((b) => b.team === 0 && b.type === t && finished(b)).length).join();
+    };
+    const quiet = up(undefined), gun = up((w) => { w.spawnBuilding('longreach', 1, 88, 40); }), silo = up((w) => { w.spawnBuilding('sunfallSilo', 1, 88, 40); }), flown = up(null);
+    return (quiet === '0,0' && gun === '2,0' && silo === '0,2' && flown === '0,2') || `Bell Jars and Parasols: ${quiet} for nothing, ${gun} for a Longreach, ${silo} for a silo, ${flown} for a launch`;
+  },
+  // A dome takes what a Longreach shoots at anything under it: it picks something that has none.
+  domed() {
+    const at = (dome) => {
+      const s = scene((w) => {
+        w.spawnUnit('prime', 0, start.x, start.y + 100);
+        w.spawnBuilding('longreach', 0, 24, 40);
+        for (let k = 0; k < 2; k++) w.spawnBuilding('heavyYard', 1, 66, 28 + 7 * k);
+        w.spawnBuilding('botYard', 1, 66, 62);
+        if (dome) Object.assign(w.spawnBuilding('bellJar', 1, 73, 33), { shield: 8000, domed: true });
+      }, { tweak: { first: 1e9 } });
+      s.run(8);
+      return s.w.byId.get(s.w.buildings.find((b) => b.type === 'longreach').fireAt?.target)?.type;
+    };
+    return (at(false) === 'heavyYard' && at(true) === 'botYard') || `it shells a ${at(false)}, and with a dome over that a ${at(true)}`;
+  },
   // Three Troopers at an Extractor far out: beaten off, with what it takes and not with everybody.
   defence() {
     let dig;

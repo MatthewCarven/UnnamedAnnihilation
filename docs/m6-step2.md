@@ -27,7 +27,7 @@ holds unless this page changes it. The game design is in `DESIGN.md`.
 - The command `launch`. Events `loaded`, `launch`, `guard`, `intercepted`, `landed`; all but the first and the third are for everybody (`OPEN` in `sight.js`), and so is `world.missiles`.
 - `render/missiles.js` draws them, the rings and the aim. `threat()` in `main.js` is the banner that counts down.
 - `tools/missile-checks.mjs`: `node tools/headless.mjs sun`. Each rule was broken in a copy, one at a time, to see that a check notices.
-- The opponent makes none of it, doesn't launch, and doesn't get out of the way. That's step 3, so for now a Sunfall on its Prime wins the game.
+- The opponent makes none of it, doesn't launch, and doesn't get out of the way. That came with step 3 (`m6-step3.md`), but not on Easy.
 
 ## Measured
 

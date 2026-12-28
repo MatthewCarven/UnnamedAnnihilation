@@ -2,7 +2,7 @@
 
 ## Open
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions)
-- [ ] Matthew: try a dome, a Skybreaker, a Groundswell and a Sunfall at real speed (M6 steps 1 and 2). They were checked step by step, not played
+- [ ] Matthew: try a dome, a Skybreaker, a Groundswell and a Sunfall at real speed (M6), and be on the other end of them, in a long game against Normal or Hard. They were checked step by step, not played
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
 - [ ] Matthew: Easy and Hard are played (2026-12-24). Easy is right for completely new players, and Hard is properly hard; both stay. Still to hear: how Normal is, whether it runs smoothly, and how the sounds are
 - [ ] Matthew: upload `games/heavy-rotation/`, `games.html` and `about.html` with WinSCP. If `game/` has changed since 3fe4c14, copy it to the site again first
@@ -35,11 +35,11 @@
   - [x] Step 1 (2026-12-27), **tech level 2 and the big guns** (`docs/m5-step1.md`): Advanced Builders, the Heavy Motor Yard with Slab, Millstone, Highball and Drumroll, Limelight and Turnstile, Longreach and Downpour, Deep Extractor and Fusion Plant, orders for turrets, and an opponent that techs up
   - [x] Step 2 (2026-12-28), **fog, radar and jamming** (`docs/m5-step2.md`): sight, Radar Mast, Long-range Radar, Jammer Tower, Murk, the Advanced Bot Yard with the Needle, Volley, and an opponent that plays under fog
   - [x] Step 3 (2026-12-28), **Isotope and the first giants** (`docs/m5-step3.md`): Rift vents to capture and hold, Isotope Tap, Synthesizer, Vault; the Crucible with the Steeplejack and the Carousel; and an opponent that goes for all of it
-- [ ] M6 T3, the rest, in three steps
+- [x] M6 T3, the rest, in three steps
   - [x] Step 1 (2026-12-28), **the biggest guns and what stops them** (`docs/m6-step1.md`): Skybreaker, Skywheel, Groundswell and the Bell Jar
   - [x] Step 2 (2026-12-28), **Sunfall Silo and Parasol** (`docs/m6-step2.md`): a missile that takes minutes to make and is launched by hand, a countdown for whoever it's coming at, and what shoots it down
-  - [ ] Step 3, **an opponent that uses and answers all of it**, and is no harder for it (Matthew: not for now). Its Prime has to walk out from under a Sunfall: as it is, one on its start wins the game. Then `EDGE`, `AGAINST` and the tastes for the Groundswell. As it is, its Longreaches go on shelling a dome they can't break
-- [ ] **Breed a better Hard** (Matthew, 2026-12-24), once the units are finished: many computer games to find which combinations of units win, and numbers for `src/ai/levels.js` mutated and kept when they win. Matthew finds Hard next to unbeatable as it is, even slowed down, so the bred one may want to be a level of its own above it
+  - [x] Step 3 (2026-12-28), **an opponent that uses and answers all of it** (`docs/m6-step3.md`): it walks out from under Sunfalls, launches its own, and builds Skybreakers, Groundswells, Bell Jars and Parasols. No harder for it; Easy does none of it
+- [ ] **Breed a better Hard** (Matthew, 2026-12-24), once the units are finished: many computer games to find which combinations of units win, and numbers for `src/ai/levels.js` mutated and kept when they win. Matthew finds Hard next to unbeatable as it is, even slowed down, so the bred one may want to be a level of its own above it. A start for it: `measure` in `economy.js` counts only the dearest buildings as of now, so Hard often begins a cheap one twice. Counting them all that way won 23 games of 30 against Hard as it is
 - [ ] M7 Polish and release
 
 

@@ -382,3 +382,15 @@
   The new sounds (roar, siren, the two bangs) haven't been heard, and none of it was seen at real speed.
 - `ai`: every game and scene passed, but it exited 1 on the time a think takes: 0.151 ms on average, 0.15 allowed. It ran at low priority beside other checks, with turbo off. Measured alone, three
   times each in turn: 0.130 to 0.134 ms now, 0.128 to 0.135 before this step. So not this change; the limit stays, and there isn't much room left under it.
+
+## 2026-12-28 — M6 step 3: an opponent that uses all of it, and answers it
+
+- `docs/m6-step3.md` has what it does. On Normal and Hard everybody walks out from under a Sunfall; it launches its own, builds Skybreakers or Skywheels and Groundswells, puts up Bell Jars and Parasols
+  once it has something to answer, and doesn't waste shells on a dome. Easy does none of it.
+- Matthew: it may end up harder, but not to go out of the way for it. It came out about even with what it was: Hard 15 to 13 and two without an end, Normal 12 to 18.
+- Two things looked right and weren't. Saving up for the big things first cost Normal games, so it only does that once an Isotope Tap pays for them. And counting its buildings as of now made Hard win 23 of 30,
+  in games that were over before any of this mattered: it had been starting cheap things twice. Only the dearest are counted that way now, and the rest is in `TODO.md` for the breeding pass.
+- Slip in a trial: its Prime stood still under a missile. The trial had put a silo on top of him. Somebody who's pushed onto a blocked spot finds a way out now, too.
+- Checks: eight new scenes in `ai`, and `sun` has a Sunfall on its Prime's head every 50 seconds. Each habit was broken in a copy to see whether its scene notices; three didn't at first, and do now.
+- Browser: Hard with a loaded silo launched at my base as soon as it had seen it; the ring, the track and the countdown showed. No console errors. Nobody has played a long game against it yet.
+- `ai`: all of it passes, 0.104 ms for a think.

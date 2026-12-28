@@ -8,7 +8,7 @@
 // jobs are a dozen things that aren't finished.
 
 import { TILE, TICK_RATE } from '../sim/constants.js';
-import { BUILDING_DEFS, UNIT_DEFS, START_ROOM } from '../sim/defs.js';
+import { BUILDING_DEFS, MADE, MISSILE_DEFS, UNIT_DEFS, START_ROOM } from '../sim/defs.js';
 import { defOf, edgeDist2, finished } from '../sim/common.js';
 import { apart } from './land.js';
 import { EDGE, advanced, near2, total, worth } from './view.js';
@@ -31,8 +31,7 @@ const SETTLING_GUNS = 2;     // ...with so many more turrets
 const SIEGE_INCOME = 26;     // Alloy a second that it takes to think of a big gun
 const WATCH_INCOME = 7;      // and that much before it spares any for a Radar Mast
 const GIANT_EATS = 16;       // Alloy a second a Crucible uses, with as much Isotope as there usually is
-const GIANT_SOON = 100;      // no Crucible unless there will be Isotope for a giant in so many seconds, about as long as it takes to put one up
-const TAP_AT = 200;          // no Isotope Tap before the vents have paid this much by themselves: it's a long way to go for the Advanced Builder
+const SILO_EATS = 8;         // and a Sunfall Silo
 const SYNTH_EATS = 0.7;      // share of the Power Synthesizers can use that it's worth having for them
 const SIEGE_PRIZE = 2500;    // and what there must be for it to shoot at
 const SIEGE_SHARE = 0.6;     // no further than this share of the way to the enemy
@@ -52,6 +51,7 @@ const FURTHER = 28;          // tiles from home to look for room when there's no
 const SMALL = 128;           // tiles across a small map
 const SILOS_MAX = 4;         // a store that is full with this many is a sign of something else
 const CROWD = 3;             // most builders at one site
+const DEAREST = Object.keys(BUILDING_DEFS).filter((type) => BUILDING_DEFS[type].tier === 3);
 
 export class Economy {
   constructor(mind) {
@@ -83,6 +83,7 @@ export class Economy {
       else if (def.weapon) guns++;
       big += def.upkeep;
       if (def.turns) big += def.turns.power * SYNTH_EATS;
+      if (def.loads && b.queue.length) big += MISSILE_DEFS[def.loads.type].cost.power / MISSILE_DEFS[def.loads.type].work;
       owed.alloy += def.cost.alloy * (1 - b.built);
       owed.power += def.cost.power * (1 - b.built);
     }
@@ -103,8 +104,9 @@ export class Economy {
     this.poor = e.alloy < 60;
     // Is Power what holds everything up?
     this.dark = e.power < 0.1 * e.powerMax && e.powerShare < 0.95;
-    // Our buildings of a type, and those a builder is on the way to put up.
+    // Our buildings of a type, and those a builder is on the way to put up. The dearest as of now, not of the last look: one begun since then would be begun twice.
     this.has = { ...this.mind.view.count };
+    for (const type of DEAREST) this.has[type] = w.buildings.filter((b) => b.team === team && b.type === type).length;
     for (const u of me.builders) if (u.orders[0]?.kind === 'build') this.has[u.orders[0].building] = (this.has[u.orders[0].building] ?? 0) + 1;
     this.digs = (this.has.extractor ?? 0) + (this.has.deepExtractor ?? 0);
     this.masters = me.builders.some(advanced);
@@ -139,8 +141,9 @@ export class Economy {
       this.deepWants();
       this.heavyWants();
       this.siegeWants();
-      this.giantWants();
+      this.mind.late.wants();
     }
+    this.mind.late.answers();
     this.storeWants();
     this.gunWants();
     if (this.mind.intel.fog) this.watchWants();
@@ -274,30 +277,11 @@ export class Economy {
     if (best) this.wantBuilding(type, 58, best, (u) => this.placeIn(type, u, [best, 9]));
   }
 
-  /**
-   * Isotope Taps on the vents we hold, a Crucible once there's Isotope for what it makes, and then Synthesizers if that's still what it waits for.
-   * All of it after the Deep Extractors, or with a lot of Alloy as it is: there are few who can build either, and those pay for the giants.
-   */
-  giantWants() {
-    const { skill, view, army, places } = this.mind, { income, has } = this, e = this.stock;
-    const pots = has.crucible ?? 0, { cost } = UNIT_DEFS.steeplejack;
-    const ripe = pots > 0 || !this.deepening || income.alloy >= skill.giantFrom;
-    if (!skill.giants || !this.heavies() || !(ripe || this.spare)) return;
-    if (ripe && (pots || e.isotope >= TAP_AT)) for (const r of army.vents.held) {
-      if (this.world.plots.at(Math.floor(r.x / TILE), Math.floor(r.y / TILE)) || (this.dropped.get(r.place) ?? 0) > this.world.tick || view.risky(r.x, r.y, 1.2)) continue;
-      this.wantBuilding('isotopeTap', 56, r, (u) => {
-        const spot = places.over('isotopeTap', r.place, u);
-        if (!spot) this.dropped.set(r.place, this.world.tick + NOWHERE_TICKS);
-        return spot;
-      });
-    }
-    if (pots < Math.floor(skill.giants * this.greed()) && income.alloy >= pots * 3 * GIANT_EATS && e.isotope + GIANT_SOON * e.isotopeIn >= cost.isotope) {
-      this.wantBuilding('crucible', 64, this.land.home, (u) => this.placeFor('crucible', u));
-    }
-    if (pots && (has.synthesizer ?? 0) < skill.synths && e.isotopeShare < 0.95 && income.power > this.needPower && e.power > 0.6 * e.powerMax) {
-      this.wantBuilding('synthesizer', 46, this.land.home, (u) => this.placeFor('synthesizer', u));
-    }
-    if (pots && !has.vault && e.isotope > 0.9 * e.isotopeMax) this.wantBuilding('vault', 40, this.land.home, (u) => this.placeFor('vault', u));
+  /** Over a deposit or a vent; where there's no way to do that, it isn't tried again for a while. */
+  placeOver(type, p, u) {
+    const spot = this.mind.places.over(type, p, u);
+    if (!spot) this.dropped.set(p, this.world.tick + NOWHERE_TICKS);
+    return spot;
   }
 
   powerWants() {
@@ -337,7 +321,7 @@ export class Economy {
   /** How many factories the income feeds, on top of what goes into the base. */
   yardsWanted() {
     const { skill } = this.mind;
-    return Math.min(Math.floor(skill.yards * this.greed()), Math.max(1, Math.floor((this.income.alloy * 0.85 - this.heavies() * HEAVY_EATS - (this.has.crucible ?? 0) * GIANT_EATS) / YARD_EATS + (this.rich ? 1 + this.stock.alloy / PILE : 0))));
+    return Math.min(Math.floor(skill.yards * this.greed()), Math.max(1, Math.floor((this.income.alloy * 0.85 - this.heavies() * HEAVY_EATS - (this.has.crucible ?? 0) * GIANT_EATS - (this.has.sunfallSilo ?? 0) * SILO_EATS) / YARD_EATS + (this.rich ? 1 + this.stock.alloy / PILE : 0))));
   }
 
   yardWants() {
@@ -442,8 +426,8 @@ export class Economy {
     const { places, view } = this.mind, def = BUILDING_DEFS[type], { home } = this.land;
     // Factories to one side and then the other, so the way to the front stays open.
     const side = ((this.has.botYard ?? 0) + (this.has.motorYard ?? 0) + this.heavies()) % 2 ? 1 : -1;
-    // A Fusion Plant takes everything near it along when it goes: out at the back, on its own.
-    if (type === 'fusionPlant') return this.placeIn(type, u, [places.from(-12, 7 * side), 15], [home, FURTHER]);
+    // A Fusion Plant takes everything near it along when it goes, and so does a Sunfall Silo: out at the back, on its own.
+    if (type === 'fusionPlant' || type === 'sunfallSilo') return this.placeIn(type, u, [places.from(-12, 7 * side), 15], [home, FURTHER]);
     if (def.builds) {
       // The first one goes wherever there is room, however far: without a factory nothing else matters.
       return this.placeIn(type, u, [places.from(-1, 8 * side), 18], [places.from(-1, -8 * side), 18], [home, view.me.yards.length ? FURTHER : 45]);
@@ -557,7 +541,8 @@ export class Economy {
   helpOut(u) {
     const { me } = this.mind.view, e = this.stock, { world, mind } = this;
     const here = (a, b) => near2(a, u.x, u.y) - near2(b, u.x, u.y);
-    const busy = me.yards.filter((b) => b.queue.length && world.byId.has(b.id) && (e.isotopeShare > 0.95 || !UNIT_DEFS[b.queue[0]].cost.isotope) && this.near(u, b)).sort(here); // more hands don't make more Isotope
+    const makers = [...me.yards, ...me.buildings.filter((b) => b.type === 'sunfallSilo' && finished(b))];
+    const busy = makers.filter((b) => b.queue.length && world.byId.has(b.id) && (e.isotopeShare > 0.95 || !MADE[b.queue[0]].cost.isotope) && this.near(u, b)).sort(here); // more hands don't make more Isotope
     if (busy.length && e.alloy > 0.2 * e.alloyMax && e.power > 0.1 * e.powerMax) {
       mind.order({ type: 'help', ids: [u.id], target: busy[0].id });
       return true;

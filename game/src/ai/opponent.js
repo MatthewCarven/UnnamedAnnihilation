@@ -8,13 +8,15 @@
 //   intel.js      in the fog: whom it has seen before, marks on the radar, where the Prime may be
 //   places.js     where buildings go
 //   economy.js    what to put up next, and who does it
-//   bigguns.js    what a Longreach or a Downpour shoots at
+//   late.js       what Isotope goes on: giants, guns that reach across the map, Sunfalls; and what stops the enemy's
+//   bigguns.js    what a gun that reaches that far shoots at
 //   factories.js  what to make
 //   army.js       the reserve, defence, when and where to attack
 //   group.js      an attack or a raid under way
 //   scout.js      somebody who goes and has a look
 //   vents.js      which Rift vent to take next, and the squads that do it
 //   prime.js      looking after the Prime
+//   ducking.js    getting out from under a Sunfall
 //
 // It thinks in rounds. A round starts with a look at everything, and is then worked off one
 // chore a tick, so no tick has much to do. Orders that need a path go out one a tick too:
@@ -35,6 +37,8 @@ import { Factories } from './factories.js';
 import { Army } from './army.js';
 import { PrimeMind } from './prime.js';
 import { aimBigGuns } from './bigguns.js';
+import { Late } from './late.js';
+import { Ducking } from './ducking.js';
 
 /** Easiest first. `about` is for the menu. */
 export const LEVELS = Object.freeze([
@@ -65,6 +69,8 @@ export class Opponent {
     this.nextSurvey = 0;
     this.land = new Land(world, team);
     this.intel = new Intel(this);
+    this.ducking = new Ducking(this);
+    this.late = new Late(this);
     this.view = new View(this);
     this.places = new Places(this);
     this.economy = new Economy(this);
@@ -83,6 +89,7 @@ export class Opponent {
     const { world } = this;
     if (world.over) return;
     this.intel.note();
+    this.late.note();
     if (this.outbox.length) {
       this.submit(this.outbox.shift());
       return;
@@ -103,6 +110,7 @@ export class Opponent {
       view.look();
     });
     chores.push(() => {
+      this.ducking.run();
       this.prime.run();
       this.scatter();
     });
@@ -123,7 +131,10 @@ export class Opponent {
     }
     chores.push(() => economy.plan());
     for (let k = 0; k < skill.hands; k++) chores.push(() => economy.hand(1));
-    chores.push(() => this.factories.run());
+    chores.push(() => {
+      this.factories.run();
+      this.late.run();
+    });
     return chores;
   }
 
@@ -150,7 +161,8 @@ export class Opponent {
   // --- giving orders ---
 
   submit(cmd) {
-    this.world.submit({ ...cmd, team: this.team });
+    const { ducking, ...order } = this.ducking.allow(cmd) ?? {};
+    if (order.type) this.world.submit({ ...order, team: this.team });
   }
 
   /** An order somebody needs a path for: it waits for a tick of its own. */

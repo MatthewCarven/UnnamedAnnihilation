@@ -37,7 +37,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
       applied at the next tick and kept in `world.commandLog` for replays.
   - `src/ai/`: the computer opponent, by the sim's rules (deterministic, no DOM). `new Opponent(world, team, 'easy' | 'normal' | 'hard')`,
     then `think()` once before every `world.step()`. It acts only through `world.submit`, for its own side, and gets nothing for free.
-    Its parts read `mind.world`, the world as its side knows it. `opponent.js` lists the other files at its top. How a level plays is numbers in `levels.js`, each explained there; start with those.
+    Its parts read `mind.world`, the world as its side knows it. `late.js` is what Isotope goes on and what answers the enemy's; `ducking.js` gets everybody out from under a Sunfall, and every order goes past its `allow`. `opponent.js` lists the other files at its top. How a level plays is numbers in `levels.js`, each explained there; start with those.
   - `src/render/`: drawing. `terrainPaint.js` stays DOM-free so Node can use it.
     `units.js` is the unit artwork (hull and turret apart), `buildings.js` the building
     artwork, `wrecks.js` wrecks and rubble (baked), their outlines, circles and labels,
