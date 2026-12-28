@@ -11,6 +11,7 @@ import { gridTrouble, placeNear } from './base-checks.mjs';
 import { apart, close, events, headStart, play, shotsBy, tough, until, WIDE } from './t1-checks.mjs';
 
 const HUGE = madeMap(192); // flat, 6144 units across
+const VAST = madeMap(288); // and 9216: further than any gun reaches
 const JAR = BUILDING_DEFS.bellJar.shield;
 const T3 = ['bellJar', 'skybreaker', 'skywheel'];
 
@@ -62,7 +63,7 @@ function skyChecks(check) {
   const { skybreaker: S, skywheel: W } = rain;
   check(W.shots > 6 * S.shots && W.vents >= 2 && W.wide > 3 * S.wide && W.did > 1.4 * S.did && W.hurt > 1.5 * S.hurt && W.spent > 1.8 * S.spent, `sky: Skywheel against Skybreaker ${JSON.stringify(rain)}`);
   // How near and how far.
-  const w = arena(HUGE), b = w.spawnBuilding('skybreaker', 0, 10, 90);
+  const w = arena(VAST), b = w.spawnBuilding('skybreaker', 0, 10, 90);
   for (const [d, ok] of [[one.minRange - 20, false], [one.minRange + 20, true], [one.range - 20, true], [one.range + 20, false]]) {
     b.fireAt = null;
     w.submit({ type: 'bombard', team: 0, ids: [b.id], x: b.x + d, y: b.y });
