@@ -394,3 +394,11 @@
 - Checks: eight new scenes in `ai`, and `sun` has a Sunfall on its Prime's head every 50 seconds. Each habit was broken in a copy to see whether its scene notices; three didn't at first, and do now.
 - Browser: Hard with a loaded silo launched at my base as soon as it had seen it; the ring, the track and the countdown showed. No console errors. Nobody has played a long game against it yet.
 - `ai`: all of it passes, 0.104 ms for a think.
+
+## 2026-12-28 — A hint for whoever runs short
+
+- Matthew has trouble with stalls early on, and the game only said that something was short, not what to do about it. Now the first shortage that lasts 2 seconds brings a hint (`ui/tips.js`), one for Power and
+  one for Alloy. It takes the place of whatever hint is up, goes once it's been followed (a generator, a deposit or a wreck ordered) or once there's been enough for a while, and comes once a game until it has been followed.
+- What the first six minutes look like, with Hard building in eight orders on twelve small maps each: Power runs out first, at about 2:00, because an Extractor takes 400 of it and a Bot Yard 1,200. Two Solar Arrays before the first
+  Extractor: 16 seconds short of Power. Two or three Extractors first: 44 to 48. All of them have five fighters out between 3:36 and 4:24.
+- Browser: both hints came, went when followed and went when it was over; the text fits. No console errors.

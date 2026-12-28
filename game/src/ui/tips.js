@@ -3,19 +3,49 @@
 // left lying makes room for the others after a while, and gets another chance in the next game.
 //
 // `when` says it's time and `done` that there's no need any more; both look at a summary of
-// the player's side, made after every tick that matters (see `look`).
+// the player's side, made after every tick that matters (see `look`). `done` and `text` also get
+// the summary from when the hint came up. One with `short` is about running out of that: it takes the
+// place of whatever hint is up, and goes once there's enough again.
 
-import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
+import { BUILDING_DEFS, NEIGHBOUR_RULES, UNIT_DEFS } from '../sim/defs.js';
 import { recall, remember } from './options.js';
 import { plannedBuilds } from './placing.js';
 import { PLAYER_TEAM } from './selection.js';
 import { button, el } from './pages.js';
+import { TopBar } from './topbar.js';
 
 const EVERY = 5;           // ticks between looks at the whole side
 const BREAK_MS = 1200;     // between one hint going and the next coming
 const STAY_MS = 75000;     // how long one waits to be followed
+const READ_MS = 12000;     // and how long one about a shortage stays at least, once that's over
+const SHORT = 8;           // looks a shortage must last for its hint: 2 seconds
+const SHORT_MOST = 20;     // and at most this many without one until it counts as over: 5 seconds
+
+const LESS_POWER = Math.round(NEIGHBOUR_RULES.find((r) => r.key === 'factoryPower').step * 100);
+const FEWER = "make fewer units for now: right-click them in your yard's menu";
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
 const TIPS = [
+  {
+    key: 'shortPower',
+    short: 'power',
+    when: (s) => s.short.power >= SHORT,
+    done: (s, was) => s.generators > was.generators,
+    text: (s, was) => `Short of Power? ${was.windy ? 'Wind Turbines' : 'Solar Arrays'} need none to build, so put up one or two. Each one touching a yard also saves that yard ${LESS_POWER}%.${was.making ? ` Or ${FEWER}.` : ''}`,
+  },
+  {
+    key: 'shortAlloy',
+    short: 'alloy',
+    when: (s) => s.short.alloy >= SHORT,
+    done: (s, was) => s.digs > was.digs || (s.did.has('reclaim') && !was.did.has('reclaim')),
+    text: (s, was) => {
+      const ways = [];
+      if (was.deposits > 0) ways.push('dig up another deposit');
+      if (was.wrecks > 0 && was.builders > 0) ways.push('take some out of a wreck: select a builder and right-click it');
+      ways.push(was.making ? FEWER : 'finish one thing before you start the next');
+      return `Short of Alloy? ${ways.map(capital).join('. Or ').replace(/Or ([A-Z])/g, (_, c) => `Or ${c.toLowerCase()}`)}.`;
+    },
+  },
   {
     key: 'dig',
     when: (s) => s.prime,
@@ -101,7 +131,8 @@ export class Tips {
   reset() {
     this.did = new Set();      // orders the player has given in this game
     this.passed = new Set();   // hints not followed in this game
-    this.now = null;
+    this.now = this.was = null; // the one that's up, and how things were when it came
+    this.short = { alloy: 0, power: 0 }; // looks with too little, less those with enough since
     this.clock = this.quietTill = this.since = 0;
     this.root.hidden = true;
   }
@@ -119,7 +150,8 @@ export class Tips {
     const { min, max } = world.map.wind, wind = BUILDING_DEFS.wind, solar = BUILDING_DEFS.solar;
     const yards = buildings.filter((b) => b.built >= 1 && BUILDING_DEFS[b.type].builds);
     return {
-      has, did: this.did, fog: !!world.fog,
+      has, did: new Set(this.did), fog: !!world.fog, short: { ...this.short },
+      deposits: world.map.deposits.filter((d) => !world.plots.at(d.tx, d.ty)).length,
       prime: units.some((u) => u.type === 'prime'),
       building: selection.builders(world).length > 0,
       windy: (wind.wind * (min + max)) / 2 / wind.cost.alloy > solar.makes.power / solar.cost.alloy,
@@ -146,20 +178,24 @@ export class Tips {
       this.hide();
       return;
     }
+    for (const key in this.short) this.short[key] = Math.max(0, Math.min(SHORT_MOST, this.short[key] + (TopBar.stalled(world.econ[PLAYER_TEAM], key) ? 1 : -1)));
     const s = this.look(world, selection);
-    for (const t of TIPS) if (!this.over.has(t.key) && t.when(s) && t.done(s)) this.finish(t);
-    if (this.now && clock - this.since > STAY_MS) {
+    for (const t of TIPS) if (!this.over.has(t.key) && (t === this.now ? t.done(s, this.was) : t.when(s) && t.done(s, s))) this.finish(t);
+    const past = this.now?.short && !this.short[this.now.short] && clock - this.since > READ_MS;
+    if (this.now && (past || clock - this.since > STAY_MS)) {
       this.passed.add(this.now.key);
       this.hide();
       this.quietTill = clock + BREAK_MS;
     }
-    if (!this.now && clock >= this.quietTill) {
-      this.now = TIPS.find((t) => !this.over.has(t.key) && !this.passed.has(t.key) && t.when(s)) ?? null;
+    const next = this.now?.short ? null : TIPS.find((t) => !this.over.has(t.key) && !this.passed.has(t.key) && t.when(s));
+    if (next && next !== this.now && (next.short || (!this.now && clock >= this.quietTill))) {
+      this.now = next;
+      this.was = s;
       this.since = clock;
-      this.root.hidden = !this.now;
+      this.root.hidden = false;
     }
     if (!this.now) return;
-    const text = this.now.text(s);
+    const text = this.now.text(s, this.was);
     if (this.text.textContent !== text) this.text.textContent = text;
   }
 
@@ -179,7 +215,7 @@ export class Tips {
   }
 
   hide() {
-    this.now = null;
+    this.now = this.was = null;
     this.root.hidden = true;
   }
 }
