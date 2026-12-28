@@ -380,3 +380,5 @@
 - Slip: the blast's own fire and dust were gone after a few frames. It brings down so much at once that what that threw up crowded it out of the list of effects; it's exempt now.
 - Browser: making, launching with L and from the minimap, paused as well, the flight, one met and one landed, a dome broken, a game won with one, the build tab, zoomed out, in the fog, the start page. No console errors.
   The new sounds (roar, siren, the two bangs) haven't been heard, and none of it was seen at real speed.
+- `ai`: every game and scene passed, but it exited 1 on the time a think takes: 0.151 ms on average, 0.15 allowed. It ran at low priority beside other checks, with turbo off. Measured alone, three
+  times each in turn: 0.130 to 0.134 ms now, 0.128 to 0.135 before this step. So not this change; the limit stays, and there isn't much room left under it.
