@@ -31,7 +31,8 @@ const SETTLING_GUNS = 2;     // ...with so many more turrets
 const SIEGE_INCOME = 26;     // Alloy a second that it takes to think of a big gun
 const WATCH_INCOME = 7;      // and that much before it spares any for a Radar Mast
 const GIANT_EATS = 16;       // Alloy a second a Crucible uses, with as much Isotope as there usually is
-const GIANT_SOON = 240;      // no Crucible unless there will be Isotope for a giant in so many seconds
+const GIANT_SOON = 100;      // no Crucible unless there will be Isotope for a giant in so many seconds, about as long as it takes to put one up
+const TAP_AT = 200;          // no Isotope Tap before the vents have paid this much by themselves: it's a long way to go for the Advanced Builder
 const SYNTH_EATS = 0.7;      // share of the Power Synthesizers can use that it's worth having for them
 const SIEGE_PRIZE = 2500;    // and what there must be for it to shoot at
 const SIEGE_SHARE = 0.6;     // no further than this share of the way to the enemy
@@ -231,9 +232,11 @@ export class Economy {
   deepWants() {
     const { view, places } = this.mind, { me } = view, { byId } = this.world;
     const busy = me.sites.filter((b) => b.type === 'deepExtractor').length + me.builders.filter((u) => u.orders[0]?.building === 'deepExtractor').length;
+    this.deepening = busy;
     if (busy >= DEEP_AT_ONCE) return;
     const short = this.income.power < KEEPS_UP * this.needPower || this.dark, spoken = new Set(me.builders.map((u) => u.orders[0]).filter((o) => o?.kind === 'build').map((o) => `${o.tx},${o.ty}`));
     const list = me.buildings.filter((b) => b.type === 'extractor' && finished(b) && !spoken.has(`${b.tx},${b.ty}`) && !view.risky(b.x, b.y, 1.2));
+    this.deepening += list.length;
     list.sort((a, b) => (b.richness || 1) - (a.richness || 1) || a.id - b.id).slice(0, 4).forEach((b, k) => {
       this.wantBuilding('deepExtractor', (short ? 34 : 66) + 10 * ((b.richness || 1) - 1) - 2 * k, b,
         (u) => (byId.has(b.id) && places.canReach('deepExtractor', b.tx, b.ty, u) ? { tx: b.tx, ty: b.ty } : null));
@@ -271,20 +274,24 @@ export class Economy {
     if (best) this.wantBuilding(type, 58, best, (u) => this.placeIn(type, u, [best, 9]));
   }
 
-  /** Isotope Taps on the vents we hold, a Crucible once there's Isotope for what it makes, and then Synthesizers if that's still what it waits for. */
+  /**
+   * Isotope Taps on the vents we hold, a Crucible once there's Isotope for what it makes, and then Synthesizers if that's still what it waits for.
+   * All of it after the Deep Extractors, or with a lot of Alloy as it is: there are few who can build either, and those pay for the giants.
+   */
   giantWants() {
     const { skill, view, army, places } = this.mind, { income, has } = this, e = this.stock;
-    if (!skill.giants) return;
-    for (const r of army.vents.held) {
+    const pots = has.crucible ?? 0, { cost } = UNIT_DEFS.steeplejack;
+    const ripe = pots > 0 || !this.deepening || income.alloy >= skill.giantFrom;
+    if (!skill.giants || !this.heavies() || !(ripe || this.spare)) return;
+    if (ripe && (pots || e.isotope >= TAP_AT)) for (const r of army.vents.held) {
       if (this.world.plots.at(Math.floor(r.x / TILE), Math.floor(r.y / TILE)) || (this.dropped.get(r.place) ?? 0) > this.world.tick || view.risky(r.x, r.y, 1.2)) continue;
-      this.wantBuilding('isotopeTap', 68, r, (u) => {
+      this.wantBuilding('isotopeTap', 56, r, (u) => {
         const spot = places.over('isotopeTap', r.place, u);
         if (!spot) this.dropped.set(r.place, this.world.tick + NOWHERE_TICKS);
         return spot;
       });
     }
-    const pots = has.crucible ?? 0, { cost } = UNIT_DEFS.steeplejack;
-    if (this.heavies() && pots < Math.floor(skill.giants * this.greed()) && (this.spare || income.alloy >= skill.giantFrom) && income.alloy >= pots * 3 * GIANT_EATS && e.isotope + GIANT_SOON * e.isotopeIn >= cost.isotope) {
+    if (pots < Math.floor(skill.giants * this.greed()) && income.alloy >= pots * 3 * GIANT_EATS && e.isotope + GIANT_SOON * e.isotopeIn >= cost.isotope) {
       this.wantBuilding('crucible', 64, this.land.home, (u) => this.placeFor('crucible', u));
     }
     if (pots && (has.synthesizer ?? 0) < skill.synths && e.isotopeShare < 0.95 && income.power > this.needPower && e.power > 0.6 * e.powerMax) {

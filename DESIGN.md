@@ -399,6 +399,23 @@ their code yet.
 - **2026-12-28 — Everybody starts with 2,000 Alloy and 2,000 Power** (Matthew), and room for 2,500 of each; it was 1,000 and 1,500. The first
   factory comes no sooner, as that hangs on how fast the Prime builds, but nothing stalls after it: a Normal's first five fighters come 40 seconds
   sooner, and at six minutes it has 16 where it had 12.
+- **2026-12-28 — Giants are paid for in Isotope** (Claude, M5 step 3). For their Alloy they beat everything else about two to one; what holds them back is that
+  Isotope comes from the vents, and hardly anywhere else. Priced like tanks, they only cost whoever made them the game.
+- **2026-12-28 — A vent stays yours when you leave it** (Claude, M5 step 3), and everybody sees whose it is. So holding ground is a matter of
+  coming back in time, not of standing about.
+- **2026-12-28 — The opponent gets no harder for now** (Matthew). What it gained from squads and giants it gives back in time: its first attack comes a minute later on Normal and Hard, and Normal goes for tech level 2 a minute later too.
+
+### The opponent's levels as of M5 step 3
+
+In the fog, with 2,000 of each to start with, on small maps it wasn't tuned on. "As it was" is without squads and giants, and with step 2's times.
+
+| | Games | Result | Median length |
+|---|---|---|---|
+| Hard v Normal | 30 | 30 to 0 | 16:13 |
+| Normal v Easy | 30 | 30 to 0 | 20:16 |
+| Normal v Normal | 30 | 17 to 13 | 28:46 |
+| Hard v Hard as it was | 30 | 15 to 15 | 19:55 |
+| Normal v Normal as it was | 30 | 11 to 19 | 24:59 |
 
 ### The opponent's levels as of M5 step 2
 

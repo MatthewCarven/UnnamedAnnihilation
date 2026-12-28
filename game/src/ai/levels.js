@@ -24,7 +24,7 @@ const seconds = (s) => s * TICK_RATE;
 //   masters   most Advanced Builders, `heavy` most Heavy Motor and Advanced Bot Yards together (one more with Alloy to spare), and `siege` most Longreaches and Downpours
 // Isotope:
 //   vents     squads out taking Rift vents at once, not before `ventsAt`, each worth at least `squad` in Alloy
-//   giants    most Crucibles, once there's tech level 2 and `giantFrom` Alloy comes in a second, or there's Alloy to spare; and `synths` most Synthesizers. Without any it doesn't put up Isotope Taps either
+//   giants    most Crucibles, once there's a factory of tech level 2, and `giantFrom` Alloy comes in a second, or no more Extractor can be made a Deep one, or there's Alloy to spare; and `synths` most Synthesizers. Without any it doesn't put up Isotope Taps either
 // The army:
 //   army      most fighting units
 //   lean      how far it builds what beats the enemy's units (0: not at all)
@@ -60,21 +60,21 @@ export const SKILL = Object.freeze({
   normal: {
     look: 40, hands: 1, queue: 1,
     builders: 4, yards: 4, digs: 6, claim: 0.5, guns: 4, posts: true, savvy: true,
-    tech: 12, techAt: seconds(540), lead: 0.8, masters: 1, heavy: 1, siege: 1,
-    army: 60, lean: 0.5, first: seconds(480), rest: seconds(60), force: 450, mercy: 4, match: 1.2, odds: 1.1, patience: seconds(180), settle: 0.4, wary: 0.7, nerve: 0.55,
+    tech: 12, techAt: seconds(600), lead: 0.8, masters: 1, heavy: 1, siege: 1,
+    army: 60, lean: 0.5, first: seconds(540), rest: seconds(75), force: 450, mercy: 4, match: 1.2, odds: 1.1, patience: seconds(180), settle: 0.4, wary: 0.7, nerve: 0.55,
     prongs: 1, raids: 1, guard: 0.25,
     scouts: 1, radars: 1, jammers: 0, murks: 0,
-    vents: 1, ventsAt: seconds(270), squad: 180, giants: 1, giantFrom: 28, synths: 1,
+    vents: 1, ventsAt: seconds(420), squad: 180, giants: 1, giantFrom: 40, synths: 1,
     shy: 170, surge: 110,
   },
   hard: {
     look: 12, hands: 2, queue: 2,
     builders: 8, yards: 9, digs: 40, claim: 0.65, guns: 2, posts: false, savvy: true,
     tech: 24, techAt: seconds(240), lead: 1.2, masters: 3, heavy: 1, siege: 2,
-    army: 90, lean: 1, first: seconds(360), rest: seconds(15), force: 500, mercy: 0, match: 0, odds: 1.4, patience: seconds(180), settle: 0.5, wary: 1, nerve: 1.1,
+    army: 90, lean: 1, first: seconds(420), rest: seconds(15), force: 500, mercy: 0, match: 0, odds: 1.4, patience: seconds(180), settle: 0.5, wary: 1, nerve: 1.1,
     prongs: 2, raids: 1, guard: 0.1,
     scouts: 1, radars: 2, jammers: 1, murks: 1,
-    vents: 1, ventsAt: seconds(180), squad: 200, giants: 1, giantFrom: 28, synths: 2,
+    vents: 1, ventsAt: seconds(180), squad: 200, giants: 1, giantFrom: 50, synths: 2,
     shy: 130, surge: 90,
   },
 });

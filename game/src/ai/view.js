@@ -11,7 +11,7 @@ import { defOf, finished, footprintDist2 } from '../sim/common.js';
 import { MARK } from './intel.js';
 
 const GUN_WORTH = 1.6;     // a turret holds off this many times its price (measured: see AGAINST in levels.js)
-export const EDGE = { slab: 1.5, millstone: 1.75, steeplejack: 2.4, carousel: 2.15 }; // and these are worth more than they cost, against a mix of tech level 1 (measured the same way)
+export const EDGE = { slab: 1.5, millstone: 1.75, steeplejack: 2.4, carousel: 2.25 }; // and these are worth more than they cost, against a mix of tech level 1 (measured the same way)
 const PRIME_WORTH = 1500;  // what a Prime counts for in a fight, running and with its Surge Shot (measured: it beats 1360 Alloy of units, not 1700)
 const BAND = 320;          // enemies this close to each other are one band
 const COMING = 15;         // a band that gets nearer by this much a second is on its way

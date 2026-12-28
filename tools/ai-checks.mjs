@@ -193,8 +193,9 @@ function idleChecks(check, games) {
       const s = g.sides[team];
       for (const k of Object.keys(tally)) tally[k] += g.tally[team][k];
       // Everybody gets a while to build in peace.
-      const early = s.attacks.find((a) => a.kind !== 'scout' && a.at < SKILL[level].first);
-      check(!early, `${level}, side ${'AB'[team]}, seed ${g.seed}: ${early?.kind} at ${clock(early?.at ?? 0)}, before ${clock(SKILL[level].first)}`);
+      const early = s.attacks.find((a) => a.kind !== 'scout' && a.at < (a.kind === 'vent' ? SKILL[level].ventsAt : SKILL[level].first));
+      check(!early, `${level}, side ${'AB'[team]}, seed ${g.seed}: ${early?.kind} at ${clock(early?.at ?? 0)}, too early`);
+      check(!s.attacks.some((a) => a.kind === 'vent') || SKILL[level].vents > 0, `${level}, side ${'AB'[team]}, seed ${g.seed}: a squad went to a vent`);
       // Easy's first few attacks are small, and each at most 40% bigger than the last, give or take a unit. Its army would
       // be a massacre for somebody's first game.
       if (level === 'easy') {

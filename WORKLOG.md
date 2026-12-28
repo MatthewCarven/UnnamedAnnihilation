@@ -325,3 +325,21 @@
 - Start page: with one more choice it no longer fitted a window 640 high. It does now, closer together. The Controls page has a note on seeing.
 - Browser: panels, circles, the placing ghost, no-Power signs, a building remembered after it was gone, a whole game against Hard with the fog lifting at the end, and a game without fog. Not
   heard, and not seen at real speed.
+
+## 2026-12-28 — M5 step 3: Isotope and the first giants
+
+- `docs/m5-step3.md` has the rules, how it's built and what was measured. The first two units of tech level 3 came along, because nothing before them costs any
+  Isotope and it would only have piled up.
+- Matthew asked for 1,000 more Alloy and Power to start with. Everybody has 2,000 of each now, and room for 2,500.
+- Prices took the most time. At 2,400 Alloy for a Steeplejack and 2,600 for the Crucible, a computer that went for giants lost 19 of 30 to itself without: it skipped a whole
+  army for them. Now they're cheaper in Alloy (1,900, and 1,800 for the Crucible) and dearer in Isotope (500), which is what they should be paid in.
+- The Carousel was barely worth its price: no splash, so it shot down a crowd one at a time. Its rounds burst now, over 32 units. The Steeplejack's splash went from 60 to 45.
+- What was wrong with the opponent, in the order it came out: its attacks arrived without the giant, counting heads instead of what they were worth; and it began a Crucible long
+  before there was Isotope for anything out of it.
+- Small squads round the vents cost it nothing: Normal with them won 19 of 30 against itself without, Hard 15 of 30.
+- The biggest mistake of all: it sent its only Advanced Builder to the middle of the map for a Tap, before it had made a single Deep Extractor. With those first, going for giants went from
+  7 to 16 to 13 to 10 on medium maps.
+- Matthew played along, found Normal "insanely difficult" and asked for nothing to get harder for now. Both levels measured against what they were before the step, and eased: `docs/m5-step3.md` has the numbers.
+- Side A won 39 of 60 between two Hards at one point, with the old code too. Over the games since then it was even: chance.
+- Browser: the Crucible, both giants walking and firing, vents and who holds them, the third tab, the third box at the top at 1024×768. Two texts lay over each other in the build panel;
+  fixed. Hard against somebody who stands still, to 21 minutes, on a medium map. No console errors. Not heard, and not seen at real speed.
