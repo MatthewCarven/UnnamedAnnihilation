@@ -9,7 +9,8 @@
 //   node tools/breed.mjs numbers --out breeding/a.jsonl              the middle of the stock, as JSON: levels.js's own numbers, and a temperament
 //   node tools/breed.mjs test --who a.json --foe hard --seeds 9001-9060 --sizes small,medium --out breeding/tests.jsonl
 //                                                                    one set of numbers against another (a file, a level, or a level with changes as in
-//                                                                    match.mjs) on seeds of its own, both ways round. It goes on where it was, too
+//                                                                    match.mjs) on seeds of its own, each seed twice, once from either side: some maps
+//                                                                    are better for one side, whoever plays it. It goes on where it was, too
 //
 // How it breeds. The stock is a middle (a value for each of GENES) and a pool of openings. A child takes every value from
 // somewhere round the middle, all of them at once, and an opening from the pool. Two children play. From who won, and in what they
@@ -432,16 +433,16 @@ const load = (who) => (who.endsWith('.json') ? JSON.parse(fs.readFileSync(who, '
 
 async function test({ out, who, foe, seeds: [from, to], sizes, jobs, minutes, name }) {
   const a = load(who), b = load(foe), rules = rulesHash(), key = hashString(JSON.stringify([a, b, rules, minutes])), write = appender(out), games = [];
-  const done = new Map(readLines(out).filter((l) => l.key === key).map((l) => [`${l.size} ${l.seed}`, l]));
-  for (const size of sizes) for (let seed = from; seed <= to; seed++) if (!done.has(`${size} ${seed}`)) games.push({ size, seed });
+  const idOf = (l) => `${l.size} ${l.seed} ${l.side ?? 1 - (l.seed % 2)}`, done = new Map(readLines(out).filter((l) => l.key === key).map((l) => [idOf(l), l]));
+  for (const size of sizes) for (let seed = from; seed <= to; seed++) for (const side of [0, 1]) if (!done.has(idOf({ size, seed, side }))) games.push({ size, seed, side });
   games.sort((p, q) => (p.size < q.size ? -1 : p.size > q.size ? 1 : p.seed - q.seed)); // the long ones first: medium, then small
   await keepBusy(Math.min(jobs, Math.max(1, games.length)), () => {
     const g = games.shift();
-    return g ? { tag: g, job: { ...g, minutes, who: g.seed % 2 ? [a, b] : [b, a] } } : null;
+    return g ? { tag: g, job: { size: g.size, seed: g.seed, minutes, who: g.side ? [b, a] : [a, b] } } : null;
   }, (tag, result) => {
-    const line = { is: 'test', key, name: name ?? path.basename(who), foe: path.basename(foe), ...tag, won: tag.seed % 2 ? result.y : 1 - result.y, over: result.over, tick: result.tick };
+    const line = { is: 'test', key, name: name ?? path.basename(who), foe: path.basename(foe), ...tag, won: tag.side ? 1 - result.y : result.y, over: result.over, tick: result.tick };
     write(line);
-    done.set(`${tag.size} ${tag.seed}`, line);
+    done.set(idOf(line), line);
   });
   const all = [...done.values()].filter((l) => sizes.includes(l.size) && l.seed >= from && l.seed <= to);
   const say = (list) => `${list.filter((l) => l.over).reduce((x, l) => x + l.won, 0)} of ${list.length}${list.some((l) => !l.over) ? ` (${list.filter((l) => !l.over).length} without an end)` : ''}, median length ${clock(median(list.map((l) => l.tick)))}`;
