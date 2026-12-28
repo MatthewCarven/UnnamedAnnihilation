@@ -432,3 +432,12 @@
 - Checks: all eleven parts pass, and `ai` by itself, which now times Full Spin as well. The two time limits are passed on the bigger maps for the first time: a think takes 0.113 ms on Hard and 0.106 on Full Spin (0.15 and 0.225 allowed), and one in 10,000 over 8.9 ms on
   both (12 allowed).
 - Nobody has played against it yet.
+
+## 2026-12-29 — A calmer start against Full Spin
+
+- Matthew wanted a better start for the person: "I don't have my first offensive unit until about the 5 minute mark", and Full Spin's first attack was there from about 5:25. Holding it still for a while was out ("directly cheating").
+- Tried 500 and 1000 more Alloy and Power, with the same for the opponent after two minutes: a stand-in with slow hands has its first fighter no sooner. A small finished base helps a lot, but Matthew chose the simplest: the first attack at seven minutes (`first` in `levels.js`), like Hard's.
+- It wins 113 of 120 against Hard where it won 118 of the same games before, and 60 of 60 against Normal. It has more fighters by the time it comes: 51 for 35 on small maps, 43 for 40 on medium ones.
+- One check in `ai` failed at first: Full Spin's store was full for 139 s, on a large map with an army to start with and nobody to fight. It was 91 s with the first attack as bred, and 100 are allowed. Now it has to wait for minute seven, on fewer factories than Hard's. Against Hard it's 30 s at most in four such games, so only that case, with nobody to fight, has a wider limit (160).
+- Checks: all eleven parts pass, and `ai`. In one run of two its time limit for a rare slow think was missed (13.6 ms for 12) with the computer busy; by itself that part passed three times of three, at 8.9 to 9.5 ms.
+- For next time: `breed.mjs test` calls games off after 35 minutes unless told `--minutes 60`. Four of these had to be played again to the end.

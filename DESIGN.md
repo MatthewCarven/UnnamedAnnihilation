@@ -424,12 +424,15 @@ their code yet.
   (about 20, 28 and 36), three Rift vents and a geothermal vent as near to each base as it was. So there's room between the sides, deposits are further apart, and each is worth more. The Skybreaker and the
   Skywheel reach half as far again, so that they still go from base to base on every small map (Claude). The same map number gives another map than before.
 
-- **2026-12-28 — A fourth level, Full Spin** (Matthew's name), above Hard. Its numbers were bred, not chosen: 3,000 games between opponents, the best kept each time. It attacks from about minute five, builds no turrets
+- **2026-12-28 — A fourth level, Full Spin** (Matthew's name), above Hard. Its numbers were bred, not chosen: 3,000 games between opponents, the best kept each time. It builds no turrets
   and no radar, and makes mostly Anvils. Easy, Normal and Hard stay as they are, and Easy is still what a first game gets. `docs/bred.md` has what wins and what was measured.
+
+- **2026-12-29 — Full Spin's first attack waits until minute seven** (Matthew), as Hard's does. It was bred to leave from minute two, and was at the door before a person had more than a fighter or two. It builds from the first
+  second as before: Matthew didn't want it held back, as that would be cheating. It still beats Hard in 113 of 120.
 
 ### The opponent's levels with Full Spin
 
-In the fog, on today's bigger maps, each map from both sides, on maps nothing was tuned on. More in `docs/bred.md`.
+In the fog, on today's bigger maps, each map from both sides, on maps nothing was tuned on. With its first attack as bred, from 2:08; from 7:00 it wins 57 of 60 and 56 of 60 against Hard. More in `docs/bred.md`.
 
 | | Games | Result | Median length |
 |---|---|---|---|

@@ -209,8 +209,9 @@ function idleChecks(check, games) {
       }
       if (level !== 'easy') attacks.push(...s.attacks.filter((a) => a.kind === 'attack' && a.close >= 0));
       for (const [k, most] of Object.entries(MOST)) {
-        // Easy takes its time over everything: twice as long.
-        const limit = most * (level === 'easy' ? 2 : 1);
+        // Easy takes its time over everything: twice as long. And Full Spin spends less on factories: with an army to start with and
+        // nobody to fight, its store can stay full for two minutes and a half. Against Hard it's never more than half a minute.
+        const alone = level === 'spin' && k === 'full' && !g.levels[1 - team], limit = most * (level === 'easy' ? 2 : alone ? 1.6 : 1);
         check(s[k] <= limit, `${level}, side ${'AB'[team]}, seed ${g.seed} ${g.size} ${g.start} against ${g.levels[1 - team] ?? 'nobody'}: ${SAYS[k]} for ${s[k]} s`);
         worst[k] = Math.max(worst[k] ?? 0, s[k]);
       }
