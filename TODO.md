@@ -40,7 +40,7 @@
   - [x] Step 2 (2026-12-28), **Sunfall Silo and Parasol** (`docs/m6-step2.md`): a missile that takes minutes to make and is launched by hand, a countdown for whoever it's coming at, and what shoots it down
   - [x] Step 3 (2026-12-28), **an opponent that uses and answers all of it** (`docs/m6-step3.md`): it walks out from under Sunfalls, launches its own, and builds Skybreakers, Groundswells, Bell Jars and Parasols. No harder for it; Easy does none of it
 - [x] **Breed a better Hard** (Matthew, 2026-12-24; done 2026-12-29): `tools/breed.mjs`, and a level of its own above Hard, Full Spin. It beats Hard 117 to 3 on small maps and 116 to 4 on medium ones (`docs/bred.md`). Merged 2026-12-29
-- [ ] Matthew: play Full Spin. It has only met other computers. It has no turrets and no radar, so there may be an easy way round it. Its first attack comes from minute seven on now: is that a gentle enough start? If not, a small finished base for the player alone is the next thing to try (`docs/bred.md`)
+- [ ] Matthew: play Full Spin. It has only met other computers. It has no turrets and no radar, so there may be an easy way round it. Its first attack comes from minute seven on now, and the player gets two extra builders: is that a gentle enough start? If not, a small finished base for the player alone is the next thing to try (`docs/bred.md`)
 - [ ] M7 Polish and release
 
 

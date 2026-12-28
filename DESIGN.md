@@ -430,6 +430,9 @@ their code yet.
 - **2026-12-29 — Full Spin's first attack waits until minute seven** (Matthew), as Hard's does. It was bred to leave from minute two, and was at the door before a person had more than a fighter or two. It builds from the first
   second as before: Matthew didn't want it held back, as that would be cheating. It still beats Hard in 113 of 120.
 
+- **2026-12-29 — Two extra builders for whoever plays Full Spin** (Matthew): a Builder Bot and a Builder Rover beside the Prime from the first second, for the player and not for it. The start page says so. The opponent
+  gets nothing for free at any level; what it has over a person is being everywhere at once, and this is for that. With the same help Hard wins about 3 games in 10 against it, and 1 in 17 without.
+
 ### The opponent's levels with Full Spin
 
 In the fog, on today's bigger maps, each map from both sides, on maps nothing was tuned on. With its first attack as bred, from 2:08; from 7:00 it wins 57 of 60 and 56 of 60 against Hard. More in `docs/bred.md`.

@@ -27,7 +27,7 @@ import { gameMenu, resultPage } from './ui/gamePages.js';
 import { Hud, primeOf, SPEEDS, speedText } from './ui/hud.js';
 import { DRAG_PX, Input, shield } from './ui/input.js';
 import { StartPage, fitTitle, titleBlock } from './ui/menu.js';
-import { TITLE, addressOf, choices, randomSeed, readAddress } from './ui/options.js';
+import { TITLE, addressOf, choices, helpAgainst, randomSeed, readAddress } from './ui/options.js';
 import { Pages, calm } from './ui/pages.js';
 import { Panel, surgeText } from './ui/panel.js';
 import { Placing, plannedBuilds } from './ui/placing.js';
@@ -147,9 +147,10 @@ async function startGame(want) {
   await nextPaint();
   if (mine !== loads) return;
 
-  const t0 = performance.now(), against = want.foe !== 'none';
+  const t0 = performance.now(), against = want.foe !== 'none', extras = [];
+  extras[PLAYER_TEAM] = helpAgainst(want.foe);
   const next = new World({
-    seed: want.seed, size: MAP_SIZES[want.size], startingForces: want.start, bases: want.start === 'army' ? [0, 1] : [], victory: against ? 'prime' : null,
+    seed: want.seed, size: MAP_SIZES[want.size], startingForces: want.start, bases: want.start === 'army' ? [0, 1] : [], extras, victory: against ? 'prime' : null,
     fog: want.fog !== 'off',
   });
   const t1 = performance.now();
@@ -195,7 +196,7 @@ function begin() {
   acc = 0;
   last = performance.now();
   ready = true;
-  if (foe) say('Destroy their Prime to win. Keep yours alive', 6000);
+  if (foe) say(`Destroy their Prime to win. Keep yours alive${helpAgainst(game.foe).length ? '. Two extra builders are here to help' : ''}`, 6000);
 }
 
 /** The start page, with whatever was chosen last. */

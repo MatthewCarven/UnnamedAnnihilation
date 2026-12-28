@@ -441,3 +441,10 @@
 - One check in `ai` failed at first: Full Spin's store was full for 139 s, on a large map with an army to start with and nobody to fight. It was 91 s with the first attack as bred, and 100 are allowed. Now it has to wait for minute seven, on fewer factories than Hard's. Against Hard it's 30 s at most in four such games, so only that case, with nobody to fight, has a wider limit (160).
 - Checks: all eleven parts pass, and `ai`. In one run of two its time limit for a rare slow think was missed (13.6 ms for 12) with the computer busy; by itself that part passed three times of three, at 8.9 to 9.5 ms.
 - For next time: `breed.mjs test` calls games off after 35 minutes unless told `--minutes 60`. Four of these had to be played again to the end.
+
+## 2026-12-29 — Two extra builders against Full Spin
+
+- Matthew's idea: whoever plays Full Spin starts with two builders of tech level 1, and the start page says so ("Bred from thousands of games. You get two extra builders"). One of each: a Builder Bot, which gets up steeper slopes, and a Builder Rover, which works faster.
+- `help` on the level in `LEVELS`, `extras` in `new World()`. With an army and base to start with they come on top. Restarting and links to a game keep them, as they go by the opponent.
+- What they're worth is in `docs/bred.md`: about twice the fighters at 5:30 or better, and Hard with the same help wins about 3 games in 10 against Full Spin.
+- Checks: a new one in `end` (18 starts: two for the player, none for the other side, none against other levels, nobody in a building, both can walk off). All eleven parts pass. `ai` wasn't run again: five games of all four levels come out the same to the last checksum as before.

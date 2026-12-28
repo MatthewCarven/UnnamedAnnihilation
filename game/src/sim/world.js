@@ -76,15 +76,19 @@ const STARTING_FORCES = {
   ],
 };
 
+// Where a side's extra units stand (`extras`), out of the way of either of those.
+const EXTRAS_AT = [[-8, -56], [-8, 56]];
+
 export class World {
   /**
    * map: a ready-made map instead of a generated one. combat: false leaves every
    * gun cold (movement tests). bases: teams that start with a small finished base.
    * startingForces: 'army', 'prime' (just that) or false; true is an army.
+   * extras: by team, up to two types of units it starts with on top of that: [['builderBot', 'builderRover']] gives team 0 those.
    * victory: 'prime' and the side that loses its Prime has lost; null and it never ends.
    * fog: each side only sees what's in its sight (sight.js); without it, everybody sees everything.
    */
-  constructor({ seed = 1, size = 192, startingForces = 'army', map = null, combat = true, bases = [], victory = null, fog = false } = {}) {
+  constructor({ seed = 1, size = 192, startingForces = 'army', map = null, combat = true, bases = [], extras = [], victory = null, fog = false } = {}) {
     this.seed = seed >>> 0;
     this.map = map ?? generateMap({ seed: this.seed, size });
     this.mapSum = mapChecksum(this.map);
@@ -125,19 +129,25 @@ export class World {
     this.seq = 0;
 
     if (startingForces) this.map.starts.forEach((_, team) => this.spawnStartingForce(team, startingForces === true ? 'army' : startingForces));
+    extras.forEach((types, team) => this.spawnAround(team, types.map((type, k) => [type, ...EXTRAS_AT[k]])));
     for (const team of bases) this.plots.startingBase(team);
     this.economy.countRoom();
     this.sight.step();
   }
 
   spawnStartingForce(team, force) {
+    this.spawnAround(team, STARTING_FORCES[force]);
+  }
+
+  /** Units round a team's start, facing the middle of the map: [type, forward, to the right] each. */
+  spawnAround(team, units) {
     const s = this.map.starts[team];
     let fx = this.map.worldW / 2 - s.x, fy = this.map.worldH / 2 - s.y;
     const len = Math.sqrt(fx * fx + fy * fy) || 1;
     fx /= len;
     fy /= len;
     const angle = atan2(fy, fx);
-    for (const [type, fwd, right] of STARTING_FORCES[force]) {
+    for (const [type, fwd, right] of units) {
       this.spawnUnit(type, team, s.x + fx * fwd - fy * right, s.y + fy * fwd + fx * right, angle);
     }
   }

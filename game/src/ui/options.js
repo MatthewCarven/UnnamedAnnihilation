@@ -38,6 +38,9 @@ const SEED_LENGTH = 40;          // the longest seed anybody can type
 
 export const nameOf = (list, key) => list.find((o) => o.key === key)?.name ?? '';
 
+/** The units the player gets on top of the rest, against that opponent. */
+export const helpAgainst = (foe) => FOES.find((o) => o.key === foe)?.help ?? [];
+
 /** The size, opponent, start and fog in `from`, each the usual one if it makes no sense. */
 export function choices(from) {
   const out = {};

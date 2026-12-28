@@ -39,6 +39,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
     then `think()` once before every `world.step()`. It acts only through `world.submit`, for its own side, and gets nothing for free.
     Its parts read `mind.world`, the world as its side knows it. `late.js` is what Isotope goes on and what answers the enemy's; `ducking.js` gets everybody out from under a Sunfall, and every order goes past its `allow`. `opponent.js` lists the other files at its top. How a level plays is numbers in `levels.js`, each explained there; start with those.
     `spin` is Full Spin, the level above Hard: its numbers were bred, not chosen (`docs/bred.md`), and it has temperaments of its own (`tempersOf(level)`).
+    Against it the player starts with two extra builders: `help` in `LEVELS`, handed to the world as `extras` (by team) by `main.js`. Games between opponents don't have them.
   - `src/render/`: drawing. `terrainPaint.js` stays DOM-free so Node can use it.
     `units.js` is the unit artwork (hull and turret apart), `buildings.js` the building
     artwork, `wrecks.js` wrecks and rubble (baked), their outlines, circles and labels,

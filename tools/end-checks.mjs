@@ -3,7 +3,9 @@
 
 import { World } from '../game/src/sim/world.js';
 import { MAP_SIZES, TICK_RATE } from '../game/src/sim/constants.js';
+import { BUILDING_DEFS, UNIT_DEFS } from '../game/src/sim/defs.js';
 import { Rng } from '../game/src/sim/rng.js';
+import { FOES, helpAgainst } from '../game/src/ui/options.js';
 import { MID, run } from './combat-checks.mjs';
 import { close, events, headStart, play, until, WIDE } from './t1-checks.mjs';
 
@@ -14,6 +16,7 @@ const kill = (o) => { o.dmgIn += o.hp; };
 
 export function endChecks(check) {
   startChecks(check);
+  helpChecks(check);
   winChecks(check);
   fallChecks(check);
   resignChecks(check);
@@ -33,6 +36,34 @@ function startChecks(check) {
     counts[force] = n;
   }
   console.log(`start  ${counts.prime} unit each with a Prime only, ${counts.army} with an army, mirrored`);
+}
+
+// --- Two builders more for the player, against Full Spin alone. ---
+function helpChecks(check) {
+  const helped = FOES.filter((o) => helpAgainst(o.key).length).map((o) => o.key), help = helpAgainst('spin');
+  check(helped.join() === 'spin', `extra units against ${helped.join(', ') || 'nobody'}, not just Full Spin`);
+  check(help.length === 2 && help.every((t) => UNIT_DEFS[t]?.builds?.includes('botYard')), `the help isn't two builders of tech level 1: ${help.join(', ')}`);
+  let games = 0;
+  for (const size of Object.values(MAP_SIZES)) {
+    for (const start of ['prime', 'army']) {
+      for (let seed = 1; seed <= 3; seed++, games++) {
+        const make = (more) => new World({ seed, size, startingForces: start, bases: start === 'army' ? [0, 1] : [], victory: 'prime', fog: true, ...more });
+        const w = make({ extras: [help] }), bare = make(), tag = `help, seed ${seed}, ${size} tiles, ${start}`;
+        const types = (list) => list.map((o) => o.type).sort().join();
+        check(types(of(w, 1)) === types(of(bare, 1)), `${tag}: the other side starts with something else`);
+        check(types(w.buildings) === types(bare.buildings), `${tag}: the starting base isn't what it was`);
+        const two = w.entities.filter((u) => u.team === 0 && help.includes(u.type));
+        check(two.length === 2 && w.entities.length === bare.entities.length + 2, `${tag}: ${two.length} extra builders`);
+        check(!w.buildings.some((b) => w.plots.unitsOn(b.tx, b.ty, BUILDING_DEFS[b.type].w, BUILDING_DEFS[b.type].h).length), `${tag}: somebody stands in a building`);
+        // They can get to work: some way towards the middle of the map, together.
+        const s = w.map.starts[0], from = two.map((u) => [u.x, u.y]);
+        w.submit({ type: 'move', team: 0, ids: two.map((u) => u.id), x: s.x + (w.map.worldW / 2 - s.x) * 0.15, y: s.y + (w.map.worldH / 2 - s.y) * 0.15 });
+        run(w, 100);
+        check(two.every((u, k) => (u.x - from[k][0]) ** 2 + (u.y - from[k][1]) ** 2 > 40 * 40), `${tag}: an extra builder couldn't walk away`);
+      }
+    }
+  }
+  console.log(`help   a ${help.map((t) => UNIT_DEFS[t].name).join(' and a ')} more for the player against Full Spin, and nothing against anybody else: ${games} starts`);
 }
 
 // --- Who has won, and when. ---

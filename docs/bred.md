@@ -58,6 +58,9 @@ It costs it little. The same 120 maps and sides against Hard, 60 small and 60 me
 What else was tried for a gentler start: 500 or 1000 more Alloy and Power for the person, and the same for Full Spin two minutes later, made no difference to when a slow player's first fighter came (3.6 minutes) or how many there were at 5:30 (one):
 the start is short of hands and building time, not of supplies. A small finished base for the person alone had 18 by then, and with it Hard beat Full Spin, with its first attack as bred, in 11 of 12.
 
+**Two builders for the person** (Matthew, 2026-12-29): a Builder Bot and a Builder Rover from the start, on small maps and with the first attack at 7:00. Fighters at 5:30, for stand-ins of three speeds:
+Hard itself 22 where it had 11, a slow one 15 for 7, a very slow one 7 for 2. Hard with that help won 7½ of 24 against Full Spin (one had no end after 35 minutes); without, 7 of 120. The tables above are without.
+
 **What each habit is worth.** The bred numbers with one group put back to Hard's, against the bred numbers: 160 games each, small maps. 50% means it makes no difference; give or take 4.
 
 | Back to Hard's | Wins | |
