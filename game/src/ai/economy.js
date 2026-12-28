@@ -104,9 +104,11 @@ export class Economy {
     this.poor = e.alloy < 60;
     // Is Power what holds everything up?
     this.dark = e.power < 0.1 * e.powerMax && e.powerShare < 0.95;
-    // Our buildings of a type, and those a builder is on the way to put up. The dearest as of now, not of the last look: one begun since then would be begun twice.
-    this.has = { ...this.mind.view.count };
-    for (const type of DEAREST) this.has[type] = w.buildings.filter((b) => b.team === team && b.type === type).length;
+    // Our buildings of a type, and those a builder is on the way to put up. As of now, or of the last look: then one begun since would be begun twice, so the dearest are always counted as of now.
+    this.has = this.mind.skill.counts ? {} : { ...this.mind.view.count };
+    if (this.mind.skill.counts) {
+      for (const b of w.buildings) if (b.team === team) this.has[b.type] = (this.has[b.type] ?? 0) + 1;
+    } else for (const type of DEAREST) this.has[type] = w.buildings.filter((b) => b.team === team && b.type === type).length;
     for (const u of me.builders) if (u.orders[0]?.kind === 'build') this.has[u.orders[0].building] = (this.has[u.orders[0].building] ?? 0) + 1;
     this.digs = (this.has.extractor ?? 0) + (this.has.deepExtractor ?? 0);
     this.masters = me.builders.some(advanced);
@@ -286,7 +288,7 @@ export class Economy {
 
   powerWants() {
     const e = this.stock, { savvy } = this.mind.skill;
-    let urgency = 200 * (1.12 - this.income.power / this.needPower);
+    let urgency = 200 * (this.mind.skill.spark - this.income.power / this.needPower);
     if (this.dark) urgency += 25;
     else if (e.power > 0.8 * e.powerMax) urgency -= 50; // more than we can use as it is
     urgency = Math.min(92, urgency);
@@ -321,7 +323,7 @@ export class Economy {
   /** How many factories the income feeds, on top of what goes into the base. */
   yardsWanted() {
     const { skill } = this.mind;
-    return Math.min(Math.floor(skill.yards * this.greed()), Math.max(1, Math.floor((this.income.alloy * 0.85 - this.heavies() * HEAVY_EATS - (this.has.crucible ?? 0) * GIANT_EATS - (this.has.sunfallSilo ?? 0) * SILO_EATS) / YARD_EATS + (this.rich ? 1 + this.stock.alloy / PILE : 0))));
+    return Math.min(Math.floor(skill.yards * this.greed()), Math.max(1, Math.floor((this.income.alloy * skill.spend - this.heavies() * HEAVY_EATS - (this.has.crucible ?? 0) * GIANT_EATS - (this.has.sunfallSilo ?? 0) * SILO_EATS) / YARD_EATS + (this.rich ? 1 + this.stock.alloy / PILE : 0))));
   }
 
   yardWants() {
@@ -566,7 +568,7 @@ export class Economy {
 
   /** How many builders there is work for, apart from the Prime. */
   buildersWanted() {
-    const { skill } = this.mind, work = 1 + this.freeDeposits().length / 2.5 + this.income.alloy / 9;
+    const { skill } = this.mind, work = 1 + this.freeDeposits().length / 2.5 + this.income.alloy / skill.crew;
     return Math.min(skill.builders, Math.max(1, Math.round(work)));
   }
 

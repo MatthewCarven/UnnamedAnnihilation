@@ -51,16 +51,18 @@ const SURVEY = 3 * TICK_RATE;       // between looks at what changes slowly
 const SCARED = 360;                 // a builder runs from fighters this near
 
 export class Opponent {
-  /** tweak: numbers of levels.js to play with instead of the level's own, for trying things out (tools/match.mjs). */
+  /** tweak: numbers of levels.js to play with instead of the level's own, and a `temper`, for trying things out (tools/match.mjs, tools/breed.mjs). */
   constructor(world, team, level = 'normal', tweak = null) {
     this.real = world;         // never read: see `world`
     this.team = team;
     this.level = level;
     const skill = SKILL[level] ?? SKILL.normal;
-    this.skill = tweak ? { ...skill, ...tweak } : skill;
+    const { temper = null, ...numbers } = tweak ?? {};
+    this.skill = tweak ? { ...skill, ...numbers } : skill;
     const rank = LEVELS.findIndex((l) => l.key === level);
     this.rng = new Rng(hash2i(team + 1, rank + 2, world.seed ^ 0x3a7e51c9));
     this.temper = this.rng.pick(TEMPERS);
+    if (temper) this.temper = temper;
 
     this.chores = [];
     this.outbox = [];          // orders waiting for a tick of their own

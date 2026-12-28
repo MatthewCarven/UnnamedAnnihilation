@@ -17,6 +17,10 @@ const seconds = (s) => s * TICK_RATE;
 //   digs      most Extractors on a small map; more on a bigger one
 //   claim     how far it goes for a deposit, as a share of the way to the enemy
 //   guns      turrets for the front of the base once its income is good; and `posts`: does it guard outlying Extractors too?
+//   crew      Alloy a second that calls for one more builder, on top of those there's something to dig for
+//   spend     share of its Alloy that goes to factories of tech level 1, as far as `yards` lets it
+//   spark     how much Power it wants, for each it needs
+//   counts    1: it counts its buildings as they are when it hands out a job. 0: as they were at its last look, so now and then it begins one twice
 //   savvy     reads the wind, uses the geothermal vent and the neighbour bonus, and puts Alloy it has no other use for into tech level 2
 //   tech      goes for tech level 2 once this much Alloy comes in a second, but not before `techAt`,
 //             and only while its army is worth this share of the enemy's: `lead`. Sooner costs Hard more games against
@@ -30,7 +34,7 @@ const seconds = (s) => s * TICK_RATE;
 //   army      most fighting units
 //   lean      how far it builds what beats the enemy's units (0: not at all)
 //   first     no attack or raid before this, `rest` between two attacks
-//   force     the least it attacks with (Alloy's worth); each wave after that is 40% bigger than the last
+//   force     the least it attacks with (Alloy's worth); each wave after that is `swell` times the last
 //   mercy     so many attacks are just that big, and come by the clock, whatever they'll meet. Then it presses: it sends all it
 //             can spare, and more after it, and goes for the Prime with everybody once the enemy's army is broken
 //   match     and it presses sooner against an army this many times its own
@@ -52,8 +56,9 @@ export const SKILL = Object.freeze({
   easy: {
     look: 60, hands: 1, queue: 1,
     builders: 2, yards: 2, digs: 4, claim: 0.4, guns: 2, posts: false, savvy: false,
+    crew: 9, spend: 0.85, spark: 1.12, counts: 0,
     tech: 13, techAt: seconds(1500), lead: 0.5, masters: 1, heavy: 1, siege: 0,
-    army: 30, lean: 0, first: seconds(720), rest: seconds(120), force: 200, mercy: 5, match: Infinity, odds: 0.9, patience: seconds(150), settle: 0, wary: 0.3, nerve: 0.2,
+    army: 30, lean: 0, first: seconds(720), rest: seconds(120), force: 200, swell: 1.4, mercy: 5, match: Infinity, odds: 0.9, patience: seconds(150), settle: 0, wary: 0.3, nerve: 0.2,
     prongs: 1, raids: 0, guard: 0.6,
     scouts: 0, radars: 0, jammers: 0, murks: 0,
     vents: 0, ventsAt: 0, squad: 0, giants: 0, giantFrom: 0, synths: 0, skies: 0, silos: 0, jars: 0, parasols: 0, ducks: 0,
@@ -62,8 +67,9 @@ export const SKILL = Object.freeze({
   normal: {
     look: 40, hands: 1, queue: 1,
     builders: 4, yards: 4, digs: 6, claim: 0.5, guns: 4, posts: true, savvy: true,
+    crew: 9, spend: 0.85, spark: 1.12, counts: 0,
     tech: 12, techAt: seconds(600), lead: 0.8, masters: 1, heavy: 1, siege: 1,
-    army: 60, lean: 0.5, first: seconds(540), rest: seconds(75), force: 450, mercy: 4, match: 1.2, odds: 1.1, patience: seconds(180), settle: 0.4, wary: 0.7, nerve: 0.55,
+    army: 60, lean: 0.5, first: seconds(540), rest: seconds(75), force: 450, swell: 1.4, mercy: 4, match: 1.2, odds: 1.1, patience: seconds(180), settle: 0.4, wary: 0.7, nerve: 0.55,
     prongs: 1, raids: 1, guard: 0.25,
     scouts: 1, radars: 1, jammers: 0, murks: 0,
     vents: 1, ventsAt: seconds(420), squad: 180, giants: 1, giantFrom: 40, synths: 1, skies: 1, silos: 1, jars: 1, parasols: 1, ducks: 1,
@@ -72,8 +78,9 @@ export const SKILL = Object.freeze({
   hard: {
     look: 12, hands: 2, queue: 2,
     builders: 8, yards: 9, digs: 40, claim: 0.65, guns: 2, posts: false, savvy: true,
+    crew: 9, spend: 0.85, spark: 1.12, counts: 0,
     tech: 24, techAt: seconds(240), lead: 1.2, masters: 3, heavy: 1, siege: 2,
-    army: 90, lean: 1, first: seconds(420), rest: seconds(15), force: 500, mercy: 0, match: 0, odds: 1.4, patience: seconds(180), settle: 0.5, wary: 1, nerve: 1.1,
+    army: 90, lean: 1, first: seconds(420), rest: seconds(15), force: 500, swell: 1.4, mercy: 0, match: 0, odds: 1.4, patience: seconds(180), settle: 0.5, wary: 1, nerve: 1.1,
     prongs: 2, raids: 1, guard: 0.1,
     scouts: 1, radars: 2, jammers: 1, murks: 1,
     vents: 1, ventsAt: seconds(180), squad: 200, giants: 1, giantFrom: 50, synths: 2, skies: 1, silos: 1, jars: 2, parasols: 2, ducks: 1,

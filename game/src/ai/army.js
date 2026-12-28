@@ -27,7 +27,6 @@ const CRUSHING = 1.5;        // this much stronger than all the enemy has: finis
 const SECOND_WAVE = 0.3;     // reserves worth this share of an attack go after it
 const PRONGS_APART = 40 * TICK_RATE;
 const WAVES_APART = 30 * TICK_RATE;
-const WAVE_MORE = 1.4;       // each attack is this many times the one before
 const FITS = 1.25;           // a small attack is at most this many times what it should be
 const FULL = 0.8;            // with this share of all it may have, an army is as good as full
 const SCRATCHED = 0.4;       // below this share of its health a unit stays home
@@ -242,7 +241,7 @@ export class Army {
     this.groups.push(new Group(this, kind, picked, target, joins));
     if (kind !== 'attack' || joins) return;
     this.sent++;
-    this.wave = WAVE_MORE * Math.max(this.wave, sum);
+    this.wave = this.mind.skill.swell * Math.max(this.wave, sum);
     this.rested = this.world.tick + PRONGS_APART; // a second one, for those who can, some time after
   }
 
