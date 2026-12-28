@@ -33,10 +33,13 @@
 - [ ] M5 T2, in three steps
   - [x] Step 1 (2026-12-27), **tech level 2 and the big guns** (`docs/m5-step1.md`): Advanced Builders, the Heavy Motor Yard with Slab, Millstone, Highball and Drumroll, Limelight and Turnstile, Longreach and Downpour, Deep Extractor and Fusion Plant, orders for turrets, and an opponent that techs up
   - [x] Step 2 (2026-12-28), **fog, radar and jamming** (`docs/m5-step2.md`): sight, Radar Mast, Long-range Radar, Jammer Tower, Murk, the Advanced Bot Yard with the Needle, Volley, and an opponent that plays under fog
-  - [ ] Step 3, **Isotope**: Rift vents to capture and hold, Isotope Tap, Synthesizer, big storage. Nothing spends Isotope before T3, so this needs something that does
-- [ ] M6 T3 — Crucible, experimentals, superweapons, shields
+  - [x] Step 3 (2026-12-28), **Isotope and the first giants** (`docs/m5-step3.md`): Rift vents to capture and hold, Isotope Tap, Synthesizer, Vault; the Crucible with the Steeplejack and the Carousel; and an opponent that goes for all of it
+- [ ] M6 T3, the rest — Groundswell, Skybreaker and Skywheel, Sunfall Silo and Parasol, Bell Jar
 - [ ] **Breed a better Hard** (Matthew, 2026-12-24), once the units are finished: many computer games to find which combinations of units win, and numbers for `src/ai/levels.js` mutated and kept when they win. Matthew finds Hard next to unbeatable as it is, even slowed down, so the bred one may want to be a level of its own above it
 - [ ] M7 Polish and release
+
+- [ ] **Side A wins 6 games of 10 between two Hards** (39 to 21 on small maps, with step 2's code as well as step 3's). Both sides mirror each other, so something breaks ties one way:
+  the order they think in, or units are gone through in. Worth finding before the breeding
 
 ## Follow-ups from M1
 - [x] Buildings block tiles: flow fields and class grids are redone, and the cache goes by a grid version (M3 step 1)

@@ -565,8 +565,8 @@ export const AREA_MAX = 1500;
 export const BUILD_SLOPE = 0.35;
 
 /** What each side has to begin with, and the room it has before any storage is built. */
-export const START_STOCK = Object.freeze({ alloy: 1000, power: 1000, isotope: 0 });
-export const START_ROOM = Object.freeze({ alloy: 1500, power: 1500, isotope: 1000 });
+export const START_STOCK = Object.freeze({ alloy: 2000, power: 2000, isotope: 0 });
+export const START_ROOM = Object.freeze({ alloy: 2500, power: 2500, isotope: 1000 });
 
 /**
  * Rift vents (rifts.js): how near its middle units have to be to take one, for how long

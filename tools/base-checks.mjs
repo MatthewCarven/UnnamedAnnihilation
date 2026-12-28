@@ -1154,7 +1154,7 @@ function gameChecks(check) {
     return { w, sums };
   };
   const tally = [];
-  for (const seed of [77, 8]) {
+  for (const seed of [9, 8]) {
     const tag = `game seed ${seed}:`;
     let errors = 0;
     const bad = (w, msg) => { if (errors++ < 5) check(false, `${tag} ${msg} at tick ${w.tick}`); };

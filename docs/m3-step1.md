@@ -31,7 +31,7 @@ Work is in seconds for one Prime (work rate 1). Tiles are width × height.
 | Trooper | 50 | 400 | 10 |
 | Chatter | 70 | 560 | 14 |
 
-Each side starts with 1,000 of each and room for 1,500 of each. The Prime makes 1 Alloy
+Each side starts with 2,000 of each and room for 2,500 of each (1,000 and 1,500 until 2026-12-28). The Prime makes 1 Alloy
 and 10 Power a second, so nobody can get stuck for good. The Solar Array costs no Power
 for the same reason. Rubble holds a quarter of a building's Alloy, like the units' wrecks.
 

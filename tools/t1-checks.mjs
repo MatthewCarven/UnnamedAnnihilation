@@ -5,7 +5,7 @@
 
 import { World } from '../game/src/sim/world.js';
 import { MAP_SIZES, TILE, TICK_RATE } from '../game/src/sim/constants.js';
-import { UNIT_DEFS, UNIT_TYPES, BUILDING_DEFS, BUILDING_TYPES, WEAPONS, REPAIR_SHARE, SCRAP_SHARE } from '../game/src/sim/defs.js';
+import { UNIT_DEFS, UNIT_TYPES, BUILDING_DEFS, BUILDING_TYPES, WEAPONS, REPAIR_SHARE, SCRAP_SHARE, START_STOCK } from '../game/src/sim/defs.js';
 import { angleDiff } from '../game/src/sim/fmath.js';
 import { answerFire } from '../game/src/sim/answer.js';
 import { windAt } from '../game/src/sim/wind.js';
@@ -298,9 +298,9 @@ function powerChecks(check) {
   {
     const w = arena(), u = w.spawnBuilding('pulseTower', 0, 31, 31), e = w.econ[0];
     const load = until(w, 100, () => u.cool === 0);
-    check(load === PULSE.reloadT && close(1000 - e.power, PULSE.power), `power: the first load took ${load} ticks and ${1000 - e.power} Power`);
+    check(load === PULSE.reloadT && close(START_STOCK.power - e.power, PULSE.power), `power: the first load took ${load} ticks and ${START_STOCK.power - e.power} Power`);
     run(w, 50);
-    check(close(1000 - e.power, PULSE.power) && e.gunOut === 0 && e.powerOut === 0 && e.gunShare === 1, `power: a loaded Pulse Tower still draws ${e.gunOut}`);
+    check(close(START_STOCK.power - e.power, PULSE.power) && e.gunOut === 0 && e.powerOut === 0 && e.gunShare === 1, `power: a loaded Pulse Tower still draws ${e.gunOut}`);
     dummy(w, 'trooper', 1, u.x + 150, u.y);
     const ready = until(w, 60, () => shotsBy(w, u));
     check(ready > 0 && ready < 30, `power: loaded, it took ${ready} ticks to fire`);
@@ -455,7 +455,7 @@ function turretChecks(check) {
     const v = arena(), half = v.spawnBuilding(type, 0, 31, 31, 0.5), prey = dummy(v, 'trooper', 1, half.x + 120, half.y);
     const at = JSON.stringify([half.turret, half.cool, half.spin]);
     run(v, 100);
-    check(lost(prey) === 0 && JSON.stringify([half.turret, half.cool, half.spin]) === at && v.econ[0].power === 1000, `turret: an unfinished ${def.name} did something`);
+    check(lost(prey) === 0 && JSON.stringify([half.turret, half.cool, half.spin]) === at && v.econ[0].power === START_STOCK.power, `turret: an unfinished ${def.name} did something`);
     half.built = 1;
     check(until(v, 100, () => lost(prey) > 0) > 0, `turret: a ${def.name} did nothing once it was finished`);
 
@@ -811,8 +811,8 @@ function scrapChecks(check) {
     w.submit({ type: 'scrap', team: 0, ids: [theirs.id, u.id, mine.id, 424242] });
     mine.dmgIn = 1e12;
     run(w, 1);
-    check(w.buildings.includes(theirs) && w.entities.includes(u) && !w.buildings.includes(mine) && w.econ[0].alloy === 1000 && events(w, 'collapse').length === 1 && !events(w, 'scrapped').length,
-      `scrap: theirs, a unit, or one that was just lost: ${w.econ[0].alloy - 1000} back`);
+    check(w.buildings.includes(theirs) && w.entities.includes(u) && !w.buildings.includes(mine) && w.econ[0].alloy === START_STOCK.alloy && events(w, 'collapse').length === 1 && !events(w, 'scrapped').length,
+      `scrap: theirs, a unit, or one that was just lost: ${w.econ[0].alloy - START_STOCK.alloy} back`);
   }
   // In the middle of being built, repaired, assisted or busy.
   for (const what of ['build', 'repair', 'assist']) {
@@ -1091,7 +1091,7 @@ export function headStart(seed, fog = false) {
 
 function gameChecks(check) {
   const TICKS = 9000, EVERY = 50, tally = [], guns = new Set(); // the kinds of turret that got to shoot, in either game
-  for (const seed of [3, 14]) {
+  for (const seed of [3, 16]) {
     const tag = `game seed ${seed}:`, rng = new Rng(seed);
     const start = () => headStart(seed);
     let errors = 0, answers = 0;

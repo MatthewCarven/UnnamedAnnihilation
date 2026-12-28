@@ -396,6 +396,10 @@ their code yet.
 - **2026-12-28 — Fog is on unless you turn it off** (Claude, M5 step 2), and without it nobody can build radars and jammers.
 - **2026-12-28 — The opponent plays in the same fog** (Claude, M5 step 2). It reads nothing but what its own side knows; it sends scouts, remembers and guesses. Easy doesn't look about.
 
+- **2026-12-28 — Everybody starts with 2,000 Alloy and 2,000 Power** (Matthew), and room for 2,500 of each; it was 1,000 and 1,500. The first
+  factory comes no sooner, as that hangs on how fast the Prime builds, but nothing stalls after it: a Normal's first five fighters come 40 seconds
+  sooner, and at six minutes it has 16 where it had 12.
+
 ### The opponent's levels as of M5 step 2
 
 In the fog, computer against computer, on maps it wasn't tuned on.
