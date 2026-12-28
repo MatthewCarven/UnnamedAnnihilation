@@ -6,7 +6,8 @@
 //
 // `top` also gets a: { kick, phase, hot }. kick is 1 just after a shot and runs
 // down to 0 (recoil); phase is the angle rotary barrels have turned to; hot is a
-// rotary's heat, 0..1; arm is which of a giant's fired last. A giant's `hull` gets { stride }.
+// rotary's heat, 0..1; arm is which of a giant's fired last. A giant's `hull` gets { stride },
+// and one on tracks { run }: how far those have gone, in world units.
 
 const OUTLINE = 'rgba(10,12,16,0.9)';
 const TAU = Math.PI * 2;
@@ -833,6 +834,75 @@ export const UNIT_SHAPES = {
       g.fill();
     },
   },
+
+  /**
+   * Groundswell: a gun as long as a street on a deck slung between four sets of tracks, each of them
+   * as big as a tank. Over the nose three waves, one behind the other.
+   */
+  groundswell: {
+    hull(g, r, p, a) {
+      const LINK = 0.17, on = (((a?.run ?? 0) / r) % LINK + LINK) % LINK;
+      g.fillStyle = '#4a525d'; // the axles
+      for (const x of [-0.6, 0.6]) g.fillRect((x - 0.1) * r, -0.8 * r, 0.2 * r, 1.6 * r);
+      for (const x of [-0.6, 0.6]) {
+        for (const side of [-1, 1]) {
+          const y = side * 0.72;
+          rrect(g, (x - 0.45) * r, (y - 0.23) * r, 0.9 * r, 0.46 * r, 0.1 * r);
+          fillStroke(g, p.deep, 1.4);
+          g.strokeStyle = 'rgba(190,200,212,0.34)'; // links, going round
+          g.lineWidth = 0.045 * r;
+          g.beginPath();
+          for (let k = x - 0.41 + (LINK - on); k < x + 0.42; k += LINK) {
+            g.moveTo(k * r, (y - 0.2) * r);
+            g.lineTo(k * r, (y + 0.2) * r);
+          }
+          g.stroke();
+          rrect(g, (x - 0.32) * r, (y - 0.1) * r, 0.64 * r, 0.2 * r, 0.05 * r);
+          fillStroke(g, p.dark, 1);
+          g.fillStyle = p.light;
+          g.fillRect((x - 0.2) * r, (y - 0.03) * r, 0.4 * r, 0.06 * r);
+        }
+      }
+      poly(g, [1.06 * r, -0.3 * r, 1.06 * r, 0.3 * r, 0.86 * r, 0.47 * r, -0.92 * r, 0.47 * r, -1.08 * r, 0.32 * r, -1.08 * r, -0.32 * r, -0.92 * r, -0.47 * r, 0.86 * r, -0.47 * r]);
+      fillStroke(g, p.base, 1.6);
+      g.strokeStyle = p.light;
+      g.lineWidth = 0.07 * r;
+      g.lineCap = 'round';
+      g.beginPath();
+      for (const x of [0.62, 0.77, 0.92]) {
+        g.moveTo((x - 0.1) * r, -0.3 * r);
+        g.quadraticCurveTo((x + 0.12) * r, 0, (x - 0.1) * r, 0.3 * r);
+      }
+      g.stroke();
+      g.fillStyle = p.deep; // engine louvres
+      for (let k = 0; k < 3; k++) g.fillRect((-1 + k * 0.1) * r, -0.28 * r, 0.05 * r, 0.56 * r);
+    },
+    top(g, r, p, a) {
+      const back = 0.3 * a.kick;
+      ellipse(g, -0.1 * r, 0, 0.5 * r, 0.5 * r);
+      fillStroke(g, p.dark, 1.3);
+      for (const side of [-1, 1]) {
+        rrect(g, -0.62 * r, (side * 0.27 - 0.075) * r, 0.98 * r, 0.15 * r, 0.04 * r);
+        fillStroke(g, '#515a65', 1);
+      }
+      rrect(g, (0.1 - back) * r, -0.15 * r, 0.96 * r, 0.3 * r, 0.03 * r);
+      fillStroke(g, '#3c444f', 1.2);
+      rrect(g, (0.98 - back) * r, -0.11 * r, 0.7 * r, 0.22 * r, 0.03 * r);
+      fillStroke(g, '#4a525d', 1.1);
+      rrect(g, (1.6 - back) * r, -0.17 * r, 0.2 * r, 0.34 * r, 0.04 * r);
+      fillStroke(g, p.deep, 1.1);
+      g.fillStyle = 'rgba(255,255,255,0.2)';
+      g.fillRect((0.16 - back) * r, -0.1 * r, 1.4 * r, 0.05 * r);
+      rrect(g, (-0.82 - back * 0.6) * r, -0.2 * r, 0.52 * r, 0.4 * r, 0.06 * r); // the breech
+      fillStroke(g, '#8e99a5', 1.2);
+      poly(g, [0.34 * r, -0.46 * r, 0.34 * r, -0.19 * r, -0.14 * r, -0.19 * r, -0.14 * r, 0.19 * r, 0.34 * r, 0.19 * r, 0.34 * r, 0.46 * r, 0.1 * r, 0.6 * r, -0.44 * r, 0.52 * r, -0.44 * r, -0.52 * r, 0.1 * r, -0.6 * r]);
+      fillStroke(g, p.light, 1.4);
+      for (const side of [-1, 1]) {
+        ellipse(g, -0.14 * r, side * 0.37 * r, 0.1 * r, 0.1 * r);
+        fillStroke(g, p.rift, 1);
+      }
+    },
+  },
 };
 
 /**
@@ -856,6 +926,7 @@ const BANDS = {
   volley: { x: -0.1, gap: 0.24, y: 0, w: 0.62, kick: 0.07 }, // straps round the crate
   steeplejack: { x: 1.16, gap: 0.18, y: 1, w: 0.13, kick: 0 },
   carousel: { x: 0.94, gap: 0.18, y: 0.97, w: 0.2, kick: 0 },
+  groundswell: { x: 1.4, gap: 0.18, y: 0, w: 0.12, kick: 0.3 },
 };
 
 /**
@@ -888,7 +959,8 @@ export function drawMarks(g, type, r, n, kick, px) {
  * middle marks the rotary version, a yellow one a builder. Heavy tanks are square with
  * the corners cut and bigger than the light ones; so are Advanced Builders, next to the
  * plain ones. The Needle is a thin upright sliver, the Volley a crate with two rows of tubes,
- * the Murk a dome with a white middle. Giants are an H, arms and all, bigger than anything else. s is one CSS pixel in world units.
+ * the Murk a dome with a white middle. Giants are an H, arms and all, bigger than anything else, and
+ * the Groundswell a bar as wide as that, on four feet. s is one CSS pixel in world units.
  */
 export function drawIcon(g, type, x, y, s, p) {
   g.fillStyle = p.base;
@@ -986,6 +1058,12 @@ export function drawIcon(g, type, x, y, s, p) {
       middle = type === 'carousel' ? '#10141a' : p.rift;
       break;
     }
+    case 'groundswell': {
+      const a = 8.4 * s, b = 2.2 * s, c = 5 * s, d = 2.8 * s;
+      poly(g, [x - a, y - c, x - b, y - c, x - b, y - d, x + b, y - d, x + b, y - c, x + a, y - c, x + a, y + c, x + b, y + c, x + b, y + d, x - b, y + d, x - b, y + c, x - a, y + c]);
+      middle = p.rift;
+      break;
+    }
     default: // gadfly
       poly(g, [x, y - 3.8 * s, x + 3.3 * s, y + 2.6 * s, x - 3.3 * s, y + 2.6 * s]);
   }
@@ -996,7 +1074,7 @@ export function drawIcon(g, type, x, y, s, p) {
     for (const row of [-1.9, 0.5]) for (let k = -1; k <= 1; k++) g.fillRect(x + (k * 2.6 - 0.8) * s, y + row * s, 1.6 * s, 1.5 * s);
   }
   if (middle) {
-    const R = (middle === BUILDER ? 1.7 : 1.3) * (type.startsWith('advanced') ? 1.4 : type === 'millstone' ? 1.5 : type === 'carousel' || type === 'steeplejack' ? 1.6 : 1) * s;
+    const R = (middle === BUILDER ? 1.7 : 1.3) * (type.startsWith('advanced') ? 1.4 : type === 'millstone' ? 1.5 : type === 'carousel' || type === 'steeplejack' || type === 'groundswell' ? 1.6 : 1) * s;
     g.fillStyle = middle;
     ellipse(g, x, y, R, R);
     g.fill();

@@ -644,6 +644,7 @@ function repairChecks(check) {
       };
       o.hp = def.hp / 2;
       if (o.cool) o.cool = 0; // a gun that is loading would draw Power too
+      if (def.shield) o.shield = def.shield.strength; // and so would a dome that isn't full
       stock();
       let fixed = 0, wrong = 0;
       const ticks = until(w, 40000, () => fixed, () => {

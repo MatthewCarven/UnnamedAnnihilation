@@ -3,6 +3,7 @@
 // Its own canvas, in a corner of the page.
 
 import { TILE } from '../sim/constants.js';
+import { BUILDING_DEFS } from '../sim/defs.js';
 import { TEAM_COLORS } from './renderer.js';
 
 const RING_MS = 1300;      // a warning's ring closes in on the place this often
@@ -74,6 +75,24 @@ export class Minimap {
       g.fillRect(s.x, s.y, s.w, s.h);
     }
     g.globalAlpha = 1;
+  }
+
+  /** Domes: a faint disc each, in its side's colour, under the buildings. */
+  drawDomes(world, kx, ky) {
+    const g = this.ctx;
+    for (const b of world.buildings) {
+      if (!b.domed || b.built < 1) continue;
+      const { radius: r } = BUILDING_DEFS[b.type].shield;
+      g.beginPath();
+      g.ellipse(b.x * kx, b.y * ky, r * kx, r * ky, 0, 0, Math.PI * 2);
+      g.fillStyle = g.strokeStyle = TEAM_COLORS[b.team];
+      g.globalAlpha = 0.2;
+      g.fill();
+      g.globalAlpha = 0.8;
+      g.lineWidth = this.dpr;
+      g.stroke();
+      g.globalAlpha = 1;
+    }
   }
 
   /** Rift vents: violet diamonds, edged in the colour of whoever holds them. */
@@ -170,6 +189,7 @@ export class Minimap {
 
     this.drawWrecks(world, kx, ky);
     fog?.draw(g, W, H);
+    this.drawDomes(world, kx, ky);
     this.drawBuildings(world, kx, ky, selected);
     this.drawRifts(world, kx, ky);
     if (world.blips?.length) this.drawBlips(world.blips, kx, ky, team);

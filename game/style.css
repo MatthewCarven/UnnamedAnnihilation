@@ -495,7 +495,7 @@ html, body {
   justify-content: space-between;
   height: 24px;
   box-sizing: border-box;
-  padding: 0 5px 0 8px;
+  padding: 0 3px 0 6px;
   background: none;
   border: 0;
   border-bottom: 2px solid rgba(120, 150, 190, 0.25);
@@ -577,6 +577,9 @@ html, body {
 #panel .count { position: absolute; top: 21px; right: 6px; font-size: 13px; font-weight: 700; color: #ffd98a; }
 #panel .triple .cost { gap: 6px; }
 #panel .triple .count { top: 31px; right: auto; left: 4px; width: 42px; text-align: right; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 2px #000; } /* three prices take the whole line */
+#panel.wide .triple .cost { gap: 5px; }
+#panel.wide .triple .cost > span { gap: 2px; }
+#panel.wide .triple .count { top: auto; left: 3px; width: 34px; }
 #panel .queue { margin-top: 6px; padding: 4px 6px; background: rgba(255, 217, 138, 0.09); border-radius: 3px; color: #ffe2a8; }
 #panel .hint { margin-top: 6px; font-size: 11px; color: #7d8da1; }
 #panel .hint:empty { display: none; }

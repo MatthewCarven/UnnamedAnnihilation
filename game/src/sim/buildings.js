@@ -259,6 +259,10 @@ export class Plots {
       b.fireAt = null; // what it has been told to shoot: { target, x, y, z }, target 0 for a spot on the ground
       b.holdFire = false; // told to shoot nothing but that
     }
+    if (def.shield) {
+      b.shield = 0;       // the strength of its dome: it has to fill up before there is one
+      b.domed = false;
+    }
     if (def.exit) {
       // Just past the strip, unless that is off the map.
       const e = def.exit;

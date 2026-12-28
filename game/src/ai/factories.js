@@ -65,7 +65,7 @@ export class Factories {
     let all = 0;
     for (const u of view.me.fighters) have[u.type] = (have[u.type] ?? 0) + UNIT_DEFS[u.type].cost.alloy;
     for (const [t, n] of Object.entries(making)) have[t] = (have[t] ?? 0) + n * UNIT_DEFS[t].cost.alloy;
-    const fighters = can.filter((t) => UNIT_DEFS[t].weapon);
+    const fighters = can.filter((t) => UNIT_DEFS[t].weapon && temper.taste[t]); // what it has no taste for it doesn't make
     if (fighters.includes('gadfly') && (have.gadfly ?? 0) < temper.raiders * UNIT_DEFS.gadfly.cost.alloy && this.mind.skill.raids) return 'gadfly';
     const share = {};
     let sum = 0;

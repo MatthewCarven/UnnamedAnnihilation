@@ -13,12 +13,12 @@ import { PLAYER_TEAM } from './selection.js';
 const MAX_VOICES = 28;        // one-shot sounds at a time
 const PER_TICK = {
   crack: 3, thump: 2, mortar: 2, rocket: 2, boom: 3, surge: 1, hiss: 1, blast: 1, clank: 2, done: 1, ready: 1, crumble: 2, burst: 3,
-  stomp: 2, zap: 3, lance: 2, siege: 2, fizz: 2, strip: 2, mend: 1, weld: 2, gnash: 2, ratchet: 2, emptied: 1, marked: 1,
+  stomp: 2, zap: 3, lance: 2, siege: 2, fizz: 2, strip: 2, mend: 1, weld: 2, gnash: 2, ratchet: 2, emptied: 1, marked: 1, ward: 3, rise: 1, shatter: 1,
 };
 const GAP_MS = {
   crack: 28, thump: 45, mortar: 60, rocket: 60, boom: 55, surge: 0, hiss: 200, blast: 0,
   clank: 120, done: 150, ready: 150, crumble: 90, burst: 70, tick: 20, settle: 40, deny: 120, warn: 1000,
-  zap: 40, lance: 60, siege: 90, fizz: 45, strip: 90, mend: 300, weld: 260, falter: 1000, gnash: 240, ratchet: 220, emptied: 180, marked: 220,
+  zap: 40, lance: 60, siege: 90, fizz: 45, strip: 90, mend: 300, weld: 260, falter: 1000, gnash: 240, ratchet: 220, emptied: 180, marked: 220, ward: 55, rise: 500, shatter: 300,
   stomp: 90, claimed: 600, bereft: 600, alarm: 1000, mayday: 1000, victory: 3000, defeat: 3000, standoff: 3000,
 };
 const WHINES = 5;             // rotary loops at a time
@@ -108,16 +108,21 @@ export class Sound {
         else if (wp.look === 'rocket' || wp.look === 'missile') want('rocket', e.x, e.y, heavy);
         else if (wp.look === 'pulse') want('zap', e.x, e.y, heavy);
         else if (wp.look === 'lance') want('lance', e.x, e.y, 0.8);
-        else if (wp.look === 'siege') want('siege', e.x, e.y, wp.rotary ? 0.35 : 1, wp.rotary ? FAR_OFF / 2 : FAR_OFF);
+        else if (wp.look === 'siege') want('siege', e.x, e.y, wp.rotary ? (wp.range > 3000 ? 0.5 : 0.35) : wp.range > 3000 ? 1.35 : 1, wp.rotary ? FAR_OFF / 2 : FAR_OFF);
         else want('surge', e.x, e.y, 1);
       } else if (e.type === 'hit') {
         const { splash: s, look } = WEAPONS[e.weapon];
-        if (look === 'pulse' || look === 'lance') want('fizz', e.x, e.y, look === 'lance' ? 0.9 : 0.5);
+        if (e.what === 'dome') want('ward', e.x, e.y, Math.min(1, WEAPONS[e.weapon].damage / 500));
+        else if (look === 'pulse' || look === 'lance') want('fizz', e.x, e.y, look === 'lance' ? 0.9 : 0.5);
         else if (s && e.what !== 'water') want('boom', e.x, e.y, look === 'bullet' ? 0.2 : Math.min(1, s / 60), look === 'siege' ? FAR_OFF / 2 : 0);
       } else if (e.type === 'death') {
         want(UNIT_DEFS[e.unit].blast ? 'blast' : 'boom', e.x, e.y, Math.min(1, UNIT_DEFS[e.unit].radius / 14));
       } else if (e.type === 'vent') {
         want('hiss', e.x, e.y, 1);
+      } else if (e.type === 'domeUp') {
+        want('rise', e.x, e.y, 1, e.team === PLAYER_TEAM ? 0.3 : 0);
+      } else if (e.type === 'domeDown') {
+        want('shatter', e.x, e.y, 1, e.team === PLAYER_TEAM ? 0.45 : 0);
       } else if (e.type === 'site') {
         want('clank', e.x, e.y, 0.6);
       } else if (e.type === 'scrapped') {
@@ -311,6 +316,40 @@ export class Sound {
     this.tone(t + 0.02, out, 'triangle', 150 - 50 * big, 40, 0.24);
     if (big > 0.5) this.hush(t + 0.55, out, 'lowpass', 420, 90, 0.7, 1.2, 0.7);
     this.hush(t, out, 'lowpass', 1500, 70, 0.4, 0.7 + 1.2 * big, 1, true);
+  }
+
+  /** A shot stopped by a dome: a wet finger on the rim of a glass, and the harder the hit the bigger the glass. */
+  ward(t, s) {
+    const len = 0.28 + 0.9 * s.size, out = this.voice(t, s, 0.16 + 0.24 * s.size, 0.004, len);
+    if (!out) return;
+    const f = (1320 - 860 * s.size) * (0.97 + 0.06 * Math.random());
+    this.tone(t, out, 'sine', f, f * 0.985, len);
+    this.tone(t, out, 'sine', f * 2.76, f * 2.7, len * 0.5);
+    if (s.size > 0.3) this.tone(t, out, 'sine', 74, 38, len * 0.6);
+    this.hush(t, out, 'bandpass', 5200, 2600, 1.4, 0.06 + 0.1 * s.size, 0.35, true);
+  }
+
+  /** A dome going up: the glass sings, higher and higher. */
+  rise(t, s) {
+    const out = this.voice(t, s, 0.3, 0.25, 1.5);
+    if (!out) return;
+    this.tone(t, out, 'sine', 220, 587, 1.3);
+    this.tone(t, out, 'sine', 330, 880, 1.4);
+    this.tone(t, out, 'triangle', 110, 147, 1.4);
+    this.hush(t, out, 'highpass', 2400, 6800, 0.8, 1.4, 0.12, true);
+  }
+
+  /** And breaking: a crack, and then all the pieces. */
+  shatter(t, s) {
+    const out = this.voice(t, s, 0.7, 0.003, 1.7);
+    if (!out) return;
+    this.hush(t, out, 'highpass', 2200, 1200, 0.7, 0.12, 1.1);
+    this.tone(t, out, 'sine', 130, 34, 0.7);
+    for (let k = 0; k < 9; k++) {
+      const f = 1500 + 2900 * Math.random(), at = t + 0.03 + 0.1 * k * Math.random() + 0.04 * k;
+      this.tone(at, out, 'sine', f, f * 0.97, 0.16 + 0.3 * Math.random());
+    }
+    this.hush(t + 0.05, out, 'bandpass', 5600, 2400, 0.9, 1.4, 0.5, true);
   }
 
   /** A pulse landing: fat in a hot pan. */
@@ -588,7 +627,7 @@ export class Sound {
       const fresh = w.id !== s.u.id;
       w.id = s.u.id;
       // Bigger guns turn lower. Pitch climbs with the spin.
-      const base = { chatter: 128, riveter: 88, drumroll: 46, spinnerPost: 74, millstone: 62, turnstile: 55, downpour: 34 }[s.u.type] ?? 90;
+      const base = { chatter: 128, riveter: 88, drumroll: 46, spinnerPost: 74, millstone: 62, turnstile: 55, downpour: 34, skywheel: 25 }[s.u.type] ?? 90;
       const f = base * (0.55 + 2.1 * s.u.spin);
       const lag = fresh ? 0.001 : 0.05;
       w.a.frequency.setTargetAtTime(f, now, lag);

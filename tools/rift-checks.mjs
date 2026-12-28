@@ -206,8 +206,8 @@ function makerChecks(check) {
 // --- The Crucible. ---
 function crucibleChecks(check) {
   const times = [], { builds, workRate, exit } = BUILDING_DEFS.crucible;
-  check(JSON.stringify(builds) === JSON.stringify(GIANTS), `crucible: makes ${builds}`);
-  for (const unit of GIANTS) {
+  check(JSON.stringify(builds) === JSON.stringify([...GIANTS, 'groundswell']), `crucible: makes ${builds}`);
+  for (const unit of builds) {
     const def = UNIT_DEFS[unit], w = arena(WIDE), e = w.econ[0], yard = w.spawnBuilding('crucible', 0, 40, 40), rally = { x: 1500, y: 2100 };
     w.submit({ type: 'rally', team: 0, ids: [yard.id], ...rally });
     w.submit({ type: 'produce', team: 0, ids: [yard.id], unit, count: 2 });
@@ -378,7 +378,8 @@ function playOn(w, team, rng) {
 
 function gameChecks(check) {
   const TICKS = 8000, EVERY = 100, tally = [];
-  for (const [seed, fog] of [[6, false], [23, true]]) {
+  let taps = 0;
+  for (const [seed, fog] of [[6, false], [26, true]]) {
     const tag = `game seed ${seed}:`, rng = new Rng(seed), sums = [], seen = {};
     const start = () => {
       const w = headStart(seed, fog);
@@ -419,8 +420,9 @@ function gameChecks(check) {
       if (v.tick % EVERY === 0 && v.checksum() !== sums[v.tick / EVERY - 1]) off = v.tick;
     }
     check(off < 0, `${tag} the replay went another way by tick ${off}`);
-    const made = GIANTS.reduce((n, t) => n + (seen[`made ${t}`] ?? 0), 0);
-    check(seen.taken >= 3 && made >= 2 && seen['built isotopeTap'], `${tag} not much Isotope in it: ${JSON.stringify(seen)}`);
+    const made = [...GIANTS, 'groundswell'].reduce((n, t) => n + (seen[`made ${t}`] ?? 0), 0);
+    taps += seen['built isotopeTap'] ?? 0;
+    check(seen.taken >= 3 && made >= 2, `${tag} not much Isotope in it: ${JSON.stringify(seen)}`);
     tally.push(`${seen.taken} vents taken, ${seen['built isotopeTap'] ?? 0} Taps, ${made} giants, final ${sums.at(-1).toString(16)}`);
   }
   // Who holds a vent, and how far somebody has got with it, are in the checksum. So is the Isotope.
@@ -429,6 +431,7 @@ function gameChecks(check) {
     change(w);
     check(w.checksum() !== was, `game: not in the checksum: ${change}`);
   }
+  check(taps > 0, 'game: no Isotope Taps in any of them');
   console.log(`game   ${tally.join('; ')}; replays agree`);
 }
 

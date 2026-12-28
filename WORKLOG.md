@@ -354,3 +354,17 @@
   buttons outside the panel. Both seen in the browser and fixed.
 - Browser: both buttons and Y, one gun and three, running and paused. No console errors after the fix.
 - The notes at the top of the Controls page are in three even columns now; the page fits a 1024×768 window without scrolling.
+
+## 2026-12-28 — M6 step 1: the biggest guns, and the dome that stops them
+
+- M6 is in three steps now, each with a threat and its answer: these guns and the Bell Jar, then the missile and what shoots it down, then an opponent that knows about both.
+  `docs/m6-step1.md` has the rules and what was measured.
+- Skybreaker and Skywheel (tech level 3, four tiles square), the Groundswell from the Crucible, and the Bell Jar with a dome over a circle of 300. The opponent makes none of them, so it's no harder.
+- The dome is a ball, checked against the way each shot goes in a tick, so shells coming down on it are stopped up in the air. Damage to it lands at the end of the tick like all other damage.
+- Found by the new checks: a Groundswell sent 180 back stayed where it was. It turns so slowly that it gave up on getting nearer before it was facing the right way. Whoever turns slowly has longer now;
+  for the Steeplejack and the Carousel that's half a second, for everybody else nothing.
+- The Skywheel cost hardly more Power than the Skybreaker at first (34,000 in two minutes against 30,000). 60,000 now.
+- Checks: a new part, `t3`, and all the others pass. The random games in `rift` count their Isotope Taps over both games now: with a third thing to make in the Crucible they went another way.
+- Three prices don't fit in half the panel's width, so there 34,000 is 34k; the whole price is in the tooltip.
+- Browser: all four, the dome being hit by everything from a rifle to a Longreach, breaking, zoomed out, in the fog and on the minimap; the Isotope tab, the Crucible's panel, the warning. No console errors.
+  Not heard, and not seen at real speed.

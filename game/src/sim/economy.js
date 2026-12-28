@@ -5,7 +5,7 @@
 // is divided by it), and only then is anything done. So a stall slows every job
 // alike, and being first in a list is worth nothing.
 //
-// Guns come first: they share out the Power there is among themselves, and the
+// Guns come first, and Bell Jars with them: they share out the Power there is among themselves, and the
 // builders and factories share what's left (combat.js says how guns ask for it).
 // In between come radars and jammers. They can't run slower, so if there isn't enough
 // for all of a side's they all go off for a while.
@@ -34,7 +34,8 @@ export class Economy {
         alloyShare: 1, powerShare: 1, isotopeShare: 1,            // how much of that there was, 0..1
         synthOut: 0, synthMost: 0,                                // Power Synthesizers take a second (powerOut has it too), and could take
         reclaimIn: 0,                                             // Alloy coming out of wrecks, a second (alloyIn has it too)
-        gunOut: 0, gunShare: 1,                                   // what guns want (powerOut has it too), and how much of it they get
+        gunOut: 0, gunShare: 1,                                   // what guns and Bell Jars want (powerOut has it too), and how much of it they get
+        domeOut: 0,                                               // what Bell Jars want of that
         watchOut: 0, blackout: 0,                                 // what radars and jammers take (powerOut has it too), and ticks until they try again: 0 while they're on
       });
     }
@@ -103,10 +104,14 @@ export class Economy {
       e.powerOut = 0;
       e.isotopeOut = 0;
       e.gunOut = 0;
+      e.domeOut = 0;
     }
     // Some of the guns may have been lost since they asked.
     const guns = combat ? combat.wants.filter((g) => !g.by.dead) : [];
-    for (const g of guns) this.teams[g.by.team].gunOut += g.power * TICK_RATE;
+    for (const g of guns) {
+      this.teams[g.by.team].gunOut += g.power * TICK_RATE;
+      if (g.fill) this.teams[g.by.team].domeOut += g.power * TICK_RATE;
+    }
     for (const j of jobs) {
       this.teams[j.team].alloyOut += j.alloy * TICK_RATE;
       this.teams[j.team].powerOut += j.power * TICK_RATE;

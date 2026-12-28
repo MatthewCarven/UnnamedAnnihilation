@@ -59,7 +59,7 @@ export class Group {
 
   goTo(target, units) {
     this.target = target;
-    const cls = ['vehicle', 'bot', 'walker'].find((c) => units.some((u) => UNIT_DEFS[u.type].cls === c)); // a way that will do for them all
+    const cls = ['vehicle', 'crawler', 'bot', 'walker'].find((c) => units.some((u) => UNIT_DEFS[u.type].cls === c)); // a way that will do for them all
     this.state = 'march';
     this.stop = 0;
     if (this.kind === 'raid') {

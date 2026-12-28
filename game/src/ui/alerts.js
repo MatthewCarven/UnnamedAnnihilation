@@ -5,7 +5,7 @@
 // splashes count too. A fight going on in one place is one warning, not one every few seconds;
 // trouble somewhere new gets its own once the last has been read. The Prime is a matter apart:
 // it never has to wait for the others, and it's said even in plain view when it's badly hurt.
-// So is a Rift vent lost; and that somebody is at one, once each time they come.
+// So is a dome that breaks, and a Rift vent lost; and that somebody is at one, once each time they come.
 
 import { BUILDING_DEFS, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
 import { PLAYER_TEAM } from './selection.js';
@@ -62,6 +62,7 @@ export class Alerts {
       if (!byUs(e)) hit.push({ o: null, x: e.x, y: e.y, type: e.unit ?? e.building, building: e.type === 'collapse', gone: true });
     }
     this.lookAtVents(world, camera, clock);
+    for (const e of world.events) if (e.type === 'domeDown' && e.team === PLAYER_TEAM && !this.inView(camera, e)) this.warn('A dome is broken', { o: world.byId.get(e.id), x: e.x, y: e.y }, clock);
     if (!hit.length) return;
     const prime = hit.find((h) => h.type === 'prime' && !h.gone);
     if (prime) this.lookAtPrime(prime.o, camera, clock);

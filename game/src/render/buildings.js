@@ -10,7 +10,8 @@
 //                  a: { t, fill, work, turn, charge, on, unit, radius, progress }: t is
 //                  simulation time in ms, fill how full the side's store is (0..1),
 //                  work whether it's busy, turn how far a wind rotor has gone round,
-//                  charge how nearly a gun is loaded (0..1), on whether a radar or
+//                  charge how nearly a gun is loaded, or how strong a dome is (0..1), domed
+//                  whether that is up, on whether a radar or
 //                  jammer has its Power (if it isn't given, it has); fills how full
 //                  the stores for Alloy, Power and Isotope are, for a Vault; the rest is
 //                  what a factory is making
@@ -34,7 +35,10 @@
 // All that's about Isotope has some violet in it: the Tap is three claws on a glowing vent, the
 // Synthesizer a figure of eight with light running round it, yellow on one side and violet on the
 // other, the Vault a strongroom door with three gauges, and the Crucible a foundry six tiles across,
-// with a pot of the stuff at the head of a bay that a giant fits in.
+// with a pot of the stuff at the head of a bay that a giant fits in. The two guns that reach across the
+// map stand on turntables four tiles wide with a violet ring in them: the Skybreaker's one barrel is longer
+// than that and held up by stays, the Skywheel has seven and a great wheel lying behind them that goes
+// round. The Bell Jar is a glass bell on a round foot, with a light in it.
 
 import { TILE } from '../sim/constants.js';
 import { BUILDING_DEFS } from '../sim/defs.js';
@@ -1290,6 +1294,237 @@ export const BUILDING_SHAPES = {
     },
   },
 
+  /** Skybreaker: a barrel longer than the ground it stands on, so that it has to be held straight by stays, with coils of Isotope down both sides of the breech. */
+  skybreaker: {
+    shadow(s) {
+      s(disc(0, 0, 56), 12);
+      s(disc(0, 0, 28), 34);
+    },
+    body(g, p) {
+      slab(g, p, 128, 128, 8);
+      bigGunBase(g, p, SKY);
+      riftRing(g, p);
+    },
+    live(g, p, a) {
+      bigGunRim(g, a.charge, SKY);
+    },
+    top(g, p, a) {
+      const back = -17 * a.kick;
+      g.fillStyle = 'rgba(0,0,0,0.3)';
+      g.fillRect(6 + back, 3, 78, 15);
+      g.lineWidth = 1.5;
+      g.strokeStyle = OUTLINE;
+      const box = (x, y, w, h, fill, r = 2) => {
+        g.beginPath();
+        g.roundRect(x, y, w, h, r);
+        g.fillStyle = fill;
+        g.fill();
+        g.stroke();
+      };
+      for (const side of [-1, 1]) box(-38, side * 16.5 - 4.2, 56, 8.4, p.steelDark); // recoil cylinders
+      box(4 + back, -8.6, 32, 17.2, p.steelDark);
+      box(32 + back, -6.8, 28, 13.6, '#4a525d');
+      box(56 + back, -5.2, 24, 10.4, '#3c444f');
+      box(77 + back, -8.4, 8, 16.8, p.dark, 2);
+      g.fillStyle = 'rgba(255,255,255,0.22)';
+      g.fillRect(8 + back, -6, 68, 2.4);
+      box(24 + back * 0.5, -23, 5, 46, p.steel); // the spreader, and the stays over it
+      for (const [width, colour] of [[2.8, OUTLINE], [1.3, '#c3ccd6']]) {
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        for (const side of [-1, 1]) {
+          g.moveTo(-14, side * 22);
+          g.lineTo(26.5 + back * 0.5, side * 21);
+          g.lineTo(74 + back, side * 5);
+        }
+        g.stroke();
+      }
+      g.lineWidth = 1.5;
+      g.strokeStyle = OUTLINE;
+      box(-46 + back * 0.6, -13, 34, 26, p.steel, 4); // the breech
+      g.beginPath(); // the house it swings in
+      g.moveTo(16, -20);
+      g.lineTo(16, -11);
+      g.lineTo(-10, -11);
+      g.lineTo(-10, 11);
+      g.lineTo(16, 11);
+      g.lineTo(16, 20);
+      g.lineTo(5, 29);
+      g.lineTo(-30, 26);
+      g.lineTo(-30, -26);
+      g.lineTo(5, -29);
+      g.closePath();
+      g.fillStyle = p.base;
+      g.fill();
+      g.stroke();
+      for (const side of [-1, 1]) {
+        g.fillStyle = p.dark;
+        g.fillRect(-25, side * 19 - 4.4, 30, 8.8);
+        for (const x of [-20, -10, 0]) {
+          g.beginPath();
+          g.arc(x, side * 19, 3.3, 0, TAU);
+          g.fillStyle = p.rift;
+          g.fill();
+        }
+      }
+      g.fillStyle = p.light;
+      g.fillRect(12 + back, -8.6, 4, 17.2);
+      g.fillStyle = p.hazard;
+      g.fillRect(-42 + back * 0.6, -6, 4, 12);
+    },
+  },
+
+  /** Skywheel: seven of those barrels in a drum, and behind them a wheel as wide as a yard, lying flat, that brings the shells round in its cars. */
+  skywheel: {
+    shadow(s) {
+      s(disc(0, 0, 56), 12);
+      s(disc(0, 0, 32), 34);
+    },
+    body(g, p) {
+      slab(g, p, 128, 128, 8);
+      bigGunBase(g, p, SKY);
+      riftRing(g, p);
+      g.fillStyle = p.hazard;
+      for (let k = 0; k < 4; k++) {
+        g.save();
+        g.rotate((k * Math.PI) / 2 + Math.PI / 4);
+        for (const x of [36, 41]) g.fill(poly(x, -7, x + 3, -7, x + 7, 0, x + 3, 7, x, 7, x + 4, 0));
+        g.restore();
+      }
+    },
+    live(g) {
+      bigGunRim(g, 0, SKY);
+    },
+    top(g, p, a) {
+      g.fillStyle = 'rgba(0,0,0,0.3)';
+      g.fillRect(6, -10, 72, 32);
+      barrels(g, 8, 0, 72, 17, 7, a.phase, a.hot);
+      g.lineWidth = 1.5;
+      g.strokeStyle = OUTLINE;
+      const box = (x, y, w, h, fill, r = 2) => {
+        g.beginPath();
+        g.roundRect(x, y, w, h, r);
+        g.fillStyle = fill;
+        g.fill();
+        g.stroke();
+      };
+      box(66, -20, 6, 40, p.steelDark, 3);
+      box(38, -20, 6, 40, p.steelDark, 3);
+      box(12, -22, 11, 44, p.dark, 4);
+      g.beginPath();
+      g.moveTo(16, -26);
+      g.lineTo(16, 26);
+      g.lineTo(2, 31);
+      g.lineTo(-40, 22);
+      g.lineTo(-46, 10);
+      g.lineTo(-46, -10);
+      g.lineTo(-40, -22);
+      g.lineTo(2, -31);
+      g.closePath();
+      g.fillStyle = p.base;
+      g.fill();
+      g.stroke();
+      const cx = -15, R = 25, turn = a.phase * 0.3;
+      g.beginPath();
+      g.arc(cx, 0, R, 0, TAU);
+      g.fillStyle = p.deep;
+      g.fill();
+      for (const [width, colour] of [[6.2, OUTLINE], [3.8, p.light]]) {
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        g.arc(cx, 0, R - 2, 0, TAU);
+        for (let k = 0; k < 4; k++) {
+          const b = turn + (k / 8) * TAU, x = Math.cos(b) * (R - 3), y = Math.sin(b) * (R - 3);
+          g.moveTo(cx - x, -y);
+          g.lineTo(cx + x, y);
+        }
+        g.stroke();
+      }
+      g.lineWidth = 1.2;
+      g.strokeStyle = OUTLINE;
+      for (let k = 0; k < 8; k++) { // the cars
+        const b = turn + ((k + 0.5) / 8) * TAU;
+        g.beginPath();
+        g.arc(cx + Math.cos(b) * (R - 2), Math.sin(b) * (R - 2), 4.4, 0, TAU);
+        g.fillStyle = k % 2 ? p.rift : p.steelLight;
+        g.fill();
+        g.stroke();
+      }
+      g.beginPath();
+      g.arc(cx, 0, 6, 0, TAU);
+      g.fillStyle = p.rift;
+      g.fill();
+      g.stroke();
+    },
+  },
+
+  /** Bell Jar: a glass bell with a knob on it, clamped to a round foot, and a light in it that's as bright as its dome is strong. Round the foot a gauge says how strong. */
+  bellJar: {
+    shadow(s) {
+      s(disc(0, 0, 42), 8);
+      s(disc(0, 0, 25), 34);
+    },
+    body(g, p) {
+      slab(g, p, 96, 96, 6);
+      solid(g, disc(0, 0, 43), p.base, { edge: 2.6, line: 1.6 });
+      solid(g, disc(0, 0, 37.5), p.dark, { edge: 1.6, line: 1 });
+      g.lineWidth = 5;
+      g.strokeStyle = p.pit;
+      g.stroke(disc(0, 0, 33.6));
+      solid(g, disc(0, 0, 29.5), p.steelDark, { edge: 1.6, line: 1.1 });
+      solid(g, disc(0, 0, 24.5), p.pit, { edge: 1, line: 1, lit: 0.1 });
+      for (const b of LEGS) { // the clamps
+        g.save();
+        g.rotate(b);
+        solid(g, poly(22, -5, 31, -6.5, 41, -6.5, 41, 6.5, 31, 6.5, 22, 5), p.steel, { edge: 1.2, line: 1 });
+        solid(g, disc(35, 0, 2.6), p.steelLight, { edge: 0.7, line: 0.7 });
+        g.restore();
+      }
+    },
+    live(g, p, a) {
+      const k = Math.max(0, Math.min(1, a.charge)), pulse = 0.85 + 0.15 * Math.sin(a.t / 480);
+      g.lineCap = 'butt';
+      g.lineWidth = 3;
+      LEGS.forEach((b, n) => { // the gauge runs from clamp to clamp
+        const f = Math.max(0, Math.min(1, k * 3 - n));
+        if (f <= 0) return;
+        g.strokeStyle = a.domed ? '#a8ecff' : POWER_COLOR;
+        g.beginPath();
+        g.arc(0, 0, 33.6, b + 0.26, b + 0.26 + (TAU / 3 - 0.52) * f);
+        g.stroke();
+      });
+      if (k > 0) {
+        const r = 9 + 13 * k, was = g.globalAlpha, grad = g.createRadialGradient(0, 0, 0, 0, 0, r);
+        grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+        grad.addColorStop(0.35, a.domed ? 'rgba(168,236,255,0.8)' : 'rgba(255,211,77,0.6)');
+        grad.addColorStop(1, a.domed ? 'rgba(150,95,255,0)' : 'rgba(255,160,40,0)');
+        g.globalAlpha = was * pulse;
+        g.fillStyle = grad;
+        g.fill(disc(0, 0, r));
+        g.globalAlpha = was;
+      }
+      g.fillStyle = 'rgba(190,232,255,0.13)'; // the glass, and the light on it
+      g.fill(disc(0, 0, 24));
+      g.lineWidth = 1.6;
+      g.strokeStyle = 'rgba(222,244,255,0.75)';
+      g.stroke(disc(0, 0, 24));
+      g.lineCap = 'round';
+      g.lineWidth = 2.6;
+      g.strokeStyle = 'rgba(255,255,255,0.8)';
+      g.beginPath();
+      g.arc(0, 0, 18.5, Math.PI * 1.05, Math.PI * 1.45);
+      g.stroke();
+      g.lineWidth = 1.4;
+      g.strokeStyle = 'rgba(255,255,255,0.4)';
+      g.beginPath();
+      g.arc(0, 0, 18.5, Math.PI * 0.12, Math.PI * 0.38);
+      g.stroke();
+      solid(g, disc(0, 0, 5.4), p.light, { edge: 1.2, line: 1.1 });
+    },
+  },
+
   /** Barricade: one squat block with a stud in the team's colour. `drawWalls` joins up the ones that touch. */
   barricade: {
     shadow(s) {
@@ -2033,8 +2268,12 @@ export const BUILDING_SHAPES = {
   },
 };
 
-/** What the two big guns stand on: a ring of armour with a toothed track in it, on four outriggers. */
-function bigGunBase(g, p) {
+const SKY = 4 / 3; // the guns that reach across the map stand on the same, a size up
+
+/** What the big guns stand on: a ring of armour with a toothed track in it, on four outriggers. */
+function bigGunBase(g, p, size = 1) {
+  g.save();
+  g.scale(size, size);
   for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
     solid(g, poly(x * 45, y * 30, x * 45, y * 45, x * 30, y * 45, x * 20, y * 30, x * 30, y * 20), p.dark, { edge: 1.8, line: 1.2 });
     solid(g, disc(x * 38.5, y * 38.5, 4), p.steel, { edge: 1, line: 0.8 });
@@ -2047,21 +2286,29 @@ function bigGunBase(g, p) {
   g.stroke(disc(0, 0, 31));
   g.setLineDash([]);
   solid(g, disc(0, 0, 27.5), p.iron, { edge: 1.6, line: 1.1, lit: 0.16 });
+  g.restore();
+}
+
+/** And a ring of Isotope between the lamps and the track. */
+function riftRing(g, p) {
+  g.lineWidth = 2.2;
+  g.strokeStyle = p.rift;
+  g.stroke(disc(0, 0, 46.6));
 }
 
 const RIM_TICKS = 24;
 /** Lamps round a big gun's rim, lit as far as it's loaded. */
-function bigGunRim(g, charge) {
-  const lit = Math.round(Math.max(0, Math.min(1, charge)) * RIM_TICKS);
+function bigGunRim(g, charge, size = 1) {
+  const lit = Math.round(Math.max(0, Math.min(1, charge)) * RIM_TICKS), R = 38.2 * size;
   g.lineCap = 'butt';
-  g.lineWidth = 3;
+  g.lineWidth = 3 * size;
   for (const [from, to, colour] of [[lit, RIM_TICKS, 'rgba(255,211,77,0.16)'], [0, lit, POWER_COLOR]]) {
     g.strokeStyle = colour;
     g.beginPath();
     for (let k = from; k < to; k++) {
       const b = -TAU / 4 + ((k + 0.2) / RIM_TICKS) * TAU, e = b + (0.6 / RIM_TICKS) * TAU;
-      g.moveTo(Math.cos(b) * 38.2, Math.sin(b) * 38.2);
-      g.arc(0, 0, 38.2, b, e);
+      g.moveTo(Math.cos(b) * R, Math.sin(b) * R);
+      g.arc(0, 0, R, b, e);
     }
     g.stroke();
   }
@@ -2325,7 +2572,7 @@ export function buildingPicture(type, p, w, h, px) {
   g.setTransform(scale, 0, 0, scale, px / 2, px / 2);
   const shape = BUILDING_SHAPES[type];
   shape.body(g, p);
-  shape.live(g, p, { t: 0, fill: 0.7, work: type !== 'geo', turn: 0.35, charge: 1, progress: 0 });
+  shape.live(g, p, { t: 0, fill: 0.7, work: type !== 'geo', turn: 0.35, charge: 1, domed: true, progress: 0 });
   if (shape.top) {
     g.rotate(-0.65);
     shape.top(g, p, AT_REST);
@@ -2341,7 +2588,8 @@ export function buildingPicture(type, p, w, h, px) {
 export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
   const least = { battery: 6, barricade: 4.5, botYard: 10, motorYard: 11, geo: 9.5, pulseTower: 10.5, spinnerPost: 10.5,
     deepExtractor: 9.5, fusionPlant: 11.5, heavyYard: 12.5, limelight: 12.5, turnstile: 12.5, longreach: 16, downpour: 16,
-    radarMast: 9.5, longRadar: 12.5, jammerTower: 11, advancedYard: 11, isotopeTap: 11.5, synthesizer: 11.5, vault: 11.5, crucible: 15 }[type] ?? 8.5;
+    radarMast: 9.5, longRadar: 12.5, jammerTower: 11, advancedYard: 11, isotopeTap: 11.5, synthesizer: 11.5, vault: 11.5, crucible: 15,
+    bellJar: 12.5, skybreaker: 20, skywheel: 20 }[type] ?? 8.5;
   const grow = Math.max(1, (least * s) / h);
   const W = w * grow, H = h * grow, L = x - W / 2, T = y - H / 2;
   const dot = (r, colour, dy = 0) => {
@@ -2362,7 +2610,7 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
   g.strokeStyle = OUTLINE;
   g.lineWidth = 1.3 * s;
   g.beginPath();
-  if (type === 'silo' || type === 'wind' || type === 'isotopeTap') g.arc(x, y, W / 2, 0, TAU);
+  if (type === 'silo' || type === 'wind' || type === 'isotopeTap' || type === 'bellJar') g.arc(x, y, W / 2, 0, TAU);
   else if (BUILDING_DEFS[type].weapon) { // guns are diamonds
     g.moveTo(x, T);
     g.lineTo(L + W, y);
@@ -2461,6 +2709,17 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
     case 'downpour':
       dot(W * 0.27, '#ffffff');
       dot(W * 0.19, type === 'downpour' ? '#10141a' : p.base);
+      break;
+    case 'skybreaker': // and the biggest have violet in there as well
+    case 'skywheel':
+      dot(W * 0.3, '#ffffff');
+      dot(W * 0.235, type === 'skywheel' ? '#10141a' : p.base);
+      dot(W * 0.12, ISOTOPE_COLOR);
+      break;
+    case 'bellJar': // a ring of light
+      dot(W * 0.36, '#10141a');
+      dot(W * 0.29, '#a8ecff');
+      dot(W * 0.17, '#10141a');
       break;
     case 'radarMast': // a dish, looking up and to the right
       dish(W * 0.35, W * 0.06);

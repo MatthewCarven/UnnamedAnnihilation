@@ -31,6 +31,7 @@ import { heightAt, groundZ } from './map.js';
 import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
 import { SEA_LEVEL, TILE } from './constants.js';
 import { follow } from './repath.js';
+import { Shields } from './shields.js';
 import { answerFire, goBack, quarry } from './answer.js';
 import { damageOf, defOf, finished, footprintDist2, idle, isJob, ownIdea } from './common.js';
 
@@ -67,7 +68,8 @@ export class Combat {
     this.next = new Int32Array(64);
     this.units = [];  // who is in the hash
     this.hurts = [];  // this tick: { who, by }, for anybody who might answer fire
-    this.wants = [];  // this tick: { by, wp, power }, the Power guns could use
+    this.wants = [];  // this tick: { by, wp, power }, the Power guns could use, and { by, fill, power } for Bell Jars
+    this.shields = new Shields(world);
     // The buildings, by how they get shot at: like units, after them, or last of all.
     this.turrets = [];
     this.others = [];
@@ -83,10 +85,12 @@ export class Combat {
     this.buildHash(units);
     this.sortBuildings();
     this.wants.length = this.hurts.length = 0;
+    this.shields.gather(this.wants);
     for (const u of units) this.operate(u);
     for (const b of this.turrets) this.engage(b, BUILDING_DEFS[b.type].weapon, null, true);
     this.flyShots();
     this.settle();
+    this.shields.settle();
     if (this.hurts.length) answerFire(this, this.hurts);
   }
 
@@ -316,7 +320,11 @@ export class Combat {
   }
 
   /** Here is `share` (0..1) of what a gun wanted. It does that much loading, and says how much Power it used. */
-  load({ by: u, wp, power }, share) {
+  load({ by: u, wp, power, fill }, share) {
+    if (fill) {
+      this.shields.fill(u, fill * share);
+      return power * share;
+    }
     if (wp.rotary) {
       u.cool -= (1 - wp.rotary.minRate) * u.spin * share;
       return power * share;
@@ -680,6 +688,12 @@ export class Combat {
       what = 'building';
       victim = wall;
     }
+    const dome = this.shields.up.length ? this.shields.meet(p, x0, y0, z0, x1, y1, z1) : null;
+    if (dome && this.shields.f < f) {
+      f = this.shields.f;
+      what = 'dome';
+      victim = dome;
+    }
     if (f > 1) {
       if (p.life > 0) return true;
       f = 1;
@@ -688,10 +702,12 @@ export class Combat {
     const x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f, z = z0 + (z1 - z0) * f;
     if (what === 'ground' && heightAt(w.map, x, y) < SEA_LEVEL) what = 'water';
     if (victim) {
-      victim.dmgIn += p.damage * (wp.vs ? wp.vs[defOf(victim).cls] ?? 1 : 1);
+      const damage = p.damage * (wp.vs ? wp.vs[defOf(victim).cls] ?? 1 : 1);
+      if (what === 'dome') this.shields.take(victim, damage);
+      else victim.dmgIn += damage;
       this.noteHurt(victim, p.owner);
     }
-    if (wp.splash) this.splash(x, y, z, p.damage, wp.splash, wp.vs, wp.hurtsFriends ? -1 : p.team, victim, p.owner);
+    if (wp.splash && what !== 'dome') this.splash(x, y, z, p.damage, wp.splash, wp.vs, wp.hurtsFriends ? -1 : p.team, victim, p.owner);
     w.events.push({
       type: 'hit', weapon: wp.key, shot: p.id, team: p.team, what, id: victim ? victim.id : 0,
       x, y, z, px: x0, py: y0, pz: z0, f,

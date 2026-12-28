@@ -12,7 +12,7 @@ import { heightAt, tileIndexAt } from './sim/map.js';
 import { tableFingerprint } from './sim/fmath.js';
 import { Camera } from './render/camera.js';
 import { Renderer, TEAM_COLORS } from './render/renderer.js';
-import { JAM_COLOR, RADAR_COLOR, reclaimPace, soundness } from './render/bases.js';
+import { DOME_COLOR, JAM_COLOR, RADAR_COLOR, reclaimPace, soundness } from './render/bases.js';
 import { Minimap } from './render/minimap.js';
 import { bakeTerrain } from './render/terrain.js';
 import { Alerts, SHOW_MS } from './ui/alerts.js';
@@ -770,15 +770,16 @@ function wreckUnder(at, under) {
 }
 
 /**
- * How far selected siege guns, radars and jammers reach, and the one being placed: that's further than there is screen,
+ * How far selected siege guns, radars, jammers and domes reach, and the one being placed: that's further than there is screen,
  * so the minimap shows it. [{ x, y, range, minRange, colour }]
  */
 function farReach() {
   const list = [...selection.buildings(world), ...selection.units(world)].map((o) => ({ x: o.x, y: o.y, def: BUILDING_DEFS[o.type] ?? UNIT_DEFS[o.type] }));
   if (placing.ghost) list.push({ ...placing.centre, def: BUILDING_DEFS[placing.type] });
-  return list.flatMap(({ x, y, def: { weapon: wp, radar, jams } }) => [
+  return list.flatMap(({ x, y, def: { weapon: wp, radar, jams, shield } }) => [
     ...(wp?.siege ? [{ x, y, range: wp.range, minRange: wp.minRange }] : []),
     ...(radar ? [{ x, y, range: radar, colour: RADAR_COLOR }] : []), ...(jams ? [{ x, y, range: jams, colour: JAM_COLOR }] : []),
+    ...(shield ? [{ x, y, range: shield.radius, colour: DOME_COLOR }] : []),
   ]);
 }
 

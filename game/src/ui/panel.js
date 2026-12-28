@@ -30,6 +30,7 @@ const GUNS = {
   chainMortar: 'Rotary mortar', rockets: 'Rockets', autogun: 'Light gun', primeRifle: 'Heavy rifle', pulse: 'Pulse gun', spinner: 'Rotary gun',
   heavyCannon: 'Heavy cannon', heavyChain: 'Heavy rotary cannon', lance: 'Beam gun', heavySpinner: 'Heavy rotary gun', siegeGun: 'Siege gun', chainSiege: 'Rotary siege gun',
   needleBeam: 'Long-range beam', salvo: 'Eight missiles at once', twinCannon: 'A huge cannon on each arm', twinChain: 'A huge rotary cannon on each arm',
+  crawlerGun: 'A siege gun on tracks', skyGun: 'Reaches most of the map', chainSky: 'Seven barrels that reach most of the map',
 };
 /** Names too long for a row. */
 const SHORT = { advancedBot: 'Adv. Builder', advancedRover: 'Adv. Builder', longRadar: 'Long Radar' };
@@ -56,8 +57,17 @@ const list = (names, or = 'and') => (names.length > 1 ? `${names.slice(0, -1).jo
 /** Power a second a gun draws while it's at it: a rotary at full spin, any other while it loads. */
 const drawOf = (w, bonus = 0) => w.powerT * TICK_RATE * (1 - bonus);
 
+/** Power a second a dome draws while it's being filled up. */
+const fillOf = (s) => s.fill * s.power;
+
 /** How far a gun reaches: "300", or "500 to 2,200" if it can't shoot at what's near. */
 const reach = (w) => (w.minRange ? `${whole(w.minRange)} to ${whole(w.range)}` : whole(w.range));
+
+/** 34,000 as 34k, where there's little room: prices this big are whole hundreds. */
+const inThousands = (n) => (n >= 1000 ? `${rate(n / 1000)}k` : whole(n));
+
+/** "3,600 Alloy, 34,000 Power and 900 Isotope". */
+const priceOf = ({ cost }) => list(KINDS.filter((k) => cost[k]).map((k) => `${whole(cost[k])} ${k[0].toUpperCase()}${k.slice(1)}`));
 
 /** One line on what a thing is for. pace: how fast whoever makes it works, for units. */
 function blurb(type, world, pace = 1) {
@@ -78,17 +88,18 @@ function blurb(type, world, pace = 1) {
     case 'synthesizer': return `Turns ${rate(b.turns.power)} Power/s you have over into ${rate(b.turns.isotope)} Isotope/s`;
     case 'battery': return `Stores ${whole(b.stores.power)} Power${b.blast ? ' · explodes' : ''}`;
     case 'gun': return `${GUNS[b.weapon.key]}, range ${reach(b.weapon)}, draws up to ${rate(drawOf(b.weapon))} Power/s`;
+    case 'shield': return `A dome over all within ${whole(b.shield.radius)}: it stops enemy shots from outside. Draws up to ${rate(fillOf(b.shield))} Power/s`;
     case 'wall': return 'Blocks the way and stops enemy shots. Drag to draw a line';
     case 'radar': case 'jammer': return `${watches(b)}. Uses ${rate(b.upkeep)} Power/s`;
     default: return `Makes ${list(b.builds.map((t) => UNIT_DEFS[t].name))}`;
   }
 }
 
-/** The longer version, for the tooltip: time, health and which neighbours it likes. */
+/** The longer version, for the tooltip: time, health, price and which neighbours it likes. */
 function details(type, pace = 1) {
   const b = BUILDING_DEFS[type];
   if (!b) {
-    const u = UNIT_DEFS[type], w = u.weapon, lines = [`${u.name}: ${Math.round(u.work / pace)} s to make, health ${whole(u.hp)}`];
+    const u = UNIT_DEFS[type], w = u.weapon, lines = [`${u.name}: ${Math.round(u.work / pace)} s to make, health ${whole(u.hp)}`, `Costs ${priceOf(u)}`];
     if (w) lines.push(`Range ${reach(w)}${w.power ? `, draws ${rate(drawOf(w))} Power a second at full speed` : ''}`);
     if (u.jams) lines.push(`No gun. ${watches(u)}. Uses ${rate(u.upkeep)} Power a second`);
     else lines.push(`Sees ${whole(u.sight)} far`);
@@ -96,7 +107,7 @@ function details(type, pace = 1) {
     return lines.join('\n');
   }
   const by = (role) => list(Object.values(BUILDING_DEFS).filter((d) => d.role === role).map((d) => d.name), 'or');
-  const lines = [`${b.name}: ${b.work} s to build, health ${whole(b.hp)}`];
+  const lines = [`${b.name}: ${b.work} s to build, health ${whole(b.hp)}`, `Costs ${priceOf(b)}`];
   for (const r of NEIGHBOUR_RULES) {
     if (r.giver === b.role) lines.push(`Beside a ${by(r.taker)}: gives it ${ruleText(r.key)}`);
     if (r.taker === b.role) lines.push(`Beside a ${by(r.giver)}: gets ${ruleText(r.key)}`);
@@ -378,9 +389,10 @@ export class Panel {
   }
 
   setRow(r, { alloy, power, isotope = 0, count = 0, off = '', on = false, cheaper = false }) {
-    setText(r.alloyText, whole(alloy));
-    setText(r.powerText, whole(power));
-    setText(r.isotopeText, whole(isotope));
+    const price = this.wide && isotope ? inThousands : whole; // three in half the width
+    setText(r.alloyText, price(alloy));
+    setText(r.powerText, price(power));
+    setText(r.isotopeText, price(isotope));
     r.isotope.hidden = !isotope;
     r.button.classList.toggle('triple', isotope > 0);
     setText(r.count, count ? `×${count}` : '');
@@ -510,6 +522,10 @@ export class Panel {
       this.showMaking(lone, makers);
     } else if (lone && BUILDING_DEFS[lone.type].weapon) {
       this.showGun(world, lone, fireAtOf(coming, lone), held > 0);
+    } else if (lone && BUILDING_DEFS[lone.type].shield) {
+      const { strength, back } = BUILDING_DEFS[lone.type].shield, k = lone.shield / strength, wait = econ.gunShare < 0.01 ? ', and no Power for it' : '';
+      setText(this.state, !lone.domed ? `No dome yet: ${percent(k / back)} of the way${wait}` : k >= 1 ? 'Dome up, at full strength' : `Dome up, at ${percent(k)}${wait}`);
+      this.setMeter(k);
     } else if (lone && BUILDING_DEFS[lone.type].upkeep) {
       const off = econ.blackout > 0;
       setText(this.state, off ? 'Off: no Power for it' : BUILDING_DEFS[lone.type].role === 'jammer' ? 'Jamming' : `Sweeping: ${world.blips?.length ? `${world.blips.length} ${plural(world.blips.length, 'mark')} on your radar` : 'nobody out there'}`);
@@ -611,6 +627,12 @@ export class Panel {
       if (econ.synthOut > 0 && econ.synthOut < econ.synthMost * 0.99) facts.push(`! Not enough Power left over: at ${percent(econ.synthOut / econ.synthMost)} speed`);
     }
     if (def.stores.isotope) facts.push(`Room for ${stored(def)}`);
+    if (def.shield) {
+      const s = def.shield;
+      facts.push(`Stops enemy shots that come in from outside, up to ${whole(s.radius)} away`, `Takes ${whole(s.strength)} damage, and gets ${rate(s.fill)} a second back`,
+        `That draws ${rate(fillOf(s))} Power a second`, 'Nothing stops who walks in, or shoots inside it');
+      if (TopBar.gunsShort(econ) && b.shield < s.strength) facts.push(`! Short of Power: filling at ${percent(econ.gunShare)} speed`);
+    }
     if (def.role === 'wall') facts.push('Blocks the way and stops enemy shots');
     if (def.upkeep) {
       facts.push(watches(def), `Uses ${rate(def.upkeep)} Power a second`);

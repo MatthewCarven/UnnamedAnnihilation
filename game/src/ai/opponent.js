@@ -163,7 +163,7 @@ export class Opponent {
    * those don't all fall in the same tick.
    */
   march(units, type, { x, y }) {
-    for (const cls of ['vehicle', 'bot', 'walker']) {
+    for (const cls of ['vehicle', 'crawler', 'bot', 'walker']) {
       const ids = units.filter((u) => UNIT_DEFS[u.type].cls === cls).map((u) => u.id);
       if (ids.length) this.order({ type, ids, x, y });
     }

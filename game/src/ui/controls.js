@@ -19,7 +19,7 @@ const KEYS = [
     ['Y', 'Turrets hold their fire: they shoot only what you right-click. Again: they pick for themselves'],
     ['C, then click', "Surge Shot, your Prime's one huge shot"],
     ['Shift', 'With any order: do it after the others'],
-    ['Right-click, with a turret', 'Shoot that one first. A Longreach or a Downpour: shell that spot, on the minimap too'],
+    ['Right-click, with a turret', 'Shoot that one first. A gun that lobs shells: shell that spot, on the minimap too'],
   ]],
   ['Select', [
     ['Click, or drag', 'One, or all the units in a box'],

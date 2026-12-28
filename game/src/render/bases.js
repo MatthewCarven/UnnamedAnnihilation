@@ -21,8 +21,8 @@ export const TASK_COLORS = { build: '#e8f1ff', repair: '#74f09a', assist: '#ffd9
 const TASK_WORDS = { build: 'Help build', repair: 'Repair', assist: 'Help make units', far: 'Out of range' };
 const FAR = '#b8c4d2';
 const RANGE = 'rgba(255,255,255,0.3)';
-/** Rings: how far a radar reaches, and how far a jammer. */
-export const RADAR_COLOR = 'rgba(127,212,255,0.75)', JAM_COLOR = 'rgba(208,168,255,0.75)';
+/** Rings: how far a radar reaches, how far a jammer, and how far a dome. */
+export const RADAR_COLOR = 'rgba(127,212,255,0.75)', JAM_COLOR = 'rgba(208,168,255,0.75)', DOME_COLOR = 'rgba(168,236,255,0.8)';
 const WALL_SKIN = [['rgba(10,12,16,0.9)', 16.6, 0], ['#515a65', 14, 0], ['rgba(255,255,255,0.2)', 2.4, -4.6], ['rgba(0,0,0,0.22)', 2.6, 4.8]];
 const RULES = Object.fromEntries(NEIGHBOUR_RULES.map((r) => [r.key, r]));
 /** A rule's bonus is about Power or Alloy: that's the colour it's shown in. */
@@ -211,7 +211,8 @@ export function drawBuildings(ctx, world, v, alpha, now, { icons, dpr, fx, selec
         a.work = def.builds?.length ? !!b.working : def.role === 'tap' ? paying(world, b) : def.turns ? econ?.synthOut > 0 : true;
         a.fills = def.stores.isotope ? [a.fill, share(econ?.power, econ?.powerMax), share(econ?.isotope, econ?.isotopeMax)] : null;
         a.turn = def.wind ? fx.rotor(b.id, alpha) : 0;
-        a.charge = loaded(b, def.weapon);
+        a.charge = def.shield ? b.shield / def.shield.strength : loaded(b, def.weapon);
+        a.domed = !!b.domed;
         a.on = !(econ?.blackout > 0); // is there Power for a radar?
         ctx.setTransform(v.z, 0, 0, v.z, v.ox + b.x * v.z, v.oy + b.y * v.z);
         BUILDING_SHAPES[b.type].live(ctx, p, a);
@@ -463,12 +464,13 @@ function stripSparks(ctx, from, k, t, px) {
   ctx.fill();
 }
 
-/** Health when hurt or selected; how far along, for a site or whatever a factory is making; a rotary gun's heat. */
+/** Health when hurt or selected; how far along, for a site or whatever a factory is making; a rotary gun's heat; how strong a dome is. */
 export function buildingBars(world, v, d, selected, bar, heatBar) {
   for (const b of world.buildings) {
     const on = selected?.has(b.id), whole = soundness(b), site = b.built < 1, making = !site && b.queue?.length > 0;
     const rotary = !site && BUILDING_DEFS[b.type].weapon?.rotary && (on || b.heat > 0.01 || b.spin > 0.01);
-    if (!on && whole > 0.995 && !site && !making && !rotary) continue;
+    const { shield } = BUILDING_DEFS[b.type], dome = shield && !site && (on || b.shield < shield.strength);
+    if (!on && whole > 0.995 && !site && !making && !rotary && !dome) continue;
     const [hw, hh] = halves(b);
     if (!seen(v, b.x, b.y, hw + 20, hh + 30)) continue;
     const w = Math.max(hw * 1.5, 16 * d), x = b.x - w / 2;
@@ -479,6 +481,7 @@ export function buildingBars(world, v, d, selected, bar, heatBar) {
     };
     if (site) row(world.econ && stalled(world, b.team) ? '#c98a4a' : '#e8f1ff', b.built, 3 * d);
     if (making) row(b.working ? '#ffd98a' : '#8b7a55', b.progress ?? 0, 3 * d);
+    if (dome) row(b.domed ? '#8fe2ff' : '#d9b04a', b.shield / shield.strength, 3 * d);
     if (rotary) {
       heatBar(b, x, y - 2 * d, w);
       y -= 4 * d;
@@ -492,7 +495,7 @@ function stalled(world, team) {
   return e.alloyShare < 0.999 || e.powerShare < 0.999;
 }
 
-/** How far selected guns, radars and jammers reach. */
+/** How far selected guns, radars, jammers and domes reach. */
 export function drawReaches(ctx, world, selected, px) {
   const list = world.buildings.filter((b) => selected.has(b.id));
   const guns = list.filter((b) => BUILDING_DEFS[b.type].weapon);
@@ -500,11 +503,11 @@ export function drawReaches(ctx, world, selected, px) {
   watchRings(ctx, list, 1.3 * px);
 }
 
-/** Rings for radars and jammers among these: anything with a type and a place. */
+/** Rings for radars, jammers and domes among these: anything with a type and a place. */
 function watchRings(ctx, list, px) {
-  for (const [key, colour] of [['radar', RADAR_COLOR], ['jams', JAM_COLOR]]) {
-    const on = list.filter((b) => BUILDING_DEFS[b.type][key]);
-    if (on.length) rangeRings(ctx, on.map((b) => [b.x, b.y, { range: BUILDING_DEFS[b.type][key] }]), colour, px);
+  for (const [far, colour] of [[(d) => d.radar, RADAR_COLOR], [(d) => d.jams, JAM_COLOR], [(d) => d.shield?.radius, DOME_COLOR]]) {
+    const on = list.filter((b) => far(BUILDING_DEFS[b.type]));
+    if (on.length) rangeRings(ctx, on.map((b) => [b.x, b.y, { range: far(BUILDING_DEFS[b.type]) }]), colour, px);
   }
 }
 
@@ -778,7 +781,7 @@ export function drawGhost(ctx, world, v, ghost, team, now, dpr) {
     ctx.fill();
     rangeRings(ctx, [[me.x, me.y, def.weapon]], ghost.ok ? 'rgba(190,255,205,0.7)' : 'rgba(255,160,145,0.6)', 1.3 * px);
   }
-  if (def.radar || def.jams) {
+  if (def.radar || def.jams || def.shield) {
     const others = world.buildings.filter((b) => b.team === team && BUILDING_DEFS[b.type].role === def.role);
     ctx.globalAlpha = 0.35;
     watchRings(ctx, others, px);

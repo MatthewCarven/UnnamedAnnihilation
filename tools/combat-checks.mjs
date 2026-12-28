@@ -396,7 +396,7 @@ function orderChecks(check) {
       const def = UNIT_DEFS[type], wp = def.weapon;
       const w = arena();
       const u = w.spawnUnit(type, 0, MID, MID, EAST);
-      dummy(w, 'anvil', 1, MID - 10, MID + (wp.arc ? 400 : 150));
+      dummy(w, 'anvil', 1, MID - 10, MID + (wp.minRange > 350 ? 700 : wp.arc ? 400 : 150));
       let fastest = 0, widest = 0, hull = 0;
       run(w, 300, () => {
         // The turret holds its heading while the hull turns under it, unless the hull drags it round.
@@ -411,7 +411,7 @@ function orderChecks(check) {
       check(wp.swingT < 32768 ? (wp.swing < 90 ? hull > 0 : true) : hull === 0, `turret: ${type} hull turned ${hull}`);
       check(Math.abs(angleDiff(u.turret, 16384)) < 1500, `turret: ${type} never came to bear`);
     }
-    check(armed.length === 15, `turret: expected 15 unit types with a gun, saw ${armed.length}`);
+    check(armed.length === 16, `turret: expected 16 unit types with a gun, saw ${armed.length}`);
   }
 
   // Surge Shot: one shot when ordered, ahead of the current orders, then a long wait.

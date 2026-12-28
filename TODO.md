@@ -2,6 +2,7 @@
 
 ## Open
 - [ ] Matthew: answer the open questions at the end of `DESIGN.md` (air, factions)
+- [ ] Matthew: try a dome, a Skybreaker and a Groundswell at real speed (M6 step 1). They were checked step by step, not played
 - [ ] Matthew: listen to the sounds. They were measured (level, voices, mute) but nobody has heard them
 - [ ] Matthew: Easy and Hard are played (2026-12-24). Easy is right for completely new players, and Hard is properly hard; both stay. Still to hear: how Normal is, whether it runs smoothly, and how the sounds are
 - [ ] Matthew: upload `games/heavy-rotation/`, `games.html` and `about.html` with WinSCP. If `game/` has changed since 3fe4c14, copy it to the site again first
@@ -34,7 +35,10 @@
   - [x] Step 1 (2026-12-27), **tech level 2 and the big guns** (`docs/m5-step1.md`): Advanced Builders, the Heavy Motor Yard with Slab, Millstone, Highball and Drumroll, Limelight and Turnstile, Longreach and Downpour, Deep Extractor and Fusion Plant, orders for turrets, and an opponent that techs up
   - [x] Step 2 (2026-12-28), **fog, radar and jamming** (`docs/m5-step2.md`): sight, Radar Mast, Long-range Radar, Jammer Tower, Murk, the Advanced Bot Yard with the Needle, Volley, and an opponent that plays under fog
   - [x] Step 3 (2026-12-28), **Isotope and the first giants** (`docs/m5-step3.md`): Rift vents to capture and hold, Isotope Tap, Synthesizer, Vault; the Crucible with the Steeplejack and the Carousel; and an opponent that goes for all of it
-- [ ] M6 T3, the rest — Groundswell, Skybreaker and Skywheel, Sunfall Silo and Parasol, Bell Jar
+- [ ] M6 T3, the rest, in three steps
+  - [x] Step 1 (2026-12-28), **the biggest guns and what stops them** (`docs/m6-step1.md`): Skybreaker, Skywheel, Groundswell and the Bell Jar
+  - [ ] Step 2, **Sunfall Silo and Parasol**: a missile that takes minutes to make and has to be launched by hand, a warning for whoever it's coming at, and what shoots it down
+  - [ ] Step 3, **an opponent that uses and answers all of it**, and is no harder for it (Matthew: not for now). Then `EDGE`, `AGAINST` and the tastes for the Groundswell. As it is, its Longreaches go on shelling a dome they can't break
 - [ ] **Breed a better Hard** (Matthew, 2026-12-24), once the units are finished: many computer games to find which combinations of units win, and numbers for `src/ai/levels.js` mutated and kept when they win. Matthew finds Hard next to unbeatable as it is, even slowed down, so the bred one may want to be a level of its own above it
 - [ ] M7 Polish and release
 

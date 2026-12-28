@@ -1,6 +1,6 @@
 # Heavy Rotation — design plan
 
-*Draft 1, 2026-12-15, as Unnamed Annihilation. M0 to M3, the first half of M4 and all of M5 are built, and the first two units of tech level 3 (see "Decided"); the rest is the plan to argue with.*
+*Draft 1, 2026-12-15, as Unnamed Annihilation. M0 to M3, the first half of M4 and all of M5 are built, and of tech level 3 all but the Sunfall Silo and the Parasol (see "Decided"); the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -405,6 +405,11 @@ their code yet.
   coming back in time, not of standing about.
 - **2026-12-28 — The opponent gets no harder for now** (Matthew). What it gained from squads and giants it gives back in time: its first attack comes a minute later on Normal and Hard, and Normal goes for tech level 2 a minute later too.
 
+- **2026-12-28 — A dome stops shots and nobody else** (Claude, M6 step 1). It keeps out all that comes from outside, big or small, and nothing that's
+  inside already. So the answer to a Bell Jar is to walk in, or more fire than it can take, and it's no use for sitting behind.
+- **2026-12-28 — The biggest guns reach the other base** (Claude, M6 step 1), but on large maps. A shell takes seven seconds and strays, so they're for buildings; and one Bell Jar with
+  Power holds off one Skybreaker for good.
+
 ### The opponent's levels as of M5 step 3
 
 In the fog, with 2,000 of each to start with, on small maps it wasn't tuned on. "As it was" is without squads and giants, and with step 2's times.
@@ -449,7 +454,7 @@ of units, a turret 1.6 times its price. For its price the Anvil is the best T1 u
 Spinner Posts but lose to the Anvils they're meant to counter; Gadflies are only good for raids. (Whole games say something else about Stovepipes: `tools/trials.mjs units`
 has them second only to the Highball for what they do for their price.)
 
-### Weapons as of M5 step 3
+### Weapons as of M6 step 1
 
 | Unit | Health | Range | Damage | Reload | Splash | Power | Notes |
 |---|---|---|---|---|---|---|---|
@@ -475,6 +480,11 @@ has them second only to the Highball for what they do for their price.)
 | **Carousel** | 17000 | 340 | 60 | 0.07 s | 32 | 40 a second | the arms in turn; rotary: 3 s up, 10 s of heat, 3.6 s vent; the same blast |
 | Longreach | 2800 | 500–2200 | 650 | 12 s | 110 | 1200 a shot | big gun; strays 1.2% |
 | **Downpour** | 3200 | 500–1900 | 155 | 0.8 s | 80 | 170 a second | big gun; strays 8.5%; rotary: 8 s up, 20 s of heat, 8 s vent |
+| Groundswell | 6500 | 420–1700 | 600 | 11 s | 105 | 900 a shot | a big gun on tracks, only standing still; strays 1.6%; dies with a blast: 500 over 150 |
+| Skybreaker | 4500 | 900–5200 | 1500 | 14 s | 150 | 3500 a shot | big gun; strays 1.1% |
+| **Skywheel** | 5200 | 900–4600 | 360 | 0.9 s | 115 | 850 a shot | big gun; strays 5.5%; rotary: 10 s up, 24 s of heat, 10 s vent |
+
+A Bell Jar (2,200 health) stops 8,000 damage over a circle of 300, and gets 100 a second back for 150 Power.
 
 ## Open questions
 

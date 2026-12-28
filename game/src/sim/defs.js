@@ -11,11 +11,13 @@ import { TICK_RATE } from './constants.js';
 // 0.17 (medium), 95th percentile 0.58, 99th 0.80. Vehicles need 0.58 to link
 // the two starts on the worst of those maps, so 0.6 is the floor for them.
 // Bots get 1.0 (45 degrees): only the sheerest cliffs stop them. Giants get up nearly
-// anything, and step over whatever has a role in `over`. Nothing enters water yet.
+// anything, and step over whatever has a role in `over`. A crawler rolls over the same, but
+// it's no climber. Nothing enters water yet.
 export const MOVE_CLASSES = {
   bot: { maxSlope: 1.0, over: [] },
   vehicle: { maxSlope: 0.6, over: [] },
   walker: { maxSlope: 1.6, over: ['wall'] },
+  crawler: { maxSlope: 0.8, over: ['wall'] },
 };
 export const CLASS_NAMES = Object.keys(MOVE_CLASSES); // fixed iteration order
 
@@ -80,6 +82,11 @@ const siegeGun = {
   range: 2200, minRange: 500, damage: 650, reload: 12, splash: 110, power: 1200, siege: true,
   arc: { gravity: 170, climbs: [1.1, 1.9, 3.4], scatter: 0.012 },
   turn: 16, swing: 180, muzzle: [46, 40], size: 5, look: 'siege',
+};
+/** Most of the map: from one base to the other, but on the biggest maps. */
+const skyGun = {
+  ...siegeGun, range: 5200, minRange: 900, damage: 1500, reload: 14, splash: 150, power: 3500,
+  arc: { ...siegeGun.arc, scatter: 0.011 }, turn: 9, muzzle: [80, 52], size: 7,
 };
 
 const WEAPON_ROWS = {
@@ -147,6 +154,17 @@ const WEAPON_ROWS = {
   twinChain: {
     ...twinCannon, range: 340, damage: 60, reload: 0.07, gap: 0.07, spread: 3.2, splash: 32, size: 2.6, look: 'bullet', turn: 52, power: 40,
     rotary: { minRate: 0.2, spinUp: 3, spinDown: 2.6, heatTime: 10, coolTime: 8, vent: 3.6 },
+  },
+  // A Longreach that goes along with the army, with a little less of everything.
+  crawlerGun: {
+    ...siegeGun, range: 1700, minRange: 420, damage: 600, reload: 11, splash: 105, power: 900, steady: true,
+    arc: { ...siegeGun.arc, scatter: 0.016 }, turn: 20, muzzle: [48, 38], size: 4.6,
+  },
+  skyGun,
+  chainSky: {
+    ...skyGun, range: 4600, damage: 360, reload: 0.9, splash: 115, size: 4.6, power: 850, turn: 7,
+    arc: { ...skyGun.arc, scatter: 0.055 },
+    rotary: { minRate: 0.2, spinUp: 10, spinDown: 8, heatTime: 24, coolTime: 20, vent: 10 },
   },
   // Only as far as somebody can see for it: it reaches further than the Needle's own eyes.
   needleBeam: {
@@ -250,7 +268,7 @@ const T1_BUILDINGS = [
   'extractor', 'solar', 'silo', 'battery', 'botYard', 'motorYard', 'wind', 'geo', 'pulseTower', 'spinnerPost', 'barricade', 'radarMast',
 ];
 const T2_BUILDINGS = ['deepExtractor', 'fusionPlant', 'heavyYard', 'limelight', 'turnstile', 'longreach', 'downpour', 'advancedYard', 'longRadar', 'jammerTower'];
-const T3_BUILDINGS = ['isotopeTap', 'synthesizer', 'vault', 'crucible']; // all that Isotope is about
+const T3_BUILDINGS = ['isotopeTap', 'synthesizer', 'vault', 'crucible', 'bellJar', 'skybreaker', 'skywheel']; // all that Isotope is about
 const ADVANCED_BUILDINGS = [...T1_BUILDINGS, ...T2_BUILDINGS, ...T3_BUILDINGS];
 
 export const UNIT_DEFS = {
@@ -362,6 +380,11 @@ export const UNIT_DEFS = {
     speed: 35, accel: 45, brake: 130, turn: 74, weapon: 'twinChain', blast: { damage: 500, splash: 150 },
     cost: { alloy: 2660, power: 22400, isotope: 700 }, work: 280,
   }),
+  groundswell: unit({
+    name: 'Groundswell', cls: 'crawler', radius: 26, height: 44, mass: 36, hp: 6500, wreck: 700, sight: 420,
+    speed: 26, accel: 24, brake: 90, turn: 40, weapon: 'crawlerGun', blast: { damage: 500, splash: 150 },
+    cost: { alloy: 2200, power: 19000, isotope: 550 }, work: 230,
+  }),
 };
 export const UNIT_TYPES = Object.keys(UNIT_DEFS);
 /** The biggest unit's radius, for whoever has to search far enough round a place. */
@@ -391,6 +414,9 @@ export const GIANT = 20;
 //   blast             as for units. An unfinished one goes off in proportion
 //   wreck             Alloy in the rubble: a quarter of what it cost
 //   builds, workRate  factories: the units it makes, and how fast
+//   shield            a dome that stops shots from outside (shields.js): { radius, strength: how much damage it can
+//                     take, fill: how much of that comes back in a second, power: what each point of it takes, back:
+//                     the share of its strength at which one that was broken goes up again }
 //   exit              factories: tiles kept clear for what comes out,
 //                     { dx, dy, w, h } from the building's top-left tile
 //   sight, radar, jams, upkeep   as for units. An unfinished one sees SITE_SIGHT, and no more
@@ -409,6 +435,7 @@ const building = (d) => ({
   builds: null,
   workRate: 0,
   exit: null,
+  shield: null,
   sight: 260,
   radar: 0,
   jams: 0,
@@ -419,6 +446,7 @@ const building = (d) => ({
   makes: each(d.makes),
   stores: each(d.stores),
   weapon: d.weapon ? WEAPONS[d.weapon] : null,
+  shield: d.shield ? Object.freeze({ ...d.shield, fillT: d.shield.fill / TICK_RATE }) : null,
 });
 
 export const BUILDING_DEFS = {
@@ -534,7 +562,20 @@ export const BUILDING_DEFS = {
   crucible: building({
     name: 'Crucible', role: 'factory', tier: 3, w: 6, h: 5, height: 56, hp: 9000, sight: 420,
     cost: { alloy: 1800, power: 16000 }, work: 120,
-    builds: ['steeplejack', 'carousel'], workRate: 2.5, exit: { dx: 0, dy: 5, w: 6, h: 3 },
+    builds: ['steeplejack', 'carousel', 'groundswell'], workRate: 2.5, exit: { dx: 0, dy: 5, w: 6, h: 3 },
+  }),
+  // The end of a long game: guns that reach most of the map, and what keeps their shells out.
+  bellJar: building({
+    name: 'Bell Jar', role: 'shield', tier: 3, w: 3, h: 3, height: 44, hp: 2200, sight: 320,
+    cost: { alloy: 900, power: 9000, isotope: 250 }, work: 80, shield: { radius: 300, strength: 8000, fill: 100, power: 1.5, back: 0.5 },
+  }),
+  skybreaker: building({
+    name: 'Skybreaker', role: 'gun', tier: 3, w: 4, h: 4, height: 54, hp: 4500, sight: 420,
+    cost: { alloy: 3600, power: 34000, isotope: 900 }, work: 280, weapon: 'skyGun',
+  }),
+  skywheel: building({
+    name: 'Skywheel', role: 'gun', tier: 3, w: 4, h: 4, height: 54, hp: 5200, sight: 420,
+    cost: { alloy: 5000, power: 48000, isotope: 1300 }, work: 390, weapon: 'chainSky',
   }),
 };
 export const BUILDING_TYPES = Object.keys(BUILDING_DEFS);

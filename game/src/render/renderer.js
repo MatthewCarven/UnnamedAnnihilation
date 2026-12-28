@@ -9,6 +9,7 @@ import { POWER_COLOR } from './buildings.js';
 import { Effects } from './effects.js';
 import { Fog } from './fog.js';
 import * as bases from './bases.js';
+import { drawDomes } from './domes.js';
 import * as wrecks from './wrecks.js';
 
 export const TEAM_COLORS = ['#3d8bff', '#ff7a2f'];
@@ -182,6 +183,7 @@ export class Renderer {
     if (ui?.plans?.length) bases.drawPlans(ctx, ui.plans, view, ui.team, this.dpr);
     this.drawUnits(world, view, alpha, now, ui);
     bases.drawBeams(ctx, world, view, alpha, now, this.dpr);
+    drawDomes(ctx, world, view, now, fx, PALETTES, this.dpr, ui?.team, icons);
     fx.drawWreckSmoke(ctx, view, world, now);
     fx.drawDamageSmoke(ctx, view, world, now);
     fx.drawShots(ctx, view, world, alpha, PALETTES, this.dpr);
@@ -466,12 +468,12 @@ export class Renderer {
     ctx.fillStyle = 'rgba(0,0,0,0.22)'; // soft shadows
     ctx.beginPath();
     for (const { u, x, y } of shown) {
-      const r = UNIT_DEFS[u.type].radius, off = r > GIANT ? 11 : 2; // from higher up it falls further off
+      const r = UNIT_DEFS[u.type].radius, off = r > GIANT ? (UNIT_DEFS[u.type].cls === 'walker' ? 11 : 5) : 2; // from higher up it falls further off
       ctx.moveTo(x + off + r * 0.9, y + off + 1);
       ctx.arc(x + off, y + off + 1, r * 0.9, 0, TAU);
     }
     ctx.fill();
-    const gun = { kick: 0, phase: 0, hot: 0, arm: 1 }, gait = { stride: 0 }, off = world.econ.map((e) => e.blackout > 0);
+    const gun = { kick: 0, phase: 0, hot: 0, arm: 1 }, gait = { stride: 0, run: 0 }, off = world.econ.map((e) => e.blackout > 0);
     for (const { u, x, y } of shown) {
       const def = UNIT_DEFS[u.type], shape = UNIT_SHAPES[u.type], p = PALETTES[u.team];
       const turn = (from, to) => {
@@ -481,6 +483,7 @@ export class Renderer {
       };
       turn(u.prevAngle, u.angle);
       gait.stride = fx.strideOf(u.id, alpha);
+      gait.run = fx.runOf(u.id, alpha);
       shape.hull(ctx, def.radius, p, gait);
       turn(u.prevTurret, u.turret);
       gun.kick = !def.weapon || def.weapon.rotary ? 0 : fx.recoil(u.id, now, def.weapon.reload);

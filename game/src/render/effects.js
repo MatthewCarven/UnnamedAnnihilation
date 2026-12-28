@@ -24,6 +24,7 @@ const FROM_FOG = 300;         // a beam out of the dark is drawn from no nearer 
 const WRECK_SMOKE_MS = 14000;
 const PACE = 92;              // world units a giant covers with a step of each foot
 const VIOLET = '201,160,255'; // light with Isotope in it
+const GLASS = '196,240,255';  // and a dome's
 
 const sprites = {};
 
@@ -63,6 +64,7 @@ function makeSprites() {
   sprites.surge = soft([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(205,255,236,0.95)'], [0.6, 'rgba(60,225,175,0.45)'], [1, 'rgba(20,160,130,0)']]);
   sprites.pulse = soft([[0, 'rgba(255,255,255,1)'], [0.22, 'rgba(255,250,214,0.95)'], [0.55, 'rgba(255,222,110,0.4)'], [1, 'rgba(255,205,70,0)']]);
   sprites.rift = soft([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(235,215,255,0.95)'], [0.6, 'rgba(160,95,255,0.45)'], [1, 'rgba(110,50,220,0)']]);
+  sprites.glint = soft([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(214,244,255,0.9)'], [0.6, 'rgba(110,205,255,0.38)'], [1, 'rgba(60,160,255,0)']]);
   sprites.smoke = [1, 2, 3].map((s) => blotch(s, '46,44,43', 7, 14, 17));
   sprites.haze = [11, 12, 13].map((s) => blotch(s, '150,144,138', 13, 14, 17)); // from damaged buildings: pale, to show against dark roofs
   sprites.dust = [4, 5].map((s) => blotch(s, '176,154,118', 6, 13, 16));
@@ -109,6 +111,8 @@ export class Effects {
     this.phase = new Map(); // rotary gun's id -> { a, prev }: how far its barrels have turned
     this.arm = new Map();   // giant's id -> which arm fired last, -1 the left or 1 the right
     this.walk = new Map();  // giant's id -> { a, prev, x, y }: how far it has walked, in radians, a full turn being a step with each foot
+    this.struck = new Map(); // Bell Jar's id -> when its dome was last hit
+    this.opened = new Map(); // and when that last went up
     this.footfalls = [];    // where one has put a foot down on the last tick: { x, y }
     this.wind = { a: 0, prev: 0 }; // how far every wind rotor has turned: they share one wind
     this.n = 0;
@@ -144,6 +148,8 @@ export class Effects {
       else if (e.type === 'site') this.groundbreak(e, now);
       else if (e.type === 'built') this.finish(e, now + TICK_MS);
       else if (e.type === 'produced') this.add('ring', e.x, e.y, now, 420, 20, { colour: '232,241,255', width: 2.2 });
+      else if (e.type === 'domeUp') this.domeUp(e, now);
+      else if (e.type === 'domeDown') this.domeDown(e, now + TICK_MS);
       else if (e.type === 'vent') {
         for (let k = 0; k < 7; k++) this.add('steam', e.x, e.y, now + k * 230, 900, 9 + 5 * rand(this.n, 1), { vx: (rand(this.n, 2) - 0.5) * 16, vy: -18 - 10 * rand(this.n, 3) });
       }
@@ -163,7 +169,7 @@ export class Effects {
     this.wind.a += Math.min(0.42, 0.018 * (world.wind ?? 0)); // radians a tick, short of where three vanes seem to run backwards
     if (world.tick % 100 === 0) {
       for (const id of this.phase.keys()) if (!world.byId.has(id)) this.phase.delete(id);
-      for (const list of [this.kick, this.arm, this.walk]) for (const id of list.keys()) if (!world.byId.has(id)) list.delete(id);
+      for (const list of [this.kick, this.arm, this.walk, this.struck, this.opened]) for (const id of list.keys()) if (!world.byId.has(id)) list.delete(id);
       for (const id of this.beams.keys()) if (!world.shots.some((p) => p.id === id)) this.beams.delete(id); // they came down in the dark
     }
     if (this.bits.length > 64 && world.tick % 10 === 0) this.bits = this.bits.filter((b) => now - b.t < b.life);
@@ -192,6 +198,13 @@ export class Effects {
     s.a += ((Math.hypot(u.x - s.x, u.y - s.y) + turned * radius * 0.6) / PACE) * TAU;
     s.x = u.x;
     s.y = u.y;
+    if (UNIT_DEFS[u.type].cls === 'crawler') { // no feet: dust from under its tracks as it goes
+      if (u.speed > 4 && (u.id + Math.floor(now / TICK_MS)) % 9 === 0) {
+        const b = (u.angle * TAU) / 65536, c = Math.cos(b), q = Math.sin(b), out = (rand(this.n, 1) < 0.5 ? -0.75 : 0.75) * radius;
+        this.add('dust', u.x - c * radius - q * out, u.y - q * radius + c * out, now, 900, 13, { vx: -c * 14, vy: -q * 14 - 4, fade: 0.45 });
+      }
+      return;
+    }
     const step = Math.floor(s.a / Math.PI - 0.5); // the foot is as far forward as it goes
     if (step === Math.floor(s.prev / Math.PI - 0.5)) return;
     const side = step % 2 ? -1 : 1, b = (u.angle * TAU) / 65536, c = Math.cos(b), q = Math.sin(b), ahead = 0.4 * radius, out = side * 0.5 * radius;
@@ -215,11 +228,11 @@ export class Effects {
     this.kick.set(e.id, now);
     const v = Math.sqrt(e.vx * e.vx + e.vy * e.vy) || 1, dx = e.vx / v, dy = e.vy / v, by = wp.arms ? world.byId.get(e.id) : null;
     if (by) this.arm.set(e.id, (e.y - by.y) * dx - (e.x - by.x) * dy > 0 ? 1 : -1);
-    const big = { bullet: wp.damage > 40 ? 17 : 7 + (wp.damage > 12 ? 4 : 0), shell: wp.damage > 300 ? 36 : wp.damage > 80 ? 20 : 13, mortar: 20, rocket: 11, missile: 15, surge: 34, pulse: 15, lance: 22, siege: wp.rotary ? 34 : 62 }[wp.look] ?? 9;
+    const big = { bullet: wp.damage > 40 ? 17 : 7 + (wp.damage > 12 ? 4 : 0), shell: wp.damage > 300 ? 36 : wp.damage > 80 ? 20 : 13, mortar: 20, rocket: 11, missile: 15, surge: 34, pulse: 15, lance: 22, siege: (wp.rotary ? 34 : 62) * (wp.muzzle[0] > 60 ? 1.3 : 1) }[wp.look] ?? 9;
     const kind = { surge: 'surge', pulse: 'pulse', lance: 'pulse' }[wp.look] ?? 'flash';
     this.add(kind, e.x + dx * big * 0.3, e.y + dy * big * 0.3, now, { surge: 260, pulse: 130, lance: 200, siege: 170 }[wp.look] ?? 75, big, { dx, dy });
     if (wp.look === 'lance') this.beams.set(e.shot, { x: e.x, y: e.y });
-    if (wp.look === 'siege' || wp.damage > 300) this.blast(e, dx, dy, now, wp.rotary || wp.look !== 'siege' ? 0.45 : 1);
+    if (wp.look === 'siege' || wp.damage > 300) this.blast(e, dx, dy, now, wp.rotary || wp.look !== 'siege' ? 0.45 : wp.damage > 1000 ? 1.35 : 1, wp.muzzle[0]);
     if (wp.look === 'mortar' || wp.look === 'rocket' || wp.look === 'missile') {
       const back = wp.look === 'mortar' ? 1 : -1; // rockets blow out behind
       for (let k = 0; k < 3; k++) {
@@ -229,18 +242,18 @@ export class Effects {
   }
 
   /** A big gun going off: fire at the muzzle, smoke out ahead of it, and dust thrown up all round the gun. */
-  blast(e, dx, dy, now, size) {
-    const seed = this.n, puffs = Math.round(9 * size) + 1, ox = e.x - dx * 46, oy = e.y - dy * 46; // the middle of the gun
+  blast(e, dx, dy, now, size, long) {
+    const seed = this.n, puffs = Math.round(9 * size) + 1, ox = e.x - dx * long, oy = e.y - dy * long; // the middle of the gun
     this.add('fire', e.x + dx * 12, e.y + dy * 12, now, 260, 30 * size);
     for (let k = 0; k < puffs; k++) {
       const a = (rand(seed, k) - 0.5) * 1.1, c = Math.cos(a), q = Math.sin(a), v = (50 + 110 * rand(seed, k + 20)) * size, x = dx * c - dy * q, y = dy * c + dx * q;
       this.add('smoke', e.x + dx * 8, e.y + dy * 8, now + 40 * rand(seed, k + 40), 1100 + 900 * rand(seed, k + 60) * size, 17 + 12 * size, { vx: x * v, vy: y * v - 8, fade: 0.6 });
     }
     if (size < 1) return;
-    this.add('ring', ox, oy, now, 420, 95, { colour: '214,200,172', width: 4 });
+    this.add('ring', ox, oy, now, 420, 95 * size, { colour: '214,200,172', width: 4 });
     for (let k = 0; k < 12; k++) {
       const a = (k / 12) * TAU, x = Math.cos(a), y = Math.sin(a);
-      this.add('dust', ox + x * 46, oy + y * 46, now + 30, 900 + 400 * rand(seed, k + 80), 19, { vx: x * 52, vy: y * 52, fade: 0.5 });
+      this.add('dust', ox + x * long, oy + y * long, now + 30, 900 + 400 * rand(seed, k + 80), 19 * size, { vx: x * 52 * size, vy: y * 52 * size, fade: 0.5 });
     }
   }
 
@@ -254,6 +267,10 @@ export class Effects {
   hit(world, e, at) {
     const wp = WEAPONS[e.weapon], { x, y } = e;
     const seed = this.n;
+    if (e.what === 'dome') {
+      this.stopped(world, e, at, wp);
+      return;
+    }
     if (wp.look === 'surge') {
       this.add('surge', x, y, at, 520, wp.splash * 1.5);
       this.add('ring', x, y, at, 480, wp.splash * 1.25, { colour: '150,255,222', width: 5 });
@@ -301,6 +318,40 @@ export class Effects {
       for (let k = 0; k < 3; k++) this.add('spark', x, y, at, 150 + 110 * rand(seed, k), 0, { ang: back + (rand(seed, k + 9) - 0.5) * 2, speed: 90 + 90 * rand(seed, k + 5), colour: 0 });
     } else if (e.what === 'ground') {
       this.add('dust', x, y, at, 420, 9);
+    }
+  }
+
+  /** A dome has stopped a shot: the glass lights up there, and rings. A shell goes off on it, up in the air. */
+  stopped(world, e, at, wp) {
+    const y = e.y - (wp.arc ? Math.max(0, e.z - groundZ(world.map, e.x, e.y) - FLAT_Z) * LIFT : 0), { x } = e, seed = this.n;
+    const size = 9 + Math.min(70, Math.sqrt(wp.damage) * 1.9);
+    this.struck.set(e.id, at);
+    this.add('glint', x, y, at, 190 + size * 4, size * 1.25);
+    this.add('ring', x, y, at, 260 + size * 6, size * 1.5, { colour: GLASS, width: 1.6 + size * 0.05 });
+    if (wp.splash > 40) this.boom(x, y, at, wp.splash * 0.5);
+    if (wp.damage > 300) this.add('ring', x, y, at + 90, 700, size * 2.6, { colour: '255,255,255', width: 2.4 });
+    const back = Math.atan2(e.py - e.y, e.px - e.x);
+    for (let k = 0; k < Math.min(12, 2 + size / 7); k++) this.add('spark', x, y, at, 170 + 170 * rand(seed, k), 0, { ang: back + (rand(seed, k + 9) - 0.5) * 2.8, speed: 70 + 130 * rand(seed, k + 5), colour: 1 });
+  }
+
+  /** A dome spreads out from its Bell Jar... */
+  domeUp(e, now) {
+    const { radius: R } = BUILDING_DEFS.bellJar.shield;
+    this.opened.set(e.id, now);
+    this.add('glint', e.x, e.y, now, 600, 70);
+    this.add('ring', e.x, e.y, now, 800, R * 1.04, { colour: GLASS, width: 6 });
+  }
+
+  /** ...and goes to pieces: the rim flies apart, and what's left of the light runs back in. */
+  domeDown(e, at) {
+    const { radius: R } = BUILDING_DEFS.bellJar.shield, seed = this.n;
+    this.opened.delete(e.id);
+    this.add('ring', e.x, e.y, at, 620, R * 1.25, { colour: GLASS, width: 10 });
+    this.add('ring', e.x, e.y, at + 60, 900, R * 1.1, { colour: '255,255,255', width: 3 });
+    for (let k = 0; k < 28; k++) {
+      const a = ((k + rand(seed, k)) / 28) * TAU, x = e.x + Math.cos(a) * R, y = e.y + Math.sin(a) * R;
+      this.add('glint', x, y, at + 30 * rand(seed, k + 40), 260 + 340 * rand(seed, k + 80), 12 + 16 * rand(seed, k + 120));
+      this.add('spark', x, y, at, 420 + 420 * rand(seed, k + 160), 0, { ang: a + (rand(seed, k + 200) - 0.5) * 1.6, speed: 90 + 170 * rand(seed, k + 240), colour: 1 });
     }
   }
 
@@ -445,6 +496,11 @@ export class Effects {
   strideOf(id, alpha) {
     const s = this.walk.get(id);
     return s ? s.prev + (s.a - s.prev) * alpha : 0.7;
+  }
+
+  /** How far one on tracks has gone, in world units. */
+  runOf(id, alpha) {
+    return (this.strideOf(id, alpha) * PACE) / TAU;
   }
 
   /** How far round a Wind Turbine's rotor is, each a little out of step with the next. */

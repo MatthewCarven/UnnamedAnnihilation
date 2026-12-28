@@ -32,7 +32,7 @@
 //   { type: 'resign', team }                        give up the game (ending.js)
 //
 // Each tick leaves `events` behind (shots, hits, deaths, vents, buildings
-// started, finished, lost and scrapped, what has been repaired, wrecks used up, Rift vents taken, and the end)
+// started, finished, lost and scrapped, what has been repaired, wrecks used up, Rift vents taken, domes up and down, and the end)
 // for the renderer and the sound. The sim never reads them back.
 
 import { generateMap, mapChecksum, groundZ } from './map.js';
@@ -505,14 +505,17 @@ export class World {
       }
       return true;
     };
-    // Giants stand together in front, where there's room: the rest needn't keep as far apart as they do.
-    const giants = main.filter((e) => e.radius > GIANT), others = main.filter((e) => e.radius <= GIANT);
+    // Giants stand together in front, where there's room, or behind if they shell from afar: the rest needn't keep as far apart as they do.
+    const big = main.filter((e) => e.radius > GIANT), others = main.filter((e) => e.radius <= GIANT), far = (e) => e.def.weapon?.minRange > 0;
     const slots = new Map(), put = (list, x, y) => planFormation(list, x, y, valid).forEach((s, i) => slots.set(list[i], s));
     if (others.length) put(others, gx, gy);
-    if (giants.length) {
-      const ahead = others.length ? this.inFront(main, others, giants, gx, gy) : null;
-      if (ahead && valid(ahead.x, ahead.y)) put(giants, ahead.x, ahead.y);
+    let middle = others; // who has the place itself
+    for (const [giants, way] of [[big.filter((e) => !far(e)), 1], [big.filter(far), -1]]) {
+      if (!giants.length) continue;
+      const at = middle.length ? this.offFrom(main, middle, giants, gx, gy, way) : null;
+      if (at && valid(at.x, at.y)) put(giants, at.x, at.y);
       else put(giants, gx, gy);
+      if (!middle.length) middle = giants;
     }
     const kindFor = (def) => (def.weapon ? kind : 'move'); // nothing to stop and fight with
     for (const e of main) this.command(e.unit, { kind: kindFor(e.def), x: slots.get(e).x, y: slots.get(e).y, field: plans[e.def.cls].field, target: 0 }, cmd.queue);
@@ -527,11 +530,11 @@ export class World {
     }
   }
 
-  /** The middle of a formation of giants ahead of everybody else's, which is round (gx, gy). */
-  inFront(all, others, giants, gx, gy) {
+  /** The middle of a formation of giants ahead of the one round (gx, gy), or with `way` -1 behind it. */
+  offFrom(all, others, giants, gx, gy, way) {
     const mean = (k) => all.reduce((sum, e) => sum + e[k], 0) / all.length, dx = gx - mean('sx'), dy = gy - mean('sy');
     const len = Math.sqrt(dx * dx + dy * dy), deep = (list) => Math.ceil(list.length / Math.ceil(Math.sqrt(list.length))) * (Math.max(...list.map((e) => e.radius)) + 6);
-    const off = deep(others) + deep(giants);
+    const off = way * (deep(others) + deep(giants));
     return len < 1 ? null : { x: gx + (dx / len) * off, y: gy + (dy / len) * off };
   }
 
@@ -645,6 +648,10 @@ export class World {
       put(b.progress);
       put(b.rally.x);
       put(b.rally.y);
+      if (b.shield !== undefined) {
+        words.push(b.domed ? 1 : 0);
+        put(b.shield);
+      }
       if (b.turret === undefined) continue;
       words.push(b.turret, b.target, b.scanAt, b.vent, b.fireAt ? b.fireAt.target : -1, b.holdFire ? 1 : 0);
       put(b.cool);

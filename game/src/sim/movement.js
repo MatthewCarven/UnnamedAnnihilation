@@ -10,7 +10,7 @@
 
 import { TILE } from './constants.js';
 import { UNIT_DEFS, BUILDING_DEFS } from './defs.js';
-import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
+import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK, HALF_TURN } from './fmath.js';
 import { UNREACHABLE, STEP_COST } from './flowfield.js';
 import { hash2i } from './rng.js';
 import { goBack } from './answer.js';
@@ -24,6 +24,7 @@ const PASS_RADIUS = 28;          // a waypoint with more queued after it counts 
 const STALL_TICKS = 30;          // 1.5 s without progress: follow the field tile by tile for a while
 const UNSTICK_TICKS = 60;
 const GIVE_UP_TICKS = 50;        // 2.5 s without progress near the goal: the slot is taken, stop
+const TURN_ROUND = 1.3;          // ...or this many times as long as it takes to turn right round, for whoever is slow at that
 const GIVE_UP_RANGE = 200;
 const PROGRESS_STEP = 4;         // world units of improvement that count as progress
 const CHASE_STUCK_TICKS = 160;   // 8 s in one place on an attack order: it can't be reached, drop it
@@ -300,7 +301,7 @@ export class Mover {
     } else {
       const last = u.orders.length === 1 || order.exact; // exact: right to the spot, whatever comes next
       const reach = last ? Math.max(3, def.radius * 0.4) : Math.max(PASS_RADIUS, def.radius * 2);
-      if (d < reach || (stalled >= GIVE_UP_TICKS && d < GIVE_UP_RANGE)) {
+      if (d < reach || (d < GIVE_UP_RANGE && stalled >= Math.max(GIVE_UP_TICKS, (TURN_ROUND * HALF_TURN) / def.turnT))) {
         this.nextOrder(u);
         return;
       }

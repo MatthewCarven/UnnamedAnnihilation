@@ -17,7 +17,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
     - `defs.js` units, weapons, movement classes and the wreck numbers; `grid.js` per-class
       passability and clear walking lines; `flowfield.js` pathing; `formation.js`
       slots; `movement.js` steering and collisions; `combat.js` targets, turrets,
-      shots, damage and death (runs after movement); `answer.js` idle units going after
+      shots, damage and death (runs after movement); `shields.js` Bell Jars and their domes; `answer.js` idle units going after
       whoever hurt them; `rifts.js` the Rift vents (`world.rifts`): who holds which, and what it pays; `wind.js`; `common.js` small shared questions (`idle`, `finished`,
       `standsAt`); `buildings.js` where things may
       go and who helps whom; `economy.js` income, spending and stalls;
@@ -31,7 +31,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
       over, the world itself): `entities`, `buildings` (remembered ones too, as they were), `blips`, `byId`, `wrecks`. The screen, the sounds and the opponent read that and
       never the world itself, or the fog leaks; so does anything in the sim that answers a player, such as `canPlace`.
     - Tech level 2 is `tier: 2` in `BUILDING_DEFS`, and the Crucible `tier: 3`; only the two Advanced Builders have those in `builds`. `lot` is the tab they're in on the panel.
-      Costs, incomes and stores are all `{ alloy, power, isotope }`. Giants are the movement class `walker` (over Barricades, up steeper slopes, a field of their own). Turrets take `attack`, `bombard` and `stop` (`b.fireAt`), and `holdFire` with `on` (`b.holdFire`): nothing by their own choice.
+      Costs, incomes and stores are all `{ alloy, power, isotope }`. Giants are the movement class `walker` (over Barricades, up steeper slopes, a field of their own), the Groundswell `crawler`. Turrets take `attack`, `bombard` and `stop` (`b.fireAt`), and `holdFire` with `on` (`b.holdFire`): nothing by their own choice.
     - Nothing outside the sim changes units: the UI calls `world.submit(cmd)`,
       applied at the next tick and kept in `world.commandLog` for replays.
   - `src/ai/`: the computer opponent, by the sim's rules (deterministic, no DOM). `new Opponent(world, team, 'easy' | 'normal' | 'hard')`,
@@ -42,7 +42,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
     artwork, `wrecks.js` wrecks and rubble (baked), their outlines, circles and labels,
     `bases.js` sites, gun tops, joined walls, beams, links and the placing ghost (building
     art has `body` baked, `live` every frame and `top` for guns; `renderer.ui.hover` is `{ id, kind }`), `minimap.js` the
-    minimap, `fog.js` the dark, over the ground, wrecks and buildings and under the units, `mapPaint.js`, `mapPicture.js` and `mapWorker.js` the small map on the start page, `effects.js` shots, fire, smoke and scorch: it's fed `world.events`
+    minimap, `domes.js` Bell Jars' domes, `fog.js` the dark, over the ground, wrecks and buildings and under the units, `mapPaint.js`, `mapPicture.js` and `mapWorker.js` the small map on the start page, `effects.js` shots, fire, smoke and scorch: it's fed `world.events`
     after every step and runs on simulation time.
   - `src/ui/`: input, selection, `placing.js` (and the Barricade line), `sweep.js`
     (the Reclaim and Salvage tools), `panel.js` (build menu; fighting units have a panel too),
@@ -61,9 +61,9 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
   starts that game straight away; without `seed` it's the start page).
   In the desktop app's browser pane: `preview_start` with name `game`.
 - After any sim change: `node tools/headless.mjs` (exits 1 on failure). It
-  splits into `move`, `combat`, `base`, `t1`, `t2`, `fog`, `rift`, `wrecks` and `end` (`node tools/headless.mjs base`), which
-  can run side by side: about 30 s together, well over a minute in one go. The last eight are
-  `tools/combat-checks.mjs`, `base-checks.mjs`, `t1-checks.mjs`, `t2-checks.mjs`, `fog-checks.mjs`, `rift-checks.mjs`, `wreck-checks.mjs` and `end-checks.mjs`. After changing a weapon, read its `duel` and
+  splits into `move`, `combat`, `base`, `t1`, `t2`, `fog`, `rift`, `t3`, `wrecks` and `end` (`node tools/headless.mjs base`), which
+  can run side by side: about 30 s together, well over a minute in one go. The last nine are
+  `tools/combat-checks.mjs`, `base-checks.mjs`, `t1-checks.mjs`, `t2-checks.mjs`, `fog-checks.mjs`, `rift-checks.mjs`, `t3-checks.mjs`, `wreck-checks.mjs` and `end-checks.mjs`. After changing a weapon, read its `duel` and
   `rotary` lines, update the table in `DESIGN.md`, and measure `AGAINST` and `EDGE` again (`tools/trials.mjs`, below). After changing `RECLAIM_RATE` or `SALVAGE`, read the `field` line of `wrecks`:
   what a battle leaves, and how long either side of it takes.
 - After a change to the opponent, a weapon or a price: `node tools/headless.mjs ai` (`tools/ai-checks.mjs`) as well. Whole games, a minute

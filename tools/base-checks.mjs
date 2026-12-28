@@ -65,6 +65,7 @@ function economyChecks(check) {
         if (!from) e.alloy = e.power = 0;              // nothing saved up on the way there
         if (!start && e.power > 900) e.power = 500; // what overflows would look like spending
         if (start) Object.assign(e, { alloy: start, power: start });
+        e.isotope = e.isotopeMax; // nothing here makes any
         const had = { ...e };
         w.step();
         low = Math.min(low, e.alloy, e.power);
@@ -893,7 +894,7 @@ export function gridTrouble(w) {
   for (const cls of CLASS_NAMES) {
     const heights = map.heights.slice();
     for (const b of w.buildings) {
-      if (cls === 'walker' && b.type === 'barricade') continue; // giants step over those
+      if (['walker', 'crawler'].includes(cls) && b.type === 'barricade') continue; // giants step over those, and Groundswells roll
       for (let y = b.ty; y < b.ty + b.h; y++) for (let x = b.tx; x < b.tx + b.w; x++) heights[y * map.W + x] = 0;
     }
     const g = w.grids[cls], f = new ClassGrid({ ...map, heights }, cls);

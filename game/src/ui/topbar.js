@@ -14,7 +14,7 @@ const STALL_WARN_MS = 700;     // how long it must last to be worth a warning
 const WARN_GAP_MS = 25000;     // and how long before another of the same
 const LINGER_MS = 1400;        // guns fire in fits and starts, and wrecks run out: keep a strip up between them
 
-const WANTED = { isotope: "Wanted by the giants you're making, a second", alloy: "Wanted by what you're making, a second", power: "Wanted by your guns and what you're making, a second" };
+const WANTED = { isotope: "Wanted by what you're making, a second", alloy: "Wanted by what you're making, a second", power: "Wanted by your guns and what you're making, a second" };
 
 export const whole = (n) => Math.floor(n + 1e-6).toLocaleString('en-GB');
 /** A rate: one decimal while it's small, none once it isn't. */
@@ -111,7 +111,7 @@ export class TopBar {
     if (this.guns.hidden === on) this.guns.hidden = !on;
     this.watch('guns', short, now);
     if (!on) return;
-    setText(this.guns.lastChild, short ? `GUNS SHORT: getting ${Math.floor(this.gunShare * 100)}% of ${rate(this.gunOut)}` : `Guns draw ${rate(this.gunOut)} a second`);
+    setText(this.guns.lastChild, short ? `GUNS SHORT: getting ${Math.floor(this.gunShare * 100)}% of ${rate(this.gunOut)}` : `${econ.domeOut <= 0 ? 'Guns' : econ.domeOut > econ.gunOut * 0.99 ? 'Domes' : 'Guns, domes'} draw ${rate(this.gunOut)} a second`);
     this.guns.classList.toggle('short', short);
   }
 
