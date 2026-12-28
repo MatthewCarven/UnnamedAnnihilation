@@ -3,7 +3,7 @@
 // Its own canvas, in a corner of the page.
 
 import { TILE } from '../sim/constants.js';
-import { BUILDING_DEFS } from '../sim/defs.js';
+import { BUILDING_DEFS, MISSILE_DEFS } from '../sim/defs.js';
 import { TEAM_COLORS } from './renderer.js';
 
 const RING_MS = 1300;      // a warning's ring closes in on the place this often
@@ -180,8 +180,37 @@ export class Minimap {
     }
   }
 
-  /** world, fog: as the renderer has them. pings, calm: see `drawPings`. reach: see `drawReach`. */
-  draw(world, cam, selected, { fog = null, team = 0, pings = [], calm = false, reach = [] } = {}) {
+  /** Sunfalls: where each comes down, as wide as its blast, the way there, and how far along it is. */
+  drawMissiles(world, kx, ky, team, held) {
+    const g = this.ctx, d = this.dpr, { splash } = MISSILE_DEFS.sunfall;
+    for (const m of world.missiles.list) {
+      const colour = m.team === team ? '#ffc46b' : held?.has(m.id) ? '#8cffcd' : '#ff5b4d', x = m.x * kx, y = m.y * ky;
+      g.strokeStyle = g.fillStyle = colour;
+      g.lineWidth = d;
+      g.setLineDash([3 * d, 3 * d]);
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(m.to.x * kx, m.to.y * ky);
+      g.stroke();
+      g.setLineDash([]);
+      g.beginPath();
+      g.ellipse(m.to.x * kx, m.to.y * ky, splash * kx, splash * ky, 0, 0, Math.PI * 2);
+      g.globalAlpha = 0.3;
+      g.fill();
+      g.globalAlpha = 1;
+      g.lineWidth = 1.6 * d;
+      g.stroke();
+      for (const [r, style] of [[4, '#0b0e13'], [2.8, colour]]) {
+        g.fillStyle = style;
+        g.beginPath();
+        g.arc(x, y, r * d, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+
+  /** world, fog: as the renderer has them. pings, calm: see `drawPings`. reach: see `drawReach`. held: the Sunfalls our own Parasols will stop. */
+  draw(world, cam, selected, { fog = null, team = 0, pings = [], calm = false, reach = [], held = null } = {}) {
     const g = this.ctx, W = this.canvas.width, H = this.canvas.height;
     if (!this.base || !world) return;
     const m = world.map, kx = W / m.worldW, ky = H / m.worldH;
@@ -211,6 +240,7 @@ export class Minimap {
       }
     }
     if (reach.length) this.drawReach(reach, kx, ky);
+    if (world.missiles.list.length) this.drawMissiles(world, kx, ky, team, held);
 
     // The camera's view.
     const hw = cam.viewW / 2 / cam.zoom, hh = cam.viewH / 2 / cam.zoom;

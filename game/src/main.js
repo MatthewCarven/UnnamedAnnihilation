@@ -6,13 +6,15 @@
 
 import { Opponent } from './ai/opponent.js';
 import { World } from './sim/world.js';
-import { BUILDING_DEFS, SCRAP_SHARE, UNIT_DEFS } from './sim/defs.js';
+import { BUILDING_DEFS, MISSILE_DEFS, SCRAP_SHARE, UNIT_DEFS } from './sim/defs.js';
+import { edgeDist2 } from './sim/common.js';
 import { MAP_SIZES, TICK_MS, TICK_RATE, HEIGHT_SCALE, SEA_LEVEL } from './sim/constants.js';
 import { heightAt, tileIndexAt } from './sim/map.js';
 import { tableFingerprint } from './sim/fmath.js';
 import { Camera } from './render/camera.js';
 import { Renderer, TEAM_COLORS } from './render/renderer.js';
-import { DOME_COLOR, JAM_COLOR, RADAR_COLOR, reclaimPace, soundness } from './render/bases.js';
+import { secondsLeft } from './render/missiles.js';
+import { COVER_COLOR, DOME_COLOR, JAM_COLOR, RADAR_COLOR, reclaimPace, soundness } from './render/bases.js';
 import { Minimap } from './render/minimap.js';
 import { bakeTerrain } from './render/terrain.js';
 import { Alerts, SHOW_MS } from './ui/alerts.js';
@@ -52,16 +54,16 @@ const SHORT = {
   power: "Short of Power: everything you're making slows down",
   guns: 'Your guns are short of Power: Pulse Towers, gatlings and the Surge Shot slow down',
   watch: 'No Power for your radars and jammers: they have gone off',
-  isotope: 'No Isotope for your Crucible: hold a Rift vent, or build a Synthesizer',
+  isotope: "No Isotope for what you're making: hold a Rift vent, or build a Synthesizer",
 };
 const topbar = new TopBar($('econ'), (what) => {
   sound.cue(what === 'guns' || what === 'watch' ? 'falter' : 'warn');
   say(SHORT[what], 3500);
 });
-const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap, onSweep: armSweep, onStop: issueStop, onHoldFire: toggleHoldFire });
+const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap, onSweep: armSweep, onStop: issueStop, onHoldFire: toggleHoldFire, onLaunch: armLaunch });
 const hud = new Hud({ bar: $('bar'), finders: $('finders'), notices: $('notices') }, TEAM_COLORS[PLAYER_TEAM], {
   menu: openMenu, pause: togglePause, speed: nextSpeed,
-  prime: () => find('prime'), idle: () => find('idle'), army: () => find('army'), goThere: () => find('trouble'),
+  prime: () => find('prime'), idle: () => find('idle'), army: () => find('army'), goThere: () => find('trouble'), toLanding: () => lookAt(camera, threat().m.to),
 });
 const tips = new Tips($('tip'));
 for (const id of ['econ', 'panel', 'bar', 'finders', 'notices', 'tip']) shield($(id));
@@ -98,7 +100,7 @@ let foe = null;            // the computer's side, or null if nobody plays it
 let ready = false;         // there's a game, and it can be drawn
 let loads = 0;             // games begun: an older one still loading gives way to a newer
 let hold = false;          // test harness: freeze the loop and drive it by hand
-let armed = null;          // 'attackMove', 'surge', 'build' (see `placing`), 'reclaim' or 'salvage' (see `sweep`): waiting for a click to place it
+let armed = null;          // 'attackMove', 'surge', 'launch', 'build' (see `placing`), 'reclaim' or 'salvage' (see `sweep`): waiting for a click to place it
 let notice = { text: '', until: 0 };
 let scrapping = null;      // { ids, at }: buildings the player has asked once to scrap, and when
 let showDebug = false;
@@ -339,6 +341,7 @@ function onKey(e) {
   else if (e.code === 'KeyX') issueStop();
   else if (e.code === 'KeyY') toggleHoldFire();
   else if (e.code === 'KeyC') armSurge();
+  else if (e.code === 'KeyL') armLaunch();
   else if (e.code === 'KeyR') armSweep('reclaim');
   else if (e.code === 'KeyV') armSweep('salvage');
   else if (e.code === 'KeyM') say(sound.toggleMute() ? 'Sound off' : 'Sound on');
@@ -462,6 +465,7 @@ function onOrder(p, queue, at) {
     const guns = turrets();
     issue('rally', false, { x: p.x, y: p.y }, idsOf(selection.factories(world)));
     if (guns.length) orderGuns(guns, p, at);
+    else if (selection.silos(world).length && !selection.factories(world).length) say('Press L, then click where a Sunfall is to land', 2500); // too dear for a slip of the finger
     return;
   }
   const on = underPointer(at);
@@ -501,7 +505,7 @@ function pressNumber(n, shift) {
 
 function updatePanel(now = performance.now()) {
   if (scrapping && (now - scrapping.at > SCRAP_MS || scrapping.ids !== scrapIds())) scrapping = null; // too late, or something else is selected
-  panel.update(known(), selection, PLAYER_TEAM, { placing: placing.type, tool: sweep.kind, asked: scrapping ? 1 - (now - scrapping.at) / SCRAP_MS : 0, refund: refundFor(selection.buildings(world)) }, now);
+  panel.update(known(), selection, PLAYER_TEAM, { placing: placing.type, tool: sweep.kind, asked: scrapping ? 1 - (now - scrapping.at) / SCRAP_MS : 0, refund: refundFor(selection.buildings(world)), launch: { ready: readyToGo(), armed: armed === 'launch' } }, now);
 }
 
 const SCRAP_MS = 3000;     // how long the question stands
@@ -679,6 +683,64 @@ function armSurge() {
   }
 }
 
+/** The silos a Sunfall would go from: the selected ones, or else all there are. */
+function launchers() {
+  const picked = selection.silos(world);
+  return picked.length ? picked : world.buildings.filter((b) => b.team === PLAYER_TEAM && BUILDING_DEFS[b.type].loads?.launches);
+}
+
+/** Launches ordered that go with the next tick: while the game is paused, that can be a while. */
+const sentOff = () => world.pending.filter(({ cmd }) => cmd.type === 'launch' && cmd.team === PLAYER_TEAM).map(({ cmd }) => cmd);
+/** How many Sunfalls could go from there now, without those. */
+const readyToGo = () => launchers().reduce((n, b) => n + (b.built >= 1 ? b.stock : 0), 0) - sentOff().length;
+
+function armLaunch() {
+  if (!inCharge()) return;
+  const was = armed;
+  disarm();
+  if (was === 'launch') return;
+  if (readyToGo() > 0) {
+    armed = 'launch';
+    sound.cue('tick');
+  } else {
+    const silos = launchers(), done = silos.some((b) => b.built >= 1), making = silos.some((b) => b.queue.length);
+    say(making ? 'No Sunfall ready yet' : done ? 'No Sunfall ready: select the silo to have one made' : 'A Sunfall needs a Sunfall Silo, and an Advanced Builder to build that', 3000);
+    sound.cue('deny');
+  }
+  panel.refresh();
+}
+
+/** Where a Sunfall would go from and how long it'd take, for a point on the map: see drawLaunchAim. */
+function aimLaunch({ x, y }) {
+  const silos = launchers().filter((b) => b.stock), b = world.missiles.siloFor(silos, x, y);
+  return { x, y, ok: !!b, why: 'Too near the silo', secs: b ? world.missiles.flight(b.x, b.y, x, y) : 0, silos, least: MISSILE_DEFS.sunfall.minRange };
+}
+
+function launchAt(p, more) {
+  const at = aimLaunch(p);
+  if (!at.ok) {
+    say(at.why, 2000);
+    sound.cue('deny');
+    return;
+  }
+  issue('launch', false, { x: p.x, y: p.y }, idsOf(launchers()));
+  panel.refresh();
+  if (!more || readyToGo() <= 0) disarm();
+}
+
+/** The enemy's Sunfalls that will hurt something of the player's, the first to land first. */
+const threats = () => world.missiles.list.filter((m) => m.team !== PLAYER_TEAM && [...world.entities, ...world.buildings].some((o) => o.team === PLAYER_TEAM && edgeDist2(o, m.to.x, m.to.y) < MISSILE_DEFS.sunfall.splash ** 2)).sort((a, b) => a.lands - b.lands);
+
+/** What to say about them, and which one it's about: { text, safe, m }, or null. */
+function threat() {
+  const coming = inCharge() && !world.over && world.missiles.list.length ? threats() : [];
+  if (!coming.length) return null;
+  const held = world.missiles.held(PLAYER_TEAM), open = coming.filter((m) => !held.has(m.id)), m = open[0] ?? coming[0], secs = `${secondsLeft(world, m)} s`;
+  if (!open.length) return { m, safe: true, text: coming.length > 1 ? `${coming.length} Sunfalls coming, the first in ${secs}: your Parasols have them` : `Sunfall in ${secs}: your Parasol has it` };
+  const prime = primeOf(world), under = prime && open.some((o) => edgeDist2(prime, o.to.x, o.to.y) < MISSILE_DEFS.sunfall.splash ** 2);
+  return { m, safe: false, text: `${open.length > 1 ? `${open.length} Sunfalls land, the first` : 'A Sunfall lands'} in ${secs}${under ? ': get your Prime out of there' : ''}` };
+}
+
 /** Left click while an order is armed. Shift queues it and leaves it armed for more. */
 function onPlace(p, queue, at) {
   if (!ready || !armed) return;
@@ -689,6 +751,10 @@ function onPlace(p, queue, at) {
   }
   if (sweep.kind) { // from the minimap, where a wreck is too small to mean one
     say('Pick wrecks on the map itself');
+    return;
+  }
+  if (armed === 'launch') {
+    launchAt(p, queue);
     return;
   }
   const foe = foeAt(at);
@@ -740,6 +806,7 @@ function onResize() {
 const PROMPTS = {
   attackMove: 'ATTACK-MOVE: click where to (Shift: queue, right-click or Esc: cancel)',
   surge: 'SURGE SHOT: click a target (Shift: queue, right-click or Esc: cancel)',
+  launch: 'SUNFALL: click where it is to land, here or on the minimap (Shift: keep going, right-click or Esc: cancel)',
   reclaim: 'RECLAIM: click a wreck, or drag a circle round some (Shift: queue, right-click or Esc: cancel)',
   salvage: 'SALVAGE: click a wreck, or drag a circle round some (Shift: queue, right-click or Esc: cancel)',
 };
@@ -770,22 +837,23 @@ function wreckUnder(at, under) {
 }
 
 /**
- * How far selected siege guns, radars, jammers and domes reach, and the one being placed: that's further than there is screen,
+ * How far selected siege guns, radars, jammers, domes and Parasols reach, and the one being placed: that's further than there is screen,
  * so the minimap shows it. [{ x, y, range, minRange, colour }]
  */
 function farReach() {
   const list = [...selection.buildings(world), ...selection.units(world)].map((o) => ({ x: o.x, y: o.y, def: BUILDING_DEFS[o.type] ?? UNIT_DEFS[o.type] }));
   if (placing.ghost) list.push({ ...placing.centre, def: BUILDING_DEFS[placing.type] });
-  return list.flatMap(({ x, y, def: { weapon: wp, radar, jams, shield } }) => [
+  return list.flatMap(({ x, y, def: { weapon: wp, radar, jams, shield, loads } }) => [
     ...(wp?.siege ? [{ x, y, range: wp.range, minRange: wp.minRange }] : []),
     ...(radar ? [{ x, y, range: radar, colour: RADAR_COLOR }] : []), ...(jams ? [{ x, y, range: jams, colour: JAM_COLOR }] : []),
-    ...(shield ? [{ x, y, range: shield.radius, colour: DOME_COLOR }] : []),
+    ...(shield ? [{ x, y, range: shield.radius, colour: DOME_COLOR }] : []), ...(loads?.covers ? [{ x, y, range: loads.covers, colour: COVER_COLOR }] : []),
   ]);
 }
 
 function drawAll(alpha, now) {
   while (markers.length && now - markers[0].t > 1000) markers.shift();
   if (armed === 'build' && !placers().length) disarm(); // the builder died
+  if (armed === 'launch' && readyToGo() <= 0) disarm();
   if (sweep.kind && !sweepers(sweep.kind, selection.units(world)).length) disarm(); // or there's nobody left with any use for a wreck
   if (sweep.from) aimSweep(camera.screenToWorld(input.mouse.x, input.mouse.y));
   if (armed === 'build') {
@@ -794,24 +862,25 @@ function drawAll(alpha, now) {
     else if (input.mouse.inside) aim(p, input.shift);
     else placing.lose();
   }
-  const pointing = input.mouse.inside && !input.box && armed !== 'build' && (armed || selection.units(world).length || turrets().length);
+  const pointing = input.mouse.inside && !input.box && armed !== 'build' && armed !== 'launch' && (armed || selection.units(world).length || turrets().length);
   const under = pointing ? underPointer(input.mouse) : null;
   const wreck = pointing && !sweep.circle ? wreckUnder(input.mouse, under) : null;
   const plans = armed === 'build' || selection.builders(world).length ? plannedBuilds(world, PLAYER_TEAM) : [];
   const lived = clock + acc / speed; // between ticks as well, or what goes by it would jerk
   while (pings.length && lived - pings[0].at > SHOW_MS) pings.shift();
-  const view = known(), coming = comingUp(view, PLAYER_TEAM);
+  const view = known(), coming = comingUp(view, PLAYER_TEAM), held = world.missiles.list.length ? world.missiles.held(PLAYER_TEAM) : null;
   renderer.draw(view, camera, alpha, now, {
     selected: selection.ids, markers, box: input.box, hover: under?.wreck ? null : under, armed, ghost: placing.ghost, line: placing.line, plans, team: PLAYER_TEAM,
     wreck, circle: sweep.circle, panel: panel.corner, coming: coming?.orders, guns: (b) => fireAtOf(coming, b),
+    held, sent: paused ? sentOff() : null, launch: armed === 'launch' && input.mouse.inside ? aimLaunch(camera.screenToWorld(input.mouse.x, input.mouse.y)) : null,
   });
-  minimap.draw(view, camera, selection.ids, { fog: renderer.fog, team: PLAYER_TEAM, pings: pings.map((p) => ({ ...p, age: lived - p.at })), calm: calm(), reach: farReach() });
+  minimap.draw(view, camera, selection.ids, { fog: renderer.fog, team: PLAYER_TEAM, pings: pings.map((p) => ({ ...p, age: lived - p.at })), calm: calm(), reach: farReach(), held });
   topbar.update(world.econ[PLAYER_TEAM], windNow(), lived, reclaimPace(world, PLAYER_TEAM));
   updatePanel(now);
   const { last: warned } = alerts;
   $('hint').hidden = !inCharge();
   hud.update(world, {
-    paused, speed, over: world.over, beaten: !inCharge(), underFire: alerts.primeUnderFire(clock),
+    paused, speed, over: world.over, beaten: !inCharge(), underFire: alerts.primeUnderFire(clock), incoming: threat(),
     warning: warned && !warned.seen && !world.over && lived - warned.at < SHOW_MS ? warned : null,
   });
   // A place it can't go says so there and then; that matters more than how to cancel.
@@ -831,6 +900,7 @@ function stepWorld(quiet = false) {
   alerts.look(view, camera, clock);
   tips.step(view, selection, clock);
   for (const e of view.events) if (e.type === 'taken') ventTaken(e);
+  if (!world.over) for (const e of view.events) aboutSunfalls(e);
   if (!quiet) sound.play(view, camera, renderer.effects.footfalls);
   ending.step(world);
 }
@@ -840,6 +910,20 @@ function ventTaken(e) {
   sound.cue(e.team === PLAYER_TEAM ? 'claimed' : 'bereft');
   if (e.team === PLAYER_TEAM) say('The Rift vent is yours: it pays you Isotope as long as you hold it', 4000);
   else if (e.from !== PLAYER_TEAM) say('The other side has taken a Rift vent', 4000);
+}
+
+/** Sunfalls are news wherever they go up and come down. One that will hurt has its own banner as well: `threat`. */
+function aboutSunfalls(e) {
+  const ours = e.team === PLAYER_TEAM;
+  if (e.type === 'launch') {
+    const m = world.missiles.list.find((o) => o.id === e.missile);
+    if (ours) say(`Sunfall away: it lands in ${secondsLeft(world, m)} s`, 3500);
+    else if (threats().includes(m)) {
+      sound.cue('siren');
+      alerts.mind(m.to, clock);
+    } else say('The other side has launched a Sunfall, but not at you', 4000);
+  } else if (e.type === 'loaded' && ours && BUILDING_DEFS[e.building].loads.launches) say('A Sunfall is ready. L to launch it', 4000);
+  else if (e.type === 'intercepted') say(ours ? 'Your Parasol has shot a Sunfall down' : 'Their Parasol has shot your Sunfall down', 4000);
 }
 
 /** The opponent's turn. If it trips up, say so for whoever is looking, and go on: a frozen game is worse than a slow-witted foe. */
@@ -1003,6 +1087,9 @@ window.UA = {
   aim(x, y, queue = false) { return armed === 'build' ? aim({ x, y }, queue) : null; },
   /** Place what's armed at a world point, as a click there would. */
   place(x, y, queue = false) { if (armed === 'build') placeBuilding({ x, y }, queue); return armed; },
+  /** The Launch button or L; and then a click at a world point. */
+  armLaunch,
+  launch(x, y, more = false) { if (armed === 'launch') launchAt({ x, y }, more); return armed; },
   /** Add to (or with a negative count, take off) the selected factories' queues, as the panel's buttons would. */
   make,
   /** What a right-click at a world point would do. */

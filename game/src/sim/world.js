@@ -21,6 +21,8 @@
 // for factories (`ids` are the factories):
 //   { type: 'produce', team, ids, unit, count }     1 to 20 more on the queue, or -1 to -20 for the last ones off it
 //   { type: 'rally', team, ids, x, y }              where new units go
+// for Sunfall Silos, `produce` with 'sunfall' as the unit, and
+//   { type: 'launch', team, ids, x, y }             one missile, from one of them, to come down there (missiles.js)
 // for turrets (`ids` are the turrets), which otherwise pick for themselves:
 //   { type: 'attack', team, ids, target }           this one first, whenever it can be hit
 //   { type: 'bombard', team, ids, x, y }            shell a spot on the ground, over and over: artillery only
@@ -32,13 +34,13 @@
 //   { type: 'resign', team }                        give up the game (ending.js)
 //
 // Each tick leaves `events` behind (shots, hits, deaths, vents, buildings
-// started, finished, lost and scrapped, what has been repaired, wrecks used up, Rift vents taken, domes up and down, and the end)
+// started, finished, lost and scrapped, what has been repaired, wrecks used up, Rift vents taken, domes up and down, missiles made, launched, met and landed, and the end)
 // for the renderer and the sound. The sim never reads them back.
 
 import { generateMap, mapChecksum, groundZ } from './map.js';
 import { Rng, hashWords } from './rng.js';
 import { TILE } from './constants.js';
-import { UNIT_DEFS, BUILDING_DEFS, BUILDING_TYPES, UNIT_TYPES, NEIGHBOUR_RULES, CLASS_NAMES, AREA_MAX, GIANT } from './defs.js';
+import { UNIT_DEFS, BUILDING_DEFS, BUILDING_TYPES, UNIT_TYPES, MISSILE_TYPES, NEIGHBOUR_RULES, CLASS_NAMES, AREA_MAX, GIANT, makesOf } from './defs.js';
 import { atan2 } from './fmath.js';
 import { buildClassGrids } from './grid.js';
 import { FieldCache } from './flowfield.js';
@@ -52,6 +54,7 @@ import { keepPaths } from './repath.js';
 import { windAt } from './wind.js';
 import { Wreckage } from './wrecks.js';
 import { Rifts } from './rifts.js';
+import { Missiles } from './missiles.js';
 import { Ending } from './ending.js';
 import { Sight } from './sight.js';
 import { idle, onWrecks, ownIdea, wallMargin } from './common.js';
@@ -106,6 +109,7 @@ export class World {
     this.combat = combat ? new Combat(this) : null;
     this.plots = new Plots(this);
     this.rifts = new Rifts(this); // Rift vents, and who holds them
+    this.missiles = new Missiles(this); // Sunfalls in the air, and what goes up to meet them
     this.economy = new Economy(this);
     this.econ = this.economy.teams; // by team: stock, room, rates and shares
     this.over = null;           // how it ended: { winner, beaten, why, tick } (ending.js)
@@ -267,16 +271,21 @@ export class World {
       this.ending.resign(cmd.team);
       return;
     }
-    const units = [], factories = [], guns = [];
+    const units = [], factories = [], guns = [], silos = [];
     for (const id of cmd.ids) {
       const o = this.byId.get(id);
       if (!o || o.team !== cmd.team) continue;
       if (o.kind === 'unit') units.push(o);
       else if (cmd.type === 'scrap') this.scrapping.push(o);
       else if (BUILDING_DEFS[o.type].builds) factories.push(o);
+      else if (BUILDING_DEFS[o.type].loads) silos.push(o);
       else if (BUILDING_DEFS[o.type].weapon) guns.push(o);
     }
-    if (cmd.type === 'produce') for (const b of factories) this.applyProduce(cmd, b);
+    if (cmd.type === 'produce') for (const b of [...factories, ...silos]) this.applyProduce(cmd, b);
+    if (cmd.type === 'launch' && this.combat) {
+      const { x, y } = this.onMap(cmd.x, cmd.y);
+      this.missiles.launch(silos, x, y);
+    }
     if (cmd.type === 'rally') for (const b of factories) b.rally = this.onMap(cmd.x, cmd.y);
     if (guns.length) this.applyToGuns(cmd, guns);
     if (!units.length) return;
@@ -390,7 +399,7 @@ export class World {
 
   /** More on a factory's queue, or the last ones of a type off it. What was spent on a half-made one is lost. */
   applyProduce(cmd, b) {
-    if (!BUILDING_DEFS[b.type].builds.includes(cmd.unit)) return;
+    if (!makesOf(b.type)?.includes(cmd.unit)) return;
     for (let k = 0; k < cmd.count && b.queue.length < QUEUE_MAX; k++) b.queue.push(cmd.unit);
     for (let k = 0; k > cmd.count; k--) {
       const at = b.queue.lastIndexOf(cmd.unit);
@@ -643,6 +652,7 @@ export class World {
       words.push(b.id, b.team, BUILDING_TYPES.indexOf(b.type), b.tx, b.ty, b.working ? 1 : 0, b.links.length, b.queue.length);
       for (const l of b.links) words.push(l.id, NEIGHBOUR_RULES.findIndex((r) => r.key === l.rule));
       for (const type of b.queue) words.push(UNIT_TYPES.indexOf(type));
+      if (b.stock !== undefined) words.push(b.stock);
       put(b.hp);
       put(b.built);
       put(b.progress);
@@ -669,6 +679,7 @@ export class World {
       words.push(e.blackout);
     }
     this.rifts.state(words);
+    this.missiles.state(words, put);
     this.sight.state(words);
     for (const t of this.tally) for (const n of Object.values(t)) put(n);
     if (this.over) words.push(this.over.tick, this.over.winner);
@@ -741,11 +752,12 @@ function cleanCommand(cmd) {
         : null;
     case 'produce': {
       const { unit, count } = cmd;
-      return UNIT_TYPES.includes(unit) && Number.isInteger(count) && count !== 0 && count >= -20 && count <= 20
+      return (UNIT_TYPES.includes(unit) || MISSILE_TYPES.includes(unit)) && Number.isInteger(count) && count !== 0 && count >= -20 && count <= 20
         ? Object.freeze({ type, team, ids, unit, count })
         : null;
     }
     case 'rally':
+    case 'launch':
     case 'bombard':
       return atPoint ? Object.freeze({ type, team, ids, x: cmd.x, y: cmd.y }) : null;
     default:

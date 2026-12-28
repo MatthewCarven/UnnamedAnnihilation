@@ -10,7 +10,7 @@
 // tech levels, and all that's about Isotope.
 
 import { TICK_RATE, TILE } from '../sim/constants.js';
-import { BUILDING_DEFS, NEIGHBOUR_RULES, SALVAGE, SYNTH_LEAVES, UNIT_DEFS } from '../sim/defs.js';
+import { BUILDING_DEFS, MADE, MISSILE_DEFS, NEIGHBOUR_RULES, SALVAGE, SYNTH_LEAVES, UNIT_DEFS, makesOf } from '../sim/defs.js';
 import { held, loaded, reclaimPace, ruleText } from '../render/bases.js';
 import { comingUp, fireAtOf, queueOf, quietIn } from './coming.js';
 import { resourceIcon, typePicture } from './icons.js';
@@ -41,7 +41,7 @@ const TOOLS = {
   salvage: ['Salvage', 'V', `Strips a wreck to better a unit's own gun: ${Math.round(SALVAGE.damage * 100)}% more damage each time, up to ${SALVAGE.marks} times. The wreck must have had a gun, and be big enough. Click one, or drag a circle round some`],
 };
 
-const nameOf = (type) => (BUILDING_DEFS[type] ?? UNIT_DEFS[type]).name;
+const nameOf = (type) => (BUILDING_DEFS[type] ?? MADE[type]).name;
 const plural = (n, name) => (n === 1 ? name : /[^aeiou]y$/.test(name) ? `${name.slice(0, -1)}ies` : `${name}s`);
 
 function el(tag, className, parent, text) {
@@ -71,7 +71,8 @@ const priceOf = ({ cost }) => list(KINDS.filter((k) => cost[k]).map((k) => `${wh
 
 /** One line on what a thing is for. pace: how fast whoever makes it works, for units. */
 function blurb(type, world, pace = 1) {
-  const b = BUILDING_DEFS[type];
+  const b = BUILDING_DEFS[type], m = MISSILE_DEFS[type];
+  if (m) return `${Math.round(m.work / pace)} s to make. ${m.splash ? `Flattens all within ${whole(m.splash)} of where it lands` : 'Stops one Sunfall'}`;
   if (!b) {
     const u = UNIT_DEFS[type], what = u.weapon ? `${GUNS[u.weapon.key] ?? 'Gun'}${u.weapon.power ? ', uses Power' : ''}` : u.jams ? watches(u) : 'Builds and repairs';
     return `${Math.round(u.work / pace)} s to make. ${what}`; // the time first: in a low window the rest may be cut short
@@ -89,6 +90,8 @@ function blurb(type, world, pace = 1) {
     case 'battery': return `Stores ${whole(b.stores.power)} Power${b.blast ? ' · explodes' : ''}`;
     case 'gun': return `${GUNS[b.weapon.key]}, range ${reach(b.weapon)}, draws up to ${rate(drawOf(b.weapon))} Power/s`;
     case 'shield': return `A dome over all within ${whole(b.shield.radius)}: it stops enemy shots from outside. Draws up to ${rate(fillOf(b.shield))} Power/s`;
+    case 'launcher': return `Makes Sunfalls and keeps up to ${b.loads.room}: missiles that land anywhere on the map and flatten all within ${whole(MISSILE_DEFS.sunfall.splash)}. Explodes`;
+    case 'parasol': return `Shoots down enemy Sunfalls coming down within ${whole(b.loads.covers)}. Holds ${b.loads.room} interceptors, one for each`;
     case 'wall': return 'Blocks the way and stops enemy shots. Drag to draw a line';
     case 'radar': case 'jammer': return `${watches(b)}. Uses ${rate(b.upkeep)} Power/s`;
     default: return `Makes ${list(b.builds.map((t) => UNIT_DEFS[t].name))}`;
@@ -97,7 +100,8 @@ function blurb(type, world, pace = 1) {
 
 /** The longer version, for the tooltip: time, health, price and which neighbours it likes. */
 function details(type, pace = 1) {
-  const b = BUILDING_DEFS[type];
+  const b = BUILDING_DEFS[type], m = MISSILE_DEFS[type];
+  if (m) return [`${m.name}: ${Math.round(m.work / pace)} s to make`, `Costs ${priceOf(m)}`, ...(m.splash ? [`${whole(m.damage)} damage in the middle, friends or not`, 'Domes don\'t stop it. A Parasol does'] : [])].join('\n');
   if (!b) {
     const u = UNIT_DEFS[type], w = u.weapon, lines = [`${u.name}: ${Math.round(u.work / pace)} s to make, health ${whole(u.hp)}`, `Costs ${priceOf(u)}`];
     if (w) lines.push(`Range ${reach(w)}${w.power ? `, draws ${rate(drawOf(w))} Power a second at full speed` : ''}`);
@@ -147,9 +151,9 @@ export class Panel {
   /**
    * onBuild(type): pick a building to place. onMake(type, count): add to a factory's
    * queue, or take off. onScrap(): the Scrap button, pressed once. onSweep(kind): the
-   * Reclaim or Salvage button. onStop(), onHoldFire(): the two for turrets.
+   * Reclaim or Salvage button. onStop(), onHoldFire(): the two for turrets. onLaunch(): the one for silos.
    */
-  constructor(root, { color, onBuild, onMake, onScrap, onSweep, onStop, onHoldFire }) {
+  constructor(root, { color, onBuild, onMake, onScrap, onSweep, onStop, onHoldFire, onLaunch }) {
     this.root = root;
     this.color = color;
     this.onBuild = onBuild;
@@ -195,6 +199,15 @@ export class Panel {
     stop.button.title = 'Drops the target or the spot you gave it';
     quiet.button.title = 'Shoots nothing by itself, only what you right-click';
     this.gunTools = { stop, quiet };
+    this.siloRow = el('div', 'tools for-silos', root);
+    this.launch = el('button', 'tool launch', this.siloRow);
+    this.launch.type = 'button';
+    this.launch.tabIndex = -1;
+    this.launch.title = 'Then click where it is to come down, on the map or on the minimap';
+    el('span', 'name', this.launch, 'Launch a Sunfall');
+    this.launchSays = el('span', 'who', this.launch);
+    el('kbd', '', this.launch, 'L');
+    this.launch.addEventListener('pointerdown', (e) => { if (e.button === 0 && !this.launch.classList.contains('off')) onLaunch(); });
     this.tabRow = el('div', 'tabs', root);
     this.tabs = [1, 2, 3].map((tier) => {
       const button = el('button', 'tab', this.tabRow);
@@ -253,16 +266,17 @@ export class Panel {
 
   /**
    * placing: the type waiting for a place, or null. tool: 'reclaim' or 'salvage' if that's in hand, or null. asked: how much is left, 1 to 0,
-   * of the time to press Scrap again, or 0. refund: Alloy scrapping would give back.
+   * of the time to press Scrap again, or 0. refund: Alloy scrapping would give back. launch: { ready, armed }, how many Sunfalls
+   * could go from here, and whether one waits for its click.
    */
-  update(world, selection, team, { placing, tool, asked, refund }, now) {
+  update(world, selection, team, { placing, tool, asked, refund, launch }, now) {
     if (asked && !this.root.hidden) this.scrapFuse.style.width = `${Math.round(asked * 1000) / 10}%`; // every frame, or it jerks
-    const key = `${[...selection.ids].join()}|${placing}|${tool}|${asked > 0}|${this.over}|${this.tier}`;
+    const key = `${[...selection.ids].join()}|${placing}|${tool}|${asked > 0}|${this.over}|${this.tier}|${launch.ready}|${launch.armed}`;
     if (now < this.next && key === this.key) return;
     this.next = now + EVERY_MS;
     this.key = key;
 
-    const builders = selection.builders(world), buildings = selection.buildings(world), makers = selection.factories(world);
+    const builders = selection.builders(world), buildings = selection.buildings(world), silos = selection.silos(world), makers = buildings.filter((b) => makesOf(b.type));
     const units = selection.units(world);
     const mode = builders.length ? 'build' : units.length ? 'fight' : makers.length && makers.length === buildings.length ? 'make' : buildings.length ? 'info' : null;
     this.mode = mode;
@@ -270,7 +284,7 @@ export class Panel {
     if (!mode) return;
 
     const group = mode === 'build' ? builders : mode === 'fight' ? units : buildings;
-    const all = mode === 'info' || mode === 'fight' ? [] : [...new Set(group.flatMap((x) => defOf(x).builds))].filter((t) => world.sight.fog || !forFog(t));
+    const all = mode === 'info' || mode === 'fight' ? [] : [...new Set(group.flatMap((x) => (x.kind === 'building' ? makesOf(x.type) : defOf(x).builds)))].filter((t) => world.sight.fog || !forFog(t));
     const tiers = mode === 'build' ? [...new Set(all.map((t) => BUILDING_DEFS[t].lot))].sort() : [];
     this.tiers = tiers.length > 1 ? tiers : [];
     this.shown = tiers.includes(this.tier) ? this.tier : tiers.findLast((t) => t < 3);
@@ -298,6 +312,10 @@ export class Panel {
     else this.showBuildings(world, buildings, makers, econ, mode);
     this.showTools(units, tool);
     this.showGunTools(world, mode === 'info' ? buildings.filter((b) => BUILDING_DEFS[b.type].weapon) : []);
+    this.siloRow.hidden = !silos.length;
+    setText(this.launchSays, launch.ready ? `${launch.ready} ready` : 'none ready');
+    this.launch.classList.toggle('off', !launch.ready);
+    this.launch.classList.toggle('on', launch.armed);
     this.showScrap(buildings.length, asked, refund);
     this.about.hidden = !this.wide;
     this.hint.hidden = false;
@@ -522,6 +540,10 @@ export class Panel {
       this.showMaking(lone, makers);
     } else if (lone && BUILDING_DEFS[lone.type].weapon) {
       this.showGun(world, lone, fireAtOf(coming, lone), held > 0);
+    } else if (lone && BUILDING_DEFS[lone.type].loads) { // a Parasol
+      const { room } = BUILDING_DEFS[lone.type].loads, making = lone.queue.length > 0;
+      setText(this.state, `${lone.stock} of ${room} ready${making ? `, the next at ${percent(lone.progress)}` : ''}`);
+      this.setMeter(making ? lone.progress : -1);
     } else if (lone && BUILDING_DEFS[lone.type].shield) {
       const { strength, back } = BUILDING_DEFS[lone.type].shield, k = lone.shield / strength, wait = econ.gunShare < 0.01 ? ', and no Power for it' : '';
       setText(this.state, !lone.domed ? `No dome yet: ${percent(k / back)} of the way${wait}` : k >= 1 ? 'Dome up, at full strength' : `Dome up, at ${percent(k)}${wait}`);
@@ -541,7 +563,7 @@ export class Panel {
 
     const ready = makers.filter((b) => b.built >= 1);
     for (const r of this.rows) {
-      const { cost } = UNIT_DEFS[r.type], bonus = lone?.bonus ?? {};
+      const { cost } = MADE[r.type], bonus = lone?.bonus ?? {};
       this.setRow(r, {
         alloy: Math.round(cost.alloy * (1 - (bonus.factoryAlloy ?? 0))),
         power: Math.round(cost.power * (1 - (bonus.factoryPower ?? 0))),
@@ -551,11 +573,12 @@ export class Panel {
         off: ready.length ? '' : 'Not finished yet',
       });
     }
-    this.showQueue(mode === 'make' && lone && !unfinished ? queueOf(coming, lone) : []);
+    this.showQueue(mode === 'make' && lone && !unfinished && BUILDING_DEFS[lone.type].builds ? queueOf(coming, lone) : []);
     this.showHelpers(world, makers);
     let hint = '';
     if (lone && unfinished) hint = 'With a builder selected, right-click it to carry on';
-    else if (mode === 'make' && lone?.queue.length && econ.isotope < 1 && UNIT_DEFS[lone.queue[0]].cost.isotope) hint = econ.isotopeIn ? 'It goes at the pace your Isotope comes in' : 'No Isotope: hold a Rift vent, or build a Synthesizer';
+    else if (lone?.queue.length && econ.isotope < 1 && MADE[lone.queue[0]].cost.isotope) hint = econ.isotopeIn ? 'It goes at the pace your Isotope comes in' : 'No Isotope: hold a Rift vent, or build a Synthesizer';
+    else if (mode === 'make' && !makers.some((b) => BUILDING_DEFS[b.type].builds)) hint = 'Click: one more. Right-click: one less. It keeps them until you launch them';
     else if (mode === 'make') hint = 'Click: one more. Shift: five. Right-click: one less. Right-click the map: rally point';
     else if (guns.length === buildings.length) {
       hint = guns.some((b) => BUILDING_DEFS[b.type].weapon.arc) ? 'Right-click an enemy, or anywhere in range, to shell it' : 'Right-click an enemy to have it shot first';
@@ -581,11 +604,18 @@ export class Panel {
     const busy = makers.filter((b) => b.queue.length);
     if (!lone) {
       const n = makers.reduce((k, b) => k + b.queue.length, 0);
-      setText(this.state, n ? `${busy.length} busy, ${n} queued` : 'Idle');
+      const ready = makers.reduce((k, b) => k + (b.stock ?? 0), 0);
+      setText(this.state, `${ready ? `${ready} ready · ` : ''}${n ? `${busy.length} busy, ${n} queued` : 'Idle'}`);
       this.setMeter(-1);
       return;
     }
-    const what = lone.queue[0];
+    const what = lone.queue[0], { loads } = BUILDING_DEFS[lone.type];
+    if (loads) {
+      const full = lone.stock >= loads.room, ready = `${lone.stock} of ${loads.room} ready`;
+      setText(this.state, !what ? ready : full ? `${ready}: no room for another` : `${ready}, the next at ${percent(lone.progress)}`);
+      this.setMeter(what && !full ? lone.progress : -1);
+      return;
+    }
     if (!what) setText(this.state, 'Idle');
     else if (lone.progress >= 1) setText(this.state, `${nameOf(what)} ready: waiting for room outside`);
     else setText(this.state, `Making: ${nameOf(what)}, ${Math.floor(lone.progress * 100)}%`);
@@ -632,6 +662,13 @@ export class Panel {
       facts.push(`Stops enemy shots that come in from outside, up to ${whole(s.radius)} away`, `Takes ${whole(s.strength)} damage, and gets ${rate(s.fill)} a second back`,
         `That draws ${rate(fillOf(s))} Power a second`, 'Nothing stops who walks in, or shoots inside it');
       if (TopBar.gunsShort(econ) && b.shield < s.strength) facts.push(`! Short of Power: filling at ${percent(econ.gunShare)} speed`);
+    }
+    if (def.loads?.launches) {
+      const { splash, minRange } = MISSILE_DEFS.sunfall;
+      facts.push(`Flattens all within ${whole(splash)} of where it lands, friends too`, `Lands anywhere but within ${whole(minRange)} of here`, 'Domes don\'t stop it, a Parasol does', 'Everybody sees it go up, and where it will land');
+    }
+    if (def.loads?.covers) {
+      facts.push(`Shoots down any enemy Sunfall coming down within ${whole(def.loads.covers)}`, 'One interceptor for each: more at once get through', `Makes them by itself, for ${priceOf(MISSILE_DEFS[def.loads.type])} each`);
     }
     if (def.role === 'wall') facts.push('Blocks the way and stops enemy shots');
     if (def.upkeep) {

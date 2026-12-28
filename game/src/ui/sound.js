@@ -14,11 +14,13 @@ const MAX_VOICES = 28;        // one-shot sounds at a time
 const PER_TICK = {
   crack: 3, thump: 2, mortar: 2, rocket: 2, boom: 3, surge: 1, hiss: 1, blast: 1, clank: 2, done: 1, ready: 1, crumble: 2, burst: 3,
   stomp: 2, zap: 3, lance: 2, siege: 2, fizz: 2, strip: 2, mend: 1, weld: 2, gnash: 2, ratchet: 2, emptied: 1, marked: 1, ward: 3, rise: 1, shatter: 1,
+  lift: 2, fend: 2, doom: 2,
 };
 const GAP_MS = {
   crack: 28, thump: 45, mortar: 60, rocket: 60, boom: 55, surge: 0, hiss: 200, blast: 0,
   clank: 120, done: 150, ready: 150, crumble: 90, burst: 70, tick: 20, settle: 40, deny: 120, warn: 1000,
   zap: 40, lance: 60, siege: 90, fizz: 45, strip: 90, mend: 300, weld: 260, falter: 1000, gnash: 240, ratchet: 220, emptied: 180, marked: 220, ward: 55, rise: 500, shatter: 300,
+  lift: 200, fend: 200, doom: 200, siren: 1500,
   stomp: 90, claimed: 600, bereft: 600, alarm: 1000, mayday: 1000, victory: 3000, defeat: 3000, standoff: 3000,
 };
 const WHINES = 5;             // rotary loops at a time
@@ -123,6 +125,16 @@ export class Sound {
         want('rise', e.x, e.y, 1, e.team === PLAYER_TEAM ? 0.3 : 0);
       } else if (e.type === 'domeDown') {
         want('shatter', e.x, e.y, 1, e.team === PLAYER_TEAM ? 0.45 : 0);
+      } else if (e.type === 'launch') { // nobody can help hearing these
+        want('lift', e.x, e.y, 1, 0.34);
+      } else if (e.type === 'guard') {
+        want('lift', e.x, e.y, 0.3, e.team === PLAYER_TEAM ? 0.2 : 0);
+      } else if (e.type === 'intercepted') {
+        want('fend', e.x, e.y, 1, 0.4);
+      } else if (e.type === 'landed') {
+        want('doom', e.x, e.y, 1, 0.6);
+      } else if (e.type === 'loaded') {
+        if (e.team === PLAYER_TEAM) want('ready', e.x, e.y, 1, 0.4);
       } else if (e.type === 'site') {
         want('clank', e.x, e.y, 0.6);
       } else if (e.type === 'scrapped') {
@@ -161,7 +173,7 @@ export class Sound {
     }
   }
 
-  /** A sound of the panels' and pages' own, from nowhere on the map: 'tick', 'settle', 'deny', 'warn', 'falter', 'claimed', 'bereft', 'alarm', 'mayday', 'victory', 'defeat' or 'standoff'. */
+  /** A sound of the panels' and pages' own, from nowhere on the map: 'tick', 'settle', 'deny', 'warn', 'falter', 'claimed', 'bereft', 'alarm', 'mayday', 'siren', 'victory', 'defeat' or 'standoff'. */
   cue(kind) {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
     const now = performance.now();
@@ -350,6 +362,49 @@ export class Sound {
       this.tone(at, out, 'sine', f, f * 0.97, 0.16 + 0.3 * Math.random());
     }
     this.hush(t + 0.05, out, 'bandpass', 5600, 2400, 0.9, 1.4, 0.5, true);
+  }
+
+  /** A missile going up: a roar that opens out, and climbs away. */
+  lift(t, s) {
+    const big = s.size, len = 1 + 2.4 * big, out = this.voice(t, s, 0.3 + 0.45 * big, 0.12, len);
+    if (!out) return;
+    this.hush(t, out, 'lowpass', 160, 1500, 0.5, len, 1);
+    this.hush(t + 0.1, out, 'bandpass', 700, 3200, 0.8, len - 0.1, 0.35);
+    this.tone(t, out, 'sawtooth', 44, 78, len * 0.8);
+    this.tone(t, out, 'sine', 58, 30, len * 0.5, true);
+  }
+
+  /** Two of them meeting high up: a crack without an echo, and a bell a long way off. */
+  fend(t, s) {
+    const out = this.voice(t, s, 0.5, 0.003, 1.6);
+    if (!out) return;
+    this.hush(t, out, 'highpass', 1500, 500, 0.6, 0.16, 1);
+    this.hush(t + 0.02, out, 'lowpass', 1300, 120, 0.5, 0.8, 0.8);
+    this.tone(t + 0.04, out, 'sine', 784, 780, 1.4);
+    this.tone(t + 0.04, out, 'sine', 1175, 1168, 1.1, true);
+  }
+
+  /** A Sunfall landing: a breath drawn in, and then the ground. */
+  doom(t, s) {
+    const out = this.voice(t, s, 1, 0.01, 5);
+    if (!out) return;
+    this.hush(t, out, 'highpass', 900, 260, 0.5, 0.3, 0.9);
+    this.tone(t, out, 'sine', 88, 18, 3.2);
+    this.tone(t + 0.04, out, 'triangle', 57, 22, 2.4);
+    this.hush(t + 0.05, out, 'lowpass', 1100, 48, 0.4, 2.2, 1.4);
+    this.hush(t + 0.9, out, 'lowpass', 260, 60, 0.6, 3.8, 1, true);
+  }
+
+  /** One is coming for you: up and down again, twice. */
+  siren(t, s) {
+    for (const at of [0, 1.05]) {
+      const out = this.voice(t + at, s, 0.34, 0.14, 1);
+      if (!out) return;
+      this.tone(t + at, out, 'sawtooth', 233, 466, 0.5);
+      this.tone(t + at, out, 'triangle', 235, 470, 0.5);
+      this.tone(t + at + 0.5, out, 'sawtooth', 466, 262, 0.45);
+      this.tone(t + at + 0.5, out, 'triangle', 470, 264, 0.45, true);
+    }
   }
 
   /** A pulse landing: fat in a hot pan. */

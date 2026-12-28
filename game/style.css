@@ -192,6 +192,9 @@ html, body {
 #notices .warning .goThere { margin-left: 6px; font-size: 12px; font-weight: 400; color: #ffd9a0; }
 #notices .warning.grave { background: rgba(84, 16, 10, 0.95); border-color: #ff8a74; color: #ffe6e0; }
 #notices .warning.grave .goThere { color: #ffd2c8; }
+#notices .warning.incoming { height: 38px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#notices .warning.incoming.safe { background: rgba(8, 54, 38, 0.95); border-color: #8cffcd; color: #dcfff0; }
+#notices .warning.incoming.safe .goThere { color: #b4f5da; }
 .aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* --- hints for a first game --- */
@@ -479,6 +482,7 @@ html, body {
 #panel .for-turrets .tool { flex: 1 1 auto; justify-content: space-between; gap: 4px; padding: 0 4px 0 6px; }
 #panel .tool.stop { border-left-color: #ff9a62; }
 #panel .tool.quiet { border-left-color: #9fd0ff; }
+#panel .tool.launch { flex: 1 1 auto; border-left-color: #ff9d3c; }
 #panel .tool:hover { background: rgba(62, 84, 114, 0.75); }
 #panel .tool:active { background: rgba(80, 108, 146, 0.85); }
 #panel .tool.on { background: rgba(30, 92, 58, 0.75); border-color: #7dff9a; }

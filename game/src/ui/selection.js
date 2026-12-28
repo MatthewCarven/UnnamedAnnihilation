@@ -39,6 +39,11 @@ export class Selection {
     return this.buildings(world).filter((b) => BUILDING_DEFS[b.type].builds?.length);
   }
 
+  /** Selected buildings that send missiles where they're told. */
+  silos(world) {
+    return this.buildings(world).filter((b) => BUILDING_DEFS[b.type].loads?.launches);
+  }
+
   /** Selected ids in ascending order, for commands. */
   sortedIds() {
     return [...this.ids].sort((a, b) => a - b);

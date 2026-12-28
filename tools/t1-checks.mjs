@@ -645,6 +645,7 @@ function repairChecks(check) {
       o.hp = def.hp / 2;
       if (o.cool) o.cool = 0; // a gun that is loading would draw Power too
       if (def.shield) o.shield = def.shield.strength; // and so would a dome that isn't full
+      if (def.loads) o.stock = def.loads.room;        // or a Parasol that isn't
       stock();
       let fixed = 0, wrong = 0;
       const ticks = until(w, 40000, () => fixed, () => {
@@ -660,7 +661,7 @@ function repairChecks(check) {
       check(wrong === 0, `repair: ${def.name}: wrong demand or task for ${wrong} ticks`);
       run(w, 2);
       const after = `${doing(builder)} ${builder.task}`;
-      check(after === (def.builds && def.role === 'factory' ? 'help assist' : 'idle '), `repair: done with a ${def.name}, the builder is on ${after}`);
+      check(after === ((def.builds && def.role === 'factory') || def.loads ? 'help assist' : 'idle '), `repair: done with a ${def.name}, the builder is on ${after}`);
       tried++;
     }
   }

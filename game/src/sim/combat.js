@@ -89,6 +89,7 @@ export class Combat {
     for (const u of units) this.operate(u);
     for (const b of this.turrets) this.engage(b, BUILDING_DEFS[b.type].weapon, null, true);
     this.flyShots();
+    this.world.missiles.step();
     this.settle();
     this.shields.settle();
     if (this.hurts.length) answerFire(this, this.hurts);

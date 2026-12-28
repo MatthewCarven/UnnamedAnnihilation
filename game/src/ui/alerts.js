@@ -7,7 +7,7 @@
 // it never has to wait for the others, and it's said even in plain view when it's badly hurt.
 // So is a dome that breaks, and a Rift vent lost; and that somebody is at one, once each time they come.
 
-import { BUILDING_DEFS, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
+import { BUILDING_DEFS, MISSILE_DEFS, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
 import { PLAYER_TEAM } from './selection.js';
 
 const GAP_MS = 8000;           // between one warning and the next
@@ -47,7 +47,8 @@ export class Alerts {
   look(world, camera, clock) {
     if (world.over) return;
     const hit = [], own = world.events.filter((e) => e.type === 'hit' && e.team === PLAYER_TEAM && WEAPONS[e.weapon].hurtsFriends);
-    const byUs = (o) => own.some((e) => Math.hypot(o.x - e.x, o.y - e.y) < WEAPONS[e.weapon].splash + 60); // your own Surge Shot isn't news
+    const down = world.events.filter((e) => e.type === 'landed' && e.team === PLAYER_TEAM), near = (o, e, r) => Math.hypot(o.x - e.x, o.y - e.y) < r + 60;
+    const byUs = (o) => own.some((e) => near(o, e, WEAPONS[e.weapon].splash)) || down.some((e) => near(o, e, MISSILE_DEFS.sunfall.splash)); // your own Surge Shot isn't news, nor your own Sunfall
     for (const list of [world.entities, world.buildings]) {
       for (const o of list) {
         if (o.team !== PLAYER_TEAM) continue;
@@ -106,6 +107,11 @@ export class Alerts {
     this.last = { text, x, y, id: o?.id ?? 0, prime, at: clock };
     this.warned++;
     this.onWarn(this.last);
+  }
+
+  /** Something that has a banner of its own (hud.js): only the key that goes there needs to know. */
+  mind({ x, y }, clock) {
+    this.last = { text: '', x, y, id: 0, prime: true, at: clock, seen: true };
   }
 
   near(h) {

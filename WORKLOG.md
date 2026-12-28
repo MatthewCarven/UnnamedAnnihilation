@@ -368,3 +368,15 @@
 - Three prices don't fit in half the panel's width, so there 34,000 is 34k; the whole price is in the tooltip.
 - Browser: all four, the dome being hit by everything from a rifle to a Longreach, breaking, zoomed out, in the fog and on the minimap; the Isotope tab, the Crucible's panel, the warning. No console errors.
   Not heard, and not seen at real speed.
+
+## 2026-12-28 — M6 step 2: the Sunfall and the Parasol
+
+- `docs/m6-step2.md` has the rules. The Sunfall Silo makes missiles that flatten all within 420 of where they land, anywhere on the map; the Parasol shoots down two. The opponent uses neither yet.
+- Everybody sees a missile from the moment it goes up, and the ring it will land in, with the seconds left. Whoever is under it gets a siren and a banner that counts down; it says if a Parasol of theirs has it.
+- A Parasol fills itself up. Having to remember that would only punish people for forgetting.
+- Where a missile is at any tick follows from when and where it left. So an interceptor knows where to meet it, and does, whatever the map is like.
+- Checks: a new part, `sun`. Each of 19 rules was broken in a copy to see whether it notices. Three got through at first (the very edge of the Parasol's circle, which of two Parasols goes, which of
+  two missiles is met first); there are checks for those now. `base` and `t1` go through every type of building and had to be told about buildings that keep what they make.
+- Slip: the blast's own fire and dust were gone after a few frames. It brings down so much at once that what that threw up crowded it out of the list of effects; it's exempt now.
+- Browser: making, launching with L and from the minimap, paused as well, the flight, one met and one landed, a dome broken, a game won with one, the build tab, zoomed out, in the fog, the start page. No console errors.
+  The new sounds (roar, siren, the two bangs) haven't been heard, and none of it was seen at real speed.

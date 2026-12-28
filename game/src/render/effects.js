@@ -10,14 +10,14 @@
 // into one path per colour. That keeps hundreds of shots to a few dozen calls.
 
 import { TAU, TICK_MS, TILE } from '../sim/constants.js';
-import { BUILDING_DEFS, GIANT, RIFT, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
+import { BUILDING_DEFS, GIANT, MISSILE_DEFS, RIFT, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
 import { groundZ } from '../sim/map.js';
 import { hash2i } from '../sim/rng.js';
 import { TASK_COLORS, soundness } from './bases.js';
 
 const LIFT = 0.42;            // how far up the screen a unit of height moves a lobbed shell
 const FLAT_Z = 24;            // below this height above ground, shots are drawn where they are
-const MAX_BITS = 700;         // live effects; the oldest go first
+const MAX_BITS = 700;         // live effects; the oldest go first, but for a Sunfall's: whatever that flattens would crowd it out
 const MAX_SCORCH = 260;
 const SCORCH_MS = 75000;
 const FROM_FOG = 300;         // a beam out of the dark is drawn from no nearer than this
@@ -148,6 +148,10 @@ export class Effects {
       else if (e.type === 'site') this.groundbreak(e, now);
       else if (e.type === 'built') this.finish(e, now + TICK_MS);
       else if (e.type === 'produced') this.add('ring', e.x, e.y, now, 420, 20, { colour: '232,241,255', width: 2.2 });
+      else if (e.type === 'launch') this.launch(e, now, 1);
+      else if (e.type === 'guard') this.launch(e, now, 0.4);
+      else if (e.type === 'intercepted') this.intercepted(world, e, now + TICK_MS);
+      else if (e.type === 'landed') this.landed(e, now + TICK_MS);
       else if (e.type === 'domeUp') this.domeUp(e, now);
       else if (e.type === 'domeDown') this.domeDown(e, now + TICK_MS);
       else if (e.type === 'vent') {
@@ -159,6 +163,9 @@ export class Effects {
       if (!p.wp.siege || p.wp.rotary) continue;
       const up = Math.max(0, p.z - groundZ(world.map, p.x, p.y) - FLAT_Z) * LIFT;
       this.add('smoke', p.x, p.y - up, now + TICK_MS, 700, 7, { fade: 0.4 });
+    }
+    for (const [list, size] of [[world.missiles.list, 15], [world.missiles.guards, 7]]) {
+      for (const m of list) this.add('smoke', m.x + (rand(this.n, 5) - 0.5) * size, m.y - this.up(world, m), now + TICK_MS, 100 * size, size, { vx: 8 * (rand(this.n, 6) - 0.5), vy: 8 * (rand(this.n, 7) - 0.5), fade: 0.5 });
     }
     this.footfalls = [];
     for (const u of world.entities) if (UNIT_DEFS[u.type].radius > GIANT) this.stride(u, now);
@@ -173,7 +180,10 @@ export class Effects {
       for (const id of this.beams.keys()) if (!world.shots.some((p) => p.id === id)) this.beams.delete(id); // they came down in the dark
     }
     if (this.bits.length > 64 && world.tick % 10 === 0) this.bits = this.bits.filter((b) => now - b.t < b.life);
-    if (this.bits.length > MAX_BITS) this.bits.splice(0, this.bits.length - MAX_BITS);
+    if (this.bits.length > MAX_BITS) {
+      let over = this.bits.length - MAX_BITS;
+      this.bits = this.bits.filter((b) => b.keep || over-- <= 0);
+    }
     if (this.scorch.length > MAX_SCORCH) this.scorch.splice(0, this.scorch.length - MAX_SCORCH);
   }
 
@@ -332,6 +342,66 @@ export class Effects {
     if (wp.damage > 300) this.add('ring', x, y, at + 90, 700, size * 2.6, { colour: '255,255,255', width: 2.4 });
     const back = Math.atan2(e.py - e.y, e.px - e.x);
     for (let k = 0; k < Math.min(12, 2 + size / 7); k++) this.add('spark', x, y, at, 170 + 170 * rand(seed, k), 0, { ang: back + (rand(seed, k + 9) - 0.5) * 2.8, speed: 70 + 130 * rand(seed, k + 5), colour: 1 });
+  }
+
+  /** How far up the screen something in the air is drawn. */
+  up(world, { x, y, z }) {
+    return Math.max(0, z - groundZ(world.map, x, y) - FLAT_Z) * LIFT;
+  }
+
+  /** A missile leaves: fire in the hatch, and smoke rolling out all round. */
+  launch(e, now, size) {
+    const seed = this.n, n = Math.round(26 * size) + 4;
+    this.add('flash', e.x, e.y, now, 420, 90 * size, { dx: 0, dy: 0 });
+    this.add('fire', e.x, e.y, now, 1100, 62 * size);
+    this.add('ring', e.x, e.y, now, 700, 150 * size, { colour: '232,222,204', width: 5 * size });
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * TAU + rand(seed, k), v = (40 + 70 * rand(seed, k + 40)) * size;
+      this.add(k % 2 ? 'smoke' : 'dust', e.x, e.y, now + 900 * rand(seed, k + 80) * size, 1500 + 1300 * rand(seed, k + 120), 16 + 26 * size, { vx: Math.cos(a) * v, vy: Math.sin(a) * v - 6, fade: 0.6 });
+    }
+  }
+
+  /** Two missiles meet, high up: a flash, and bits raining out of it. Nothing on the ground feels it. */
+  intercepted(world, e, at) {
+    const y = e.y - this.up(world, e), { x } = e, seed = this.n;
+    this.boom(x, y, at, 74);
+    this.add('glint', x, y, at, 700, 120);
+    this.add('ring', x, y, at, 900, 170, { colour: GLASS, width: 7 });
+    this.add('ring', x, y, at + 80, 620, 100, { colour: '255,214,140', width: 4 });
+    for (let k = 0; k < 26; k++) this.add('spark', x, y, at + 40 * rand(seed, k), 600 + 700 * rand(seed, k + 40), 0, { ang: rand(seed, k + 80) * TAU, speed: 70 + 210 * rand(seed, k + 120), colour: k % 2 });
+    for (let k = 0; k < 7; k++) {
+      const a = rand(seed, k + 160) * TAU, v = 30 + 60 * rand(seed, k + 170);
+      this.add('smoke', x, y, at + 60, 1600 + 900 * rand(seed, k + 180), 20, { vx: Math.cos(a) * v, vy: Math.sin(a) * v + 34, fade: 0.55 });
+    }
+  }
+
+  /** A Sunfall lands: a white light, a wall of dust as wide as the blast, fire all over it, and a column of smoke that stays a while. */
+  landed({ x, y }, at) {
+    const { splash: R } = MISSILE_DEFS.sunfall, seed = this.n, first = this.bits.length;
+    this.add('flash', x, y, at, 900, R * 1.75, { dx: 0, dy: 0 });
+    this.add('pulse', x, y, at, 1700, R * 0.95);
+    this.add('fire', x, y, at + 80, 2600, R * 0.8);
+    this.add('ring', x, y, at, 1000, R, { colour: '255,242,212', width: 24 });
+    this.add('ring', x, y, at + 130, 1500, R * 0.82, { colour: '255,160,74', width: 13 });
+    this.add('ring', x, y, at + 60, 2100, R * 1.4, { colour: '226,214,196', width: 5 });
+    for (let k = 0; k < 14; k++) {
+      const a = rand(seed, k) * TAU, d = R * 0.85 * Math.sqrt(rand(seed, k + 20));
+      this.boom(x + Math.cos(a) * d, y + Math.sin(a) * d, at + 100 + d * 1.7, 42 + 46 * rand(seed, k + 40));
+      if (k < 6) this.mark(x + Math.cos(a) * d, y + Math.sin(a) * d, R * (0.22 + 0.2 * rand(seed, k + 60)), at);
+    }
+    for (let k = 0; k < 36; k++) {
+      const a = (k / 36) * TAU + 0.2 * rand(seed, k + 80), v = R * (0.55 + 0.3 * rand(seed, k + 120));
+      this.add('dust', x + Math.cos(a) * R * 0.2, y + Math.sin(a) * R * 0.2, at + 60, 1700 + 1100 * rand(seed, k + 160), 58, { vx: Math.cos(a) * v, vy: Math.sin(a) * v, fade: 0.7 });
+    }
+    for (let k = 0; k < 24; k++) {
+      const a = rand(seed, k + 200) * TAU, d = R * 0.32 * rand(seed, k + 230);
+      this.add('smoke', x + Math.cos(a) * d, y + Math.sin(a) * d, at + 260 + 900 * rand(seed, k + 260), 3800 + 3600 * rand(seed, k + 290), 62 + 50 * rand(seed, k + 320), { vx: Math.cos(a) * 22, vy: Math.sin(a) * 14 - 22 - 26 * rand(seed, k + 350), fade: 0.8 });
+    }
+    for (let k = 0; k < 44; k++) this.add('spark', x, y, at, 800 + 900 * rand(seed, k + 380), 0, { ang: rand(seed, k + 430) * TAU, speed: 220 + 480 * rand(seed, k + 480), colour: 0 });
+    for (let k = first; k < this.bits.length; k++) this.bits[k].keep = true;
+    this.mark(x, y, R * 0.8, at);
+    this.mark(x, y, R * 0.55, at);
+    this.mark(x, y, R * 0.3, at);
   }
 
   /** A dome spreads out from its Bell Jar... */

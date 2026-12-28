@@ -11,7 +11,7 @@
 //                  simulation time in ms, fill how full the side's store is (0..1),
 //                  work whether it's busy, turn how far a wind rotor has gone round,
 //                  charge how nearly a gun is loaded, or how strong a dome is (0..1), domed
-//                  whether that is up, on whether a radar or
+//                  whether that is up, stock how many missiles are ready and room how many there can be, on whether a radar or
 //                  jammer has its Power (if it isn't given, it has); fills how full
 //                  the stores for Alloy, Power and Isotope are, for a Vault; the rest is
 //                  what a factory is making
@@ -38,7 +38,9 @@
 // with a pot of the stuff at the head of a bay that a giant fits in. The two guns that reach across the
 // map stand on turntables four tiles wide with a violet ring in them: the Skybreaker's one barrel is longer
 // than that and held up by stays, the Skywheel has seven and a great wheel lying behind them that goes
-// round. The Bell Jar is a glass bell on a round foot, with a light in it.
+// round. The Bell Jar is a glass bell on a round foot, with a light in it. The Sunfall Silo is a round hatch
+// in a sun of twelve rays, with the missile's nose in it once there is one; the Parasol an open umbrella of eight
+// panels, with the noses of its two interceptors through the top.
 
 import { TILE } from '../sim/constants.js';
 import { BUILDING_DEFS } from '../sim/defs.js';
@@ -1525,6 +1527,144 @@ export const BUILDING_SHAPES = {
     },
   },
 
+  /** Sunfall Silo: a hatch in two halves, sunk into a sun of twelve rays. It stands open while there's a missile in it, and three lamps say how many. */
+  sunfallSilo: {
+    shadow(s) {
+      s(cut(58, 16), 8);
+      s(disc(0, 0, 44), 14);
+    },
+    body(g, p) {
+      slab(g, p, 128, 128, 8);
+      solid(g, cut(58, 16), p.dark, { edge: 2.4, line: 1.4 });
+      solid(g, cut(52.5, 14), p.steelDark, { edge: 1.4, line: 1 });
+      const rays = new Path2D();
+      for (let k = 0; k < 12; k++) {
+        const b = (k / 12) * TAU, w = 0.115, far = k % 3 ? 48.5 : 54;
+        rays.moveTo(Math.cos(b - w) * 38, Math.sin(b - w) * 38);
+        rays.lineTo(Math.cos(b) * far, Math.sin(b) * far);
+        rays.lineTo(Math.cos(b + w) * 38, Math.sin(b + w) * 38);
+        rays.closePath();
+      }
+      solid(g, rays, p.hazard, { edge: 1, line: 1.1 });
+      solid(g, disc(0, 0, 40.5), p.base, { edge: 2.8, line: 1.6 });
+      g.lineWidth = 2.2;
+      g.strokeStyle = p.rift;
+      g.stroke(disc(0, 0, 34.6));
+      solid(g, disc(0, 0, 32), p.iron, { edge: 1.4, line: 1.2, lit: 0.18 });
+      g.fillStyle = p.pit;
+      g.fill(disc(0, 0, 28.5));
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) solid(g, disc(x * 45, y * 45, 4.4), p.steel, { edge: 1, line: 0.9 });
+      for (const b of LAMPS) solid(g, disc(Math.cos(b) * 34.6, Math.sin(b) * 34.6, 5), p.iron, { edge: 0.9, line: 1 });
+    },
+    live(g, p, a) {
+      const stock = a.stock ?? 0, open = stock ? 1 : Math.max(0, (a.progress - 0.94) / 0.06), rises = stock ? 1 : a.progress;
+      g.save();
+      g.clip(disc(0, 0, 28.5));
+      if (a.work && !stock) { // somebody is at it down there
+        g.fillStyle = `rgba(255,190,90,${0.16 + 0.12 * Math.abs(Math.sin(a.t / 170))})`;
+        g.fill(disc(0, 0, 28.5));
+      }
+      if (rises > 0) noseOf(g, p, 6 + 13.5 * rises);
+      if (open < 1) {
+        for (const side of [-1, 1]) {
+          const off = side * 28 * open, half = new Path2D();
+          half.arc(off, 0, 28.5, side > 0 ? -TAU / 4 : TAU / 4, side > 0 ? TAU / 4 : (TAU * 3) / 4);
+          half.closePath();
+          solid(g, half, p.steel, { edge: 1.8, line: 1.3 });
+          g.fillStyle = p.hazard;
+          for (const y of [-17, -5.5, 6]) g.fill(poly(off + side * 1, y, off + side * 6, y, off + side * 6, y + 5, off + side * 1, y + 10));
+          g.fillStyle = p.base;
+          g.fill(disc(off + side * 15.5, 0, 4.6));
+        }
+      }
+      g.restore();
+      LAMPS.forEach((b, k) => {
+        const x = Math.cos(b) * 34.6, y = Math.sin(b) * 34.6, on = k < stock, next = k === stock && a.work;
+        g.fillStyle = on ? '#ffd27a' : next ? `rgba(255,178,74,${0.25 + 0.55 * a.progress})` : 'rgba(255,190,90,0.12)';
+        g.fill(disc(x, y, on ? 3.4 : 2.8));
+        if (!on) return;
+        g.fillStyle = '#ffffff';
+        g.fill(disc(x, y, 1.4));
+      });
+    },
+  },
+
+  /** Parasol: an umbrella of eight panels, open, over two tubes whose noses come through the top when there's something in them. */
+  parasol: {
+    shadow(s) {
+      s(canopy(43), 26);
+      s(disc(0, 0, 13), 40);
+    },
+    body(g, p) {
+      slab(g, p, 96, 96, 6);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) solid(g, rect(x * 37.5 - 6, y * 37.5 - 6, 12, 12, 2), p.steelDark, { edge: 1.4, line: 1 });
+      const all = canopy(43);
+      g.save();
+      g.clip(all);
+      for (let k = 0; k < 8; k++) {
+        const b = (k / 8) * TAU, panel = new Path2D();
+        panel.moveTo(0, 0);
+        panel.arc(0, 0, 48, b, b + TAU / 8);
+        panel.closePath();
+        g.fillStyle = k % 2 ? p.pale : p.base;
+        g.fill(panel);
+        const light = Math.cos(b + TAU / 16 + (TAU * 3) / 8); // the light comes from the top left
+        g.fillStyle = light > 0 ? `rgba(255,255,255,${0.16 * light})` : `rgba(0,0,0,${-0.34 * light})`;
+        g.fill(panel);
+      }
+      g.restore();
+      g.lineWidth = 1.5;
+      g.lineJoin = 'round';
+      g.strokeStyle = OUTLINE;
+      g.stroke(all);
+      g.lineCap = 'round';
+      for (const [width, colour] of [[2.6, OUTLINE], [1.2, p.steelLight]]) {
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const b = (k / 8) * TAU;
+          g.moveTo(0, 0);
+          g.lineTo(Math.cos(b) * 43.5, Math.sin(b) * 43.5);
+        }
+        g.stroke();
+      }
+      for (let k = 0; k < 8; k++) solid(g, disc(Math.cos((k / 8) * TAU) * 43.5, Math.sin((k / 8) * TAU) * 43.5, 2.3), p.steelLight, { edge: 0.6, line: 0.8 });
+      solid(g, rect(-19, -11.5, 38, 23, 11.5), p.dark, { edge: 1.7, line: 1.3 });
+      for (const x of [-9, 9]) solid(g, disc(x, 0, 7.8), p.pit, { edge: 0.9, line: 1.1, lit: 0.15 });
+    },
+    live(g, p, a) {
+      const stock = a.stock ?? 0;
+      [-9, 9].forEach((x, k) => {
+        const f = k < stock ? 1 : k === stock ? a.progress : 0;
+        if (f <= 0) return;
+        g.save();
+        g.translate(x, 0);
+        g.beginPath();
+        g.arc(0, 0, 2 + 4 * f, 0, TAU);
+        g.fillStyle = f === 1 ? p.steelLight : p.steelDark;
+        g.fill();
+        if (f === 1) {
+          g.lineWidth = 1;
+          g.strokeStyle = OUTLINE;
+          g.stroke();
+          g.fillStyle = '#8fe2ff';
+          g.fill(disc(0, 0, 2.6));
+          g.fillStyle = 'rgba(255,255,255,0.8)';
+          g.fill(disc(-1.4, -1.6, 1.3));
+        }
+        g.restore();
+      });
+      const b = a.t / 1500; // on the lookout
+      g.lineCap = 'round';
+      g.lineWidth = 2.2;
+      g.strokeStyle = stock ? 'rgba(143,226,255,0.9)' : 'rgba(255,190,90,0.6)';
+      g.beginPath();
+      g.arc(0, 0, 26, b, b + 0.55);
+      g.stroke();
+    },
+  },
+
   /** Barricade: one squat block with a stud in the team's colour. `drawWalls` joins up the ones that touch. */
   barricade: {
     shadow(s) {
@@ -2270,6 +2410,38 @@ export const BUILDING_SHAPES = {
 
 const SKY = 4 / 3; // the guns that reach across the map stand on the same, a size up
 
+const LAMPS = [TAU / 4 - 0.42, TAU / 4, TAU / 4 + 0.42]; // a Sunfall Silo's
+
+/** A Sunfall from in front: a white nose, a band in its side's colour, and a small sun. */
+function noseOf(g, p, r) {
+  solid(g, disc(0, 0, r), p.base, { edge: r * 0.12, line: 1.4 });
+  solid(g, disc(0, 0, r * 0.72), '#e9e4d6', { edge: r * 0.1, line: 0.9 });
+  g.fillStyle = '#ff9d3c';
+  g.fill(disc(0, 0, r * 0.3));
+  g.lineWidth = Math.max(0.8, r * 0.085);
+  g.lineCap = 'round';
+  g.strokeStyle = '#ff9d3c';
+  g.beginPath();
+  for (let k = 0; k < 8; k++) {
+    const b = (k / 8) * TAU;
+    g.moveTo(Math.cos(b) * r * 0.42, Math.sin(b) * r * 0.42);
+    g.lineTo(Math.cos(b) * r * 0.57, Math.sin(b) * r * 0.57);
+  }
+  g.stroke();
+}
+
+/** An open umbrella's outline: eight points, and the cloth hanging in a little between them. */
+function canopy(r) {
+  const p = new Path2D();
+  p.moveTo(r, 0);
+  for (let k = 1; k <= 8; k++) {
+    const b = (k / 8) * TAU, m = b - TAU / 16;
+    p.quadraticCurveTo(Math.cos(m) * r * 0.86, Math.sin(m) * r * 0.86, Math.cos(b) * r, Math.sin(b) * r);
+  }
+  p.closePath();
+  return p;
+}
+
 /** What the big guns stand on: a ring of armour with a toothed track in it, on four outriggers. */
 function bigGunBase(g, p, size = 1) {
   g.save();
@@ -2572,7 +2744,7 @@ export function buildingPicture(type, p, w, h, px) {
   g.setTransform(scale, 0, 0, scale, px / 2, px / 2);
   const shape = BUILDING_SHAPES[type];
   shape.body(g, p);
-  shape.live(g, p, { t: 0, fill: 0.7, work: type !== 'geo', turn: 0.35, charge: 1, domed: true, progress: 0 });
+  shape.live(g, p, { t: 0, fill: 0.7, work: type !== 'geo', turn: 0.35, charge: 1, domed: true, stock: 2, progress: 0 });
   if (shape.top) {
     g.rotate(-0.65);
     shape.top(g, p, AT_REST);
@@ -2589,7 +2761,7 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
   const least = { battery: 6, barricade: 4.5, botYard: 10, motorYard: 11, geo: 9.5, pulseTower: 10.5, spinnerPost: 10.5,
     deepExtractor: 9.5, fusionPlant: 11.5, heavyYard: 12.5, limelight: 12.5, turnstile: 12.5, longreach: 16, downpour: 16,
     radarMast: 9.5, longRadar: 12.5, jammerTower: 11, advancedYard: 11, isotopeTap: 11.5, synthesizer: 11.5, vault: 11.5, crucible: 15,
-    bellJar: 12.5, skybreaker: 20, skywheel: 20 }[type] ?? 8.5;
+    bellJar: 12.5, skybreaker: 20, skywheel: 20, sunfallSilo: 17, parasol: 12.5 }[type] ?? 8.5;
   const grow = Math.max(1, (least * s) / h);
   const W = w * grow, H = h * grow, L = x - W / 2, T = y - H / 2;
   const dot = (r, colour, dy = 0) => {
@@ -2610,7 +2782,7 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
   g.strokeStyle = OUTLINE;
   g.lineWidth = 1.3 * s;
   g.beginPath();
-  if (type === 'silo' || type === 'wind' || type === 'isotopeTap' || type === 'bellJar') g.arc(x, y, W / 2, 0, TAU);
+  if (type === 'silo' || type === 'wind' || type === 'isotopeTap' || type === 'bellJar' || type === 'parasol') g.arc(x, y, W / 2, 0, TAU);
   else if (BUILDING_DEFS[type].weapon) { // guns are diamonds
     g.moveTo(x, T);
     g.lineTo(L + W, y);
@@ -2720,6 +2892,32 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
       dot(W * 0.36, '#10141a');
       dot(W * 0.29, '#a8ecff');
       dot(W * 0.17, '#10141a');
+      break;
+    case 'sunfallSilo': // a sun
+      dot(W * 0.4, '#10141a');
+      g.strokeStyle = '#ffb347';
+      g.lineWidth = Math.max(1.1 * s, W * 0.075);
+      g.lineCap = 'butt';
+      g.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const b = (k / 8) * TAU;
+        g.moveTo(x + Math.cos(b) * W * 0.23, y + Math.sin(b) * W * 0.23);
+        g.lineTo(x + Math.cos(b) * W * 0.36, y + Math.sin(b) * W * 0.36);
+      }
+      g.stroke();
+      dot(W * 0.17, '#ffb347');
+      break;
+    case 'parasol': // an umbrella's panels
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      for (let k = 0; k < 4; k++) {
+        const b = (k / 4) * TAU + TAU / 16;
+        g.moveTo(x, y);
+        g.arc(x, y, W * 0.4, b, b + TAU / 8);
+        g.closePath();
+      }
+      g.fill();
+      dot(W * 0.12, '#10141a');
       break;
     case 'radarMast': // a dish, looking up and to the right
       dish(W * 0.35, W * 0.06);

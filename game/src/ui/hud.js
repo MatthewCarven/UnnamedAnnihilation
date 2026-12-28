@@ -26,7 +26,7 @@ export const idleBuilders = (world) => world.entities.filter((u) => u.team === P
 export const army = (world) => world.entities.filter((u) => u.team === PLAYER_TEAM && fighting(u.type));
 
 export class Hud {
-  /** Elements: bar, finders, notices. does: { menu, pause, speed, prime, idle, army, goThere } */
+  /** Elements: bar, finders, notices. does: { menu, pause, speed, prime, idle, army, goThere, toLanding } */
   constructor({ bar, finders, notices }, color, does) {
     const press = (parent, className, text, onClick, title) => {
       const b = button(parent, className, text, onClick, title);
@@ -59,6 +59,9 @@ export class Hud {
     el('b', '', this.paused, 'Paused');
     this.pausedText = el('span', '', this.paused, 'Look round, give orders: they start when you go on');
     el('kbd', '', this.paused, 'P');
+    this.incoming = press(notices, 'notice warning grave incoming', undefined, does.toLanding, 'Go there');
+    this.incomingText = el('span', '', this.incoming);
+    el('span', 'goThere', this.incoming, 'Go there');
     this.warning = press(notices, 'notice warning', undefined, does.goThere, 'Go there (Space)');
     this.warningText = el('span', '', this.warning);
     el('span', 'goThere', this.warning, 'Go there');
@@ -71,12 +74,13 @@ export class Hud {
 
   reset() {
     this.warning.hidden = true;
+    this.incoming.hidden = true;
     this.paused.hidden = true;
     this.aloud.textContent = '';
   }
 
-  /** paused, speed; warning: { text, prime } or null; underFire: the Prime is being hit; beaten: the player has lost; over. */
-  update(world, { paused, speed, warning, underFire, beaten, over }) {
+  /** paused, speed; warning: { text, prime } or null; incoming: { text, safe }, the Sunfall that's coming, or null; underFire: the Prime is being hit; beaten: the player has lost; over. */
+  update(world, { paused, speed, warning, incoming, underFire, beaten, over }) {
     setText(this.clock, clockText(over ? over.tick : world.tick));
     setText(this.speed, speedText(speed));
     this.speed.classList.toggle('on', speed > 1);
@@ -90,6 +94,12 @@ export class Hud {
     this.paused.hidden = !paused;
     setText(this.pausedText, over ? 'Look round as long as you like' : 'Look round, give orders: they start when you go on');
 
+    if (incoming && this.incoming.hidden) setText(this.aloud, incoming.text); // once, not every second
+    this.incoming.hidden = !incoming;
+    if (incoming) {
+      setText(this.incomingText, incoming.text);
+      this.incoming.classList.toggle('safe', incoming.safe);
+    }
     this.warning.hidden = !warning;
     if (warning) {
       setText(this.warningText, warning.text);

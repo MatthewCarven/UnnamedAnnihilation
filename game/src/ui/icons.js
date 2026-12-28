@@ -1,8 +1,9 @@
 // Small pictures for the panels, drawn with the same code as the ones on the map.
 
 import { TILE } from '../sim/constants.js';
-import { BUILDING_DEFS, GIANT, UNIT_DEFS } from '../sim/defs.js';
+import { BUILDING_DEFS, GIANT, MISSILE_DEFS, UNIT_DEFS } from '../sim/defs.js';
 import { ALLOY_COLOR, ISOTOPE_COLOR, POWER_COLOR, buildingPalette, buildingPicture } from '../render/buildings.js';
+import { missilePicture } from '../render/missiles.js';
 import { UNIT_SHAPES, teamPalette } from '../render/units.js';
 
 const WIND_COLOR = '#a9dcee';
@@ -89,12 +90,16 @@ export function resourceIcon(key, css) {
   return c;
 }
 
-/** A building or unit, `css` CSS pixels square, in a team's colours. */
+/** A building, a unit or a missile, `css` CSS pixels square, in a team's colours. */
 export function typePicture(type, color, css) {
   const c = canvas(css), g = c.getContext('2d');
   const b = BUILDING_DEFS[type];
   if (b) {
     g.drawImage(buildingPicture(type, buildingPalette(color), b.w * TILE, b.h * TILE, c.width), 0, 0);
+    return c;
+  }
+  if (MISSILE_DEFS[type]) {
+    missilePicture(g, type, teamPalette(color), c.width);
     return c;
   }
   const r = UNIT_DEFS[type].radius, giant = r > GIANT, scale = c.width / (r * (giant ? 3.7 : 3.1)), p = teamPalette(color); // their arms stick out

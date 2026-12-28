@@ -1,6 +1,6 @@
 # Heavy Rotation — design plan
 
-*Draft 1, 2026-12-15, as Unnamed Annihilation. M0 to M3, the first half of M4 and all of M5 are built, and of tech level 3 all but the Sunfall Silo and the Parasol (see "Decided"); the rest is the plan to argue with.*
+*Draft 1, 2026-12-15, as Unnamed Annihilation. M0 to M3, the first half of M4 and all of M5 are built, and everything of tech level 3 (see "Decided"), though the opponent doesn't use the last of it yet; the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -410,6 +410,11 @@ their code yet.
 - **2026-12-28 — The biggest guns reach the other base** (Claude, M6 step 1), but on large maps. A shell takes seven seconds and strays, so they're for buildings; and one Bell Jar with
   Power holds off one Skybreaker for good.
 
+- **2026-12-28 — Everybody sees a Sunfall coming, and where** (Claude, M6 step 2). One that lands without a word would end games out of nowhere. This way the Prime can walk out of the ring, and
+  what's lost is what can't walk. Launching is always by hand.
+- **2026-12-28 — A Parasol never misses, and never has more than two** (Claude, M6 step 2). Defence costs between a fourth and a fifth of the attack, missile for missile, but it can be swamped; so it's worth
+  saving three up, and worth having two Parasols. A Bell Jar is no help against it, or nobody would build a Parasol.
+
 ### The opponent's levels as of M5 step 3
 
 In the fog, with 2,000 of each to start with, on small maps it wasn't tuned on. "As it was" is without squads and giants, and with step 2's times.
@@ -485,6 +490,7 @@ has them second only to the Highball for what they do for their price.)
 | **Skywheel** | 5200 | 900–4600 | 360 | 0.9 s | 115 | 850 a shot | big gun; strays 5.5%; rotary: 10 s up, 24 s of heat, 10 s vent |
 
 A Bell Jar (2,200 health) stops 8,000 damage over a circle of 300, and gets 100 a second back for 150 Power.
+A Sunfall does 9,000 in the middle and 1,800 at the edge, 420 away; a Parasol (2,400 health) stops two, coming down within 1,100 of it.
 
 ## Open questions
 

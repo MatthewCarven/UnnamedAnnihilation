@@ -268,7 +268,7 @@ const T1_BUILDINGS = [
   'extractor', 'solar', 'silo', 'battery', 'botYard', 'motorYard', 'wind', 'geo', 'pulseTower', 'spinnerPost', 'barricade', 'radarMast',
 ];
 const T2_BUILDINGS = ['deepExtractor', 'fusionPlant', 'heavyYard', 'limelight', 'turnstile', 'longreach', 'downpour', 'advancedYard', 'longRadar', 'jammerTower'];
-const T3_BUILDINGS = ['isotopeTap', 'synthesizer', 'vault', 'crucible', 'bellJar', 'skybreaker', 'skywheel']; // all that Isotope is about
+const T3_BUILDINGS = ['isotopeTap', 'synthesizer', 'vault', 'crucible', 'bellJar', 'skybreaker', 'skywheel', 'sunfallSilo', 'parasol']; // all that Isotope is about
 const ADVANCED_BUILDINGS = [...T1_BUILDINGS, ...T2_BUILDINGS, ...T3_BUILDINGS];
 
 export const UNIT_DEFS = {
@@ -392,6 +392,24 @@ export const WIDEST = Math.max(...Object.values(UNIT_DEFS).map((d) => d.radius))
 /** Units this wide have a formation of their own, in front of the others'. */
 export const GIANT = 20;
 
+// --- Missiles ---
+//
+// What a Sunfall Silo and a Parasol make for themselves and keep until it's wanted (missiles.js).
+//
+//   cost, work        as for units
+//   damage, splash    the blast when it lands. It hurts everybody there, friends too, and less towards the rim
+//   minRange          it can't come down any nearer to its silo than that. Any further is fine
+//   lift, speed       how long it's in the air: `lift` seconds, and one more for every `speed` world units of the way
+
+export const MISSILE_DEFS = {
+  sunfall: {
+    name: 'Sunfall', cost: each({ alloy: 1500, power: 24000, isotope: 600 }), work: 180,
+    damage: 9000, splash: 420, minRange: 900, lift: 10, speed: 260,
+  },
+  interceptor: { name: 'Interceptor', cost: each({ alloy: 350, power: 5000, isotope: 120 }), work: 60 },
+};
+export const MISSILE_TYPES = Object.keys(MISSILE_DEFS);
+
 // --- Buildings ---
 //
 //   w, h              footprint, in tiles
@@ -414,6 +432,8 @@ export const GIANT = 20;
 //   blast             as for units. An unfinished one goes off in proportion
 //   wreck             Alloy in the rubble: a quarter of what it cost
 //   builds, workRate  factories: the units it makes, and how fast
+//   loads             makes missiles, at `workRate` too, and keeps them: { type, room: how many, launches: it sends them where
+//                     it's told, covers: or up by itself, at what's coming down that near, alone: it goes on making them by itself }
 //   shield            a dome that stops shots from outside (shields.js): { radius, strength: how much damage it can
 //                     take, fill: how much of that comes back in a second, power: what each point of it takes, back:
 //                     the share of its strength at which one that was broken goes up again }
@@ -435,6 +455,7 @@ const building = (d) => ({
   builds: null,
   workRate: 0,
   exit: null,
+  loads: null,
   shield: null,
   sight: 260,
   radar: 0,
@@ -577,8 +598,26 @@ export const BUILDING_DEFS = {
     name: 'Skywheel', role: 'gun', tier: 3, w: 4, h: 4, height: 54, hp: 5200, sight: 420,
     cost: { alloy: 5000, power: 48000, isotope: 1300 }, work: 390, weapon: 'chainSky',
   }),
+  sunfallSilo: building({
+    name: 'Sunfall Silo', role: 'launcher', tier: 3, w: 4, h: 4, height: 30, hp: 5000, sight: 320,
+    cost: { alloy: 3400, power: 30000, isotope: 800 }, work: 260, workRate: 1,
+    loads: Object.freeze({ type: 'sunfall', room: 3, launches: true, covers: 0, alone: false }), blast: { damage: 900, splash: 220 },
+  }),
+  parasol: building({
+    name: 'Parasol', role: 'parasol', tier: 3, w: 3, h: 3, height: 42, hp: 2400, sight: 320,
+    cost: { alloy: 1100, power: 11000, isotope: 300 }, work: 95, workRate: 1,
+    loads: Object.freeze({ type: 'interceptor', room: 2, launches: false, covers: 1100, alone: true }),
+  }),
 };
 export const BUILDING_TYPES = Object.keys(BUILDING_DEFS);
+
+/** Units and missiles by type: whatever something can be made of in a building. */
+export const MADE = { ...UNIT_DEFS, ...MISSILE_DEFS };
+/** What a type of building makes when it's told to, or null. A Parasol sees to its own. */
+export const makesOf = (type) => {
+  const { builds, loads } = BUILDING_DEFS[type];
+  return builds ?? (loads && !loads.alone ? [loads.type] : null);
+};
 
 /** How far a building sees while it's going up. */
 export const SITE_SIGHT = 120;

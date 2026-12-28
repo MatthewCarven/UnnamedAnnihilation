@@ -855,7 +855,7 @@ function pathChecks(check) {
     const w = new World({ seed: 42, size: MAP_SIZES.small, startingForces: false, combat: false });
     const rng = new Rng(9);
     let ups = 0, downs = 0, wrong = 0;
-    for (let k = 0; k < 400; k++) {
+    for (let k = 0; k < 450; k++) {
       if (w.buildings.length > 50 || (w.buildings.length && rng.next() < 0.4)) {
         const b = rng.pick(w.buildings);
         b.dead = true;

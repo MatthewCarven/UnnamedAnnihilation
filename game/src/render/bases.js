@@ -22,7 +22,7 @@ const TASK_WORDS = { build: 'Help build', repair: 'Repair', assist: 'Help make u
 const FAR = '#b8c4d2';
 const RANGE = 'rgba(255,255,255,0.3)';
 /** Rings: how far a radar reaches, how far a jammer, and how far a dome. */
-export const RADAR_COLOR = 'rgba(127,212,255,0.75)', JAM_COLOR = 'rgba(208,168,255,0.75)', DOME_COLOR = 'rgba(168,236,255,0.8)';
+export const RADAR_COLOR = 'rgba(127,212,255,0.75)', JAM_COLOR = 'rgba(208,168,255,0.75)', DOME_COLOR = 'rgba(168,236,255,0.8)', COVER_COLOR = 'rgba(140,255,205,0.75)';
 const WALL_SKIN = [['rgba(10,12,16,0.9)', 16.6, 0], ['#515a65', 14, 0], ['rgba(255,255,255,0.2)', 2.4, -4.6], ['rgba(0,0,0,0.22)', 2.6, 4.8]];
 const RULES = Object.fromEntries(NEIGHBOUR_RULES.map((r) => [r.key, r]));
 /** A rule's bonus is about Power or Alloy: that's the colour it's shown in. */
@@ -206,9 +206,10 @@ export function drawBuildings(ctx, world, v, alpha, now, { icons, dpr, fx, selec
         a.t = now + b.id * 977; // so they don't all turn in step
         a.fill = def.role === 'battery' ? share(econ?.power, econ?.powerMax) : share(econ?.alloy, econ?.alloyMax);
         a.unit = making;
-        a.radius = making ? UNIT_DEFS[making].radius : 0;
+        a.radius = UNIT_DEFS[making]?.radius ?? 0; // or it's a missile
+        a.stock = b.stock ?? 0;
         a.progress = b.progress ?? 0;
-        a.work = def.builds?.length ? !!b.working : def.role === 'tap' ? paying(world, b) : def.turns ? econ?.synthOut > 0 : true;
+        a.work = def.builds?.length || def.loads ? !!b.working : def.role === 'tap' ? paying(world, b) : def.turns ? econ?.synthOut > 0 : true;
         a.fills = def.stores.isotope ? [a.fill, share(econ?.power, econ?.powerMax), share(econ?.isotope, econ?.isotopeMax)] : null;
         a.turn = def.wind ? fx.rotor(b.id, alpha) : 0;
         a.charge = def.shield ? b.shield / def.shield.strength : loaded(b, def.weapon);
@@ -495,7 +496,7 @@ function stalled(world, team) {
   return e.alloyShare < 0.999 || e.powerShare < 0.999;
 }
 
-/** How far selected guns, radars, jammers and domes reach. */
+/** How far selected guns, radars, jammers, domes and Parasols reach. */
 export function drawReaches(ctx, world, selected, px) {
   const list = world.buildings.filter((b) => selected.has(b.id));
   const guns = list.filter((b) => BUILDING_DEFS[b.type].weapon);
@@ -503,9 +504,9 @@ export function drawReaches(ctx, world, selected, px) {
   watchRings(ctx, list, 1.3 * px);
 }
 
-/** Rings for radars, jammers and domes among these: anything with a type and a place. */
+/** Rings for radars, jammers, domes and Parasols among these: anything with a type and a place. */
 function watchRings(ctx, list, px) {
-  for (const [far, colour] of [[(d) => d.radar, RADAR_COLOR], [(d) => d.jams, JAM_COLOR], [(d) => d.shield?.radius, DOME_COLOR]]) {
+  for (const [far, colour] of [[(d) => d.radar, RADAR_COLOR], [(d) => d.jams, JAM_COLOR], [(d) => d.shield?.radius, DOME_COLOR], [(d) => d.loads?.covers, COVER_COLOR]]) {
     const on = list.filter((b) => far(BUILDING_DEFS[b.type]));
     if (on.length) rangeRings(ctx, on.map((b) => [b.x, b.y, { range: far(BUILDING_DEFS[b.type]) }]), colour, px);
   }
@@ -781,7 +782,7 @@ export function drawGhost(ctx, world, v, ghost, team, now, dpr) {
     ctx.fill();
     rangeRings(ctx, [[me.x, me.y, def.weapon]], ghost.ok ? 'rgba(190,255,205,0.7)' : 'rgba(255,160,145,0.6)', 1.3 * px);
   }
-  if (def.radar || def.jams || def.shield) {
+  if (def.radar || def.jams || def.shield || def.loads?.covers) {
     const others = world.buildings.filter((b) => b.team === team && BUILDING_DEFS[b.type].role === def.role);
     ctx.globalAlpha = 0.35;
     watchRings(ctx, others, px);

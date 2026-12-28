@@ -27,6 +27,7 @@ const EYE = 8;                       // eyes are so far above the top of a unit 
 const SHOWS = 16;                    // something this tall on a tile is enough to see it
 const EXPOSED = 5 * TICK_RATE;       // for how long a hit gives a gun away
 const SWEEP = TICK_RATE;             // a blip moves this often
+const OPEN = ['taken', 'launch', 'landed', 'intercepted']; // events that nobody can keep to himself: Rift vents and Sunfalls
 export const EVERYONE = -1;          // every side's bit
 
 export class Sight {
@@ -278,7 +279,7 @@ export class Sight {
    * units are those in sight, buildings those in sight and those remembered (as they were), wrecks
    * those seen, and shots and events what goes on where the side is looking, or is its own doing.
    * Besides those there's `blips`, [{ id, x, y }]; `distant`, the big guns that can only be heard; and `fog`,
-   * how many see each tile, or null. Asked for anything else, it answers as the world does.
+   * how many see each tile, or null. Asked for anything else, it answers as the world does: `missiles` in the air are everybody's to see.
    */
   known(team) {
     const w = this.world;
@@ -307,7 +308,7 @@ export class Sight {
       const o = w.byId.get(id);
       return o && seen(o) ? o : memory.get(id);
     };
-    const mine = (e) => (e.team ?? w.byId.get(e.id)?.team) === team, here = (e) => e.x === undefined || e.type === 'taken' || mine(e) || this.sees(team, e.x, e.y);
+    const mine = (e) => (e.team ?? w.byId.get(e.id)?.team) === team, here = (e) => e.x === undefined || OPEN.includes(e.type) || mine(e) || this.sees(team, e.x, e.y);
     const has = (k) => !!k && seen(k), view = Object.create(w), is = (more) => {
       for (const [name, value] of Object.entries(more)) Object.defineProperty(view, name, { value });
     };

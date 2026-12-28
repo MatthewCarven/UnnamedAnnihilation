@@ -9,6 +9,7 @@ import { POWER_COLOR } from './buildings.js';
 import { Effects } from './effects.js';
 import { Fog } from './fog.js';
 import * as bases from './bases.js';
+import { drawLandings, drawLaunchAim, drawMissiles, drawOrdered } from './missiles.js';
 import { drawDomes } from './domes.js';
 import * as wrecks from './wrecks.js';
 
@@ -20,10 +21,11 @@ const SELECT_COLOR = '#7dff9a';
 const FOE_COLOR = '#ff5b4d';
 // Order lines and markers, by kind of order.
 const ORDER_COLORS = {
-  move: '#7dff9a', attackMove: '#ffc46b', attack: FOE_COLOR, surge: '#6bf0c8', build: '#e8f1ff', help: '#e8f1ff', rally: '#9fd0ff', bombard: '#ffb45c', far: '#b8c4d2',
+  move: '#7dff9a', attackMove: '#ffc46b', attack: FOE_COLOR, surge: '#6bf0c8', build: '#e8f1ff', help: '#e8f1ff', rally: '#9fd0ff', bombard: '#ffb45c', launch: '#ffc46b', far: '#b8c4d2',
   answer: '#ff9d6b', return: '#9fb0a4', // of their own accord: off to deal with whoever shot, and back again
   ...bases.TASK_COLORS,
 };
+const NONE = new Set();
 const HOLD_COLOR = '#ffe27a';
 const GUNS_SHORT = '#ff8be0';  // guns short of Power: not the red of a building stall (as in style.css)
 const SIGHT = 'rgba(170,215,255,0.4)';
@@ -154,7 +156,8 @@ export class Renderer {
    * drawn round some, or null (see wrecks.js for both), panel: { left, bottom } of the panel
    * in the corner, in CSS pixels, or null: labels keep out from under it, coming: Map of unit id ->
    * its orders once the commands waiting for the next tick are in, or null, guns: (turret) => what
-   * it has been told to shoot, counting those too }.
+   * it has been told to shoot, counting those too, held: Set of the Sunfalls that the player's Parasols will stop,
+   * launch: where the next one would go, while that waits for a click, or null, sent: where those will land that wait for the next tick, [{ x, y }] (missiles.js) }.
    */
   draw(world, cam, alpha, timeMs, ui = null) {
     const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height;
@@ -187,9 +190,11 @@ export class Renderer {
     fx.drawWreckSmoke(ctx, view, world, now);
     fx.drawDamageSmoke(ctx, view, world, now);
     fx.drawShots(ctx, view, world, alpha, PALETTES, this.dpr);
+    drawMissiles(ctx, world, view, alpha, now, PALETTES, this.dpr);
     fx.drawAir(ctx, view, now, this.dpr);
     if (world.blips?.length) this.drawBlips(world.blips, view, ui);
     if (cam.zoom >= ICON_ZOOM * 0.6) this.drawBars(world, view, alpha, now, ui?.selected, ui?.team);
+    if (world.missiles.list.length) drawLandings(ctx, world, view, now, this.dpr, ui?.team, ui?.held ?? NONE);
     wrecks.drawAreas(ctx, world, view, ui?.selected, this.dpr, ui?.coming);
     if (ui?.hover) bases.drawHoverTag(ctx, world, view, ui.hover, this.dpr);
     if (ui?.circle) wrecks.drawCircle(ctx, view, ui.circle, this.dpr);
@@ -199,6 +204,8 @@ export class Renderer {
     else if (ui?.ghost) bases.drawGhost(ctx, world, view, ui.ghost, ui.team, timeMs, this.dpr);
     else bases.drawSelectedLinks(ctx, world, view, ui?.selected, timeMs, this.dpr);
     if (ui?.line ?? ui?.ghost) wrecks.drawClearing(ctx, view, ui.line ?? ui.ghost, this.dpr);
+    if (ui?.sent?.length) drawOrdered(ctx, view, ui.sent, this.dpr);
+    if (ui?.launch) drawLaunchAim(ctx, view, ui.launch, this.dpr);
     if (ui?.markers) this.drawMarkers(ui.markers, world, view, timeMs);
     if (this.hoverTile >= 0) {
       const tx = this.hoverTile % map.W, ty = (this.hoverTile / map.W) | 0;

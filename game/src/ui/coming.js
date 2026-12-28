@@ -28,7 +28,7 @@ export function comingUp(world, team) {
   const orders = new Map(), queues = new Map(), guns = new Map(), quiet = new Map();
   for (const { cmd } of world.pending) {
     if (cmd.team !== team) continue;
-    const next = ['stop', 'holdFire', 'produce', 'rally', 'scrap', 'resign'].includes(cmd.type) ? null : orderOf(world, cmd);
+    const next = ['stop', 'holdFire', 'launch', 'produce', 'rally', 'scrap', 'resign'].includes(cmd.type) ? null : orderOf(world, cmd);
     for (const id of cmd.ids) {
       const o = world.byId.get(id);
       if (o?.team !== team) continue;

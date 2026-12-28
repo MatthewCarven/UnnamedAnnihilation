@@ -11,11 +11,14 @@
 // the same thing in any one tick, and one number, `effort`, holds what their work
 // adds up to. What it needs can change from tick to tick.
 //
+// Whatever makes missiles (`loads` in defs.js) is a factory too, but keeps what it makes. A Parasol
+// sees to it by itself that there's always one on the way until it's full.
+//
 // A `reclaim` order is the same with a wreck in the place of the site, and so is clearing
 // the wrecks off a site before it's started. Fighting units at a wreck are in wrecks.js.
 
 import { TILE, TICK_RATE } from './constants.js';
-import { BUILDING_DEFS, UNIT_DEFS, REPAIR_SHARE, SCRAP_SHARE, GIANT } from './defs.js';
+import { BUILDING_DEFS, UNIT_DEFS, MADE, REPAIR_SHARE, SCRAP_SHARE, GIANT } from './defs.js';
 import { QUARTER_TURN } from './fmath.js';
 import { groundZ } from './map.js';
 import { follow } from './repath.js';
@@ -98,7 +101,7 @@ export class Construction {
     if (!o || o.team !== team) return '';
     if (o.kind === 'building' && !finished(o)) return 'build';
     if (o.hp < defOf(o).hp) return 'repair';
-    return o.kind === 'building' && BUILDING_DEFS[o.type].builds ? 'assist' : '';
+    return o.kind === 'building' && (BUILDING_DEFS[o.type].builds || BUILDING_DEFS[o.type].loads) ? 'assist' : '';
   }
 
   /** What there is still to do about a builder's own help order; '' if it's over. */
@@ -274,12 +277,13 @@ export class Construction {
   }
 
   factoryJob(b) {
-    const def = BUILDING_DEFS[b.type];
-    if (!def.builds) return null;
+    const def = BUILDING_DEFS[b.type], { loads } = def;
+    if (!def.builds && !loads) return null;
+    if (loads?.alone && b.stock + b.queue.length < loads.room) b.queue.push(loads.type);
     if (!b.queue.length) b.progress = 0;
-    if (!b.queue.length || b.progress >= DONE) return null; // nothing to do, or waiting for room outside
+    if (!b.queue.length || b.progress >= DONE || (loads && b.stock >= loads.room)) return null; // nothing to do, or waiting for room outside or in
     b.working = true;
-    const { cost, work } = UNIT_DEFS[b.queue[0]];
+    const { cost, work } = MADE[b.queue[0]];
     const helpers = b.hp >= def.hp ? b.effort : 0; // damaged, they are repairing it instead
     const part = Math.min(1 - b.progress, (def.workRate + helpers) / (work * TICK_RATE));
     return {
@@ -339,8 +343,15 @@ export class Construction {
 
   // --- factories ---
 
-  /** A finished bot steps out onto the strip, if there's room, and heads for the rally point. */
+  /** A finished bot steps out onto the strip, if there's room, and heads for the rally point. A missile stays in. */
   release(b) {
+    if (BUILDING_DEFS[b.type].loads) {
+      b.queue.shift();
+      b.progress = 0;
+      b.stock++;
+      this.world.events.push({ type: 'loaded', id: b.id, team: b.team, building: b.type, x: b.x, y: b.y });
+      return;
+    }
     const w = this.world, type = b.queue[0], def = UNIT_DEFS[type], e = BUILDING_DEFS[b.type].exit;
     const tx = b.tx + e.dx, ty = b.ty + e.dy;
     const spot = this.exitSpot(tx, ty, e, def);
