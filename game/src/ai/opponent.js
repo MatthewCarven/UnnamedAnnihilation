@@ -27,7 +27,7 @@
 import { TICK_RATE } from '../sim/constants.js';
 import { UNIT_DEFS } from '../sim/defs.js';
 import { Rng, hash2i } from '../sim/rng.js';
-import { SKILL, TEMPERS } from './levels.js';
+import { SKILL, tempersOf } from './levels.js';
 import { Land, apart } from './land.js';
 import { Intel } from './intel.js';
 import { View } from './view.js';
@@ -45,6 +45,7 @@ export const LEVELS = Object.freeze([
   { key: 'easy', name: 'Easy', about: 'Takes its time and attacks late, in small groups' },
   { key: 'normal', name: 'Normal', about: 'Expands, defends itself and presses when it can' },
   { key: 'hard', name: 'Hard', about: 'Quick, greedy and hard to shake off' },
+  { key: 'spin', name: 'Full Spin', about: 'Never lets up. Bred from thousands of games' },
 ].map(Object.freeze));
 
 const SURVEY = 3 * TICK_RATE;       // between looks at what changes slowly
@@ -61,7 +62,7 @@ export class Opponent {
     this.skill = tweak ? { ...skill, ...numbers } : skill;
     const rank = LEVELS.findIndex((l) => l.key === level);
     this.rng = new Rng(hash2i(team + 1, rank + 2, world.seed ^ 0x3a7e51c9));
-    this.temper = this.rng.pick(TEMPERS);
+    this.temper = this.rng.pick(tempersOf(level));
     if (temper) this.temper = temper;
 
     this.chores = [];

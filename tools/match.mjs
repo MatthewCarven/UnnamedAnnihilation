@@ -16,7 +16,7 @@ import { MAP_SIZES, TICK_RATE } from '../game/src/sim/constants.js';
 import { BUILDING_DEFS, UNIT_DEFS } from '../game/src/sim/defs.js';
 import { finished } from '../game/src/sim/common.js';
 import { Opponent } from '../game/src/ai/opponent.js';
-import { TEMPERS } from '../game/src/ai/levels.js';
+import { TEMPERS, tempersOf } from '../game/src/ai/levels.js';
 
 const MINUTE = 60 * TICK_RATE;
 const OVERRUN = 0.7; // a base down to this share of the most it ever was has other worries than a full store
@@ -98,7 +98,7 @@ function opponentFor(world, team, level, temper) {
   const taste = Object.fromEntries(Object.entries(tweak).filter(([k]) => UNIT_DEFS[k]));
   for (const k in taste) delete tweak[k];
   const foe = new Opponent(world, team, key, tweak);
-  const own = TEMPERS.find((t) => t.key === temper) ?? foe.temper;
+  const own = [...tempersOf(key), ...TEMPERS].find((t) => t.key === temper) ?? foe.temper;
   foe.temper = { ...own, taste: { ...own.taste, ...taste } };
   for (const k in taste) if (Number.isNaN(taste[k])) throw new Error(`${level}: ${k} isn't a number`);
   for (const k in tweak) if (Number.isNaN(tweak[k])) throw new Error(`${level}: ${k} isn't a number`);
@@ -227,7 +227,7 @@ async function main(args) {
     `${results.length - ended.length} without an end, ${ended.filter((r) => r.winner < 0).length} drawn; ` +
     `median length ${clock(median(ended.map((r) => r.tick)))}, longest ${clock(Math.max(...results.map((r) => r.tick)))}`);
   // How each temperament did, against all the others.
-  const tempers = TEMPERS.map(({ key }) => {
+  const tempers = [...new Set(results.flatMap((r) => r.tempers))].filter(Boolean).sort().map((key) => {
     const met = ended.filter((r) => r.tempers.includes(key) && r.tempers[0] !== r.tempers[1]);
     return met.length ? `${key} ${met.filter((r) => r.tempers[r.winner] === key).length}/${met.length}` : '';
   }).filter(Boolean);

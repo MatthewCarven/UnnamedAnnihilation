@@ -11,7 +11,7 @@ import { TICK_RATE, TILE } from '../game/src/sim/constants.js';
 import { BUILDING_DEFS, UNIT_DEFS } from '../game/src/sim/defs.js';
 import { finished } from '../game/src/sim/common.js';
 import { Opponent, LEVELS } from '../game/src/ai/opponent.js';
-import { SKILL, TEMPERS } from '../game/src/ai/levels.js';
+import { SKILL, TEMPERS, tempersOf } from '../game/src/ai/levels.js';
 import { arenaFor, clock, median, playGame } from './match.mjs';
 import { madeMap } from './combat-checks.mjs';
 import { apart, spot } from './t1-checks.mjs';
@@ -37,8 +37,9 @@ export async function aiChecks(check) {
   }
   for (const seed of [1, 2]) add('replay', { seed, levels: seed % 2 ? ['hard', 'normal'] : ['easy', 'hard'], start: seed % 2 ? 'prime' : 'army' });
   for (const k of Object.keys(STUCK)) add('stuck', { k, level: 'normal' });
-  for (const k of ['ourWall', 'penned', 'nothing', 'noDeposits']) for (const level of ['easy', 'hard']) add('stuck', { k, level });
+  for (const k of ['ourWall', 'penned', 'nothing', 'noDeposits']) for (const level of ['easy', 'hard', 'spin']) add('stuck', { k, level });
   add('replay', { seed: 3, levels: ['normal', 'hard'], start: 'prime', fog: false });
+  add('replay', { seed: 4, levels: ['spin', 'hard'], start: 'prime' });
   for (const k of Object.keys(SCENES)) add('scene', { k });
 
   const results = await share(jobs);
@@ -127,9 +128,9 @@ function rulesChecks(check, games) {
 
 const LIKE = 12;           // games between two alike
 const PER_STEP = 12;       // and between a level and the one below
-const STEPS = [['step1', 'normal', 'easy'], ['step2', 'hard', 'normal']];
+const STEPS = [['step1', 'normal', 'easy'], ['step2', 'hard', 'normal'], ['step3', 'spin', 'hard']];
 // Minutes in which somebody who does nothing has lost. The first few attacks are small on Easy and Normal.
-const SOON = { easy: { small: 36, medium: 38, large: 40 }, normal: { small: 24, medium: 26, large: 30 }, hard: { small: 14, medium: 17, large: 22 } };
+const SOON = { easy: { small: 36, medium: 38, large: 40 }, normal: { small: 24, medium: 26, large: 30 }, hard: { small: 14, medium: 17, large: 22 }, spin: { small: 14, medium: 17, large: 22 } };
 
 function gameJob({ set, ...game }) {
   const seen = { repaired: 0, scrapped: 0 };
@@ -241,7 +242,7 @@ function fogChecks(check, games) {
     });
   }
   check(median(lives) > 40 * TICK_RATE, `half the scouts are gone in ${clock(median(lives))}`);
-  console.log(`fog    ${lives.length} scouts sent out, half of them for more than ${clock(median(lives))}; the first Radar Mast up at ${clock(median(masts))} (never on Easy, which doesn't look about)`);
+  console.log(`fog    ${lives.length} scouts sent out, half of them for more than ${clock(median(lives))}; the first Radar Mast up at ${clock(median(masts))} (never on Easy, which doesn't look about, nor on Full Spin, which does without)`);
 }
 
 // --- Out of every corner. ---
@@ -953,11 +954,11 @@ function varietyChecks(check) {
       const { key } = new Opponent(w, team, level).temper;
       seen[key] = (seen[key] ?? 0) + 1;
     }
-    check(TEMPERS.every((t) => seen[t.key] >= 3), `${level}, temperaments in 60 draws: ${JSON.stringify(seen)}`);
+    check(tempersOf(level).every((t) => seen[t.key] >= 3), `${level}, temperaments in 60 draws: ${JSON.stringify(seen)}`);
   }
   // And an unknown level is Normal, not a crash.
   check(new Opponent(maps[0], 0, 'nightmare').skill === new Opponent(maps[0], 0, 'normal').skill, 'an unknown level is not Normal');
-  console.log(`tempers ${TEMPERS.map((t) => t.key).join(', ')}: all of them come up at every level`);
+  console.log(`tempers ${KEYS.map((level) => `${level}: ${tempersOf(level).map((t) => t.key).join(', ')}`).join('; ')}. All of them come up`);
 }
 
 // --- What it costs. ---

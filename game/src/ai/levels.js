@@ -86,6 +86,19 @@ export const SKILL = Object.freeze({
     vents: 1, ventsAt: seconds(180), squad: 200, giants: 1, giantFrom: 50, synths: 2, skies: 1, silos: 1, jars: 2, parasols: 2, ducks: 1,
     shy: 130, surge: 90,
   },
+  // Nobody chose these: they're what won, out of some thousands of games between opponents with all sorts of numbers (tools/breed.mjs, docs/bred.md).
+  // It looks oftener than Hard, puts up no turrets and no radar, spends less on factories and attacks from minute two, again and again.
+  spin: {
+    look: 8, hands: 1, queue: 1,
+    builders: 8, yards: 6, digs: 40, claim: 0.44, guns: 0, posts: false, savvy: true,
+    crew: 9, spend: 0.65, spark: 1.17, counts: 1,
+    tech: 39, techAt: seconds(240), lead: 1.85, masters: 1, heavy: 2, siege: 0,
+    army: 90, lean: 0.86, first: seconds(128), rest: seconds(24), force: 525, swell: 1.38, mercy: 0, match: 0, odds: 1.45, patience: seconds(180), settle: 0.42, wary: 0.74, nerve: 0.65,
+    prongs: 3, raids: 2, guard: 0.07,
+    scouts: 2, radars: 0, jammers: 0, murks: 1,
+    vents: 3, ventsAt: seconds(193), squad: 285, giants: 2, giantFrom: 55, synths: 3, skies: 1, silos: 1, jars: 1, parasols: 1, ducks: 1,
+    shy: 120, surge: 120,
+  },
 });
 
 // Temperaments, one picked for each game:
@@ -123,6 +136,17 @@ export const TEMPERS = Object.freeze([
     taste: { trooper: 0.8, chatter: 1, stovepipe: 0.7, gadfly: 0.2, anvil: 1.3, riveter: 1, slab: 1, millstone: 1, highball: 1.1, drumroll: 0.7, needle: 0.6, volley: 0.6, steeplejack: 1, carousel: 1, groundswell: 0.6 },
   },
 ]);
+
+/** And Full Spin's own, bred with its numbers. */
+const SPINS = Object.freeze([
+  {
+    key: 'anvils', raiders: 6, haste: 1, guns: 1, wheels: 0.62, finish: ['giants', 'guns', 'sunfalls'],
+    opening: ['solar', 'extractor', 'botYard', 'extractor', 'solar', 'extractor', 'solar', 'motorYard'],
+    taste: { trooper: 1.35, chatter: 0.3, stovepipe: 1.25, gadfly: 0.17, anvil: 2.9, riveter: 0.35, slab: 1, millstone: 1, highball: 1.75, drumroll: 0.6, needle: 0.65, volley: 0.16, steeplejack: 2.15, carousel: 1.15, groundswell: 0.6 },
+  },
+]);
+
+export const tempersOf = (level) => (level === 'spin' ? SPINS : TEMPERS);
 
 /**
  * What a unit is worth against another, for the same Alloy: what was left of the winner in trial

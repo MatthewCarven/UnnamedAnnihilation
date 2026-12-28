@@ -197,6 +197,11 @@
 .pick:hover span { background: rgba(62, 84, 114, 0.8); }
 .pick input:checked + span { background: rgba(28, 74, 148, 0.75); border-color: #8ab8ff; box-shadow: inset 0 -3px 0 #8ab8ff; color: #ffffff; }
 .pick input:checked + span::before { background: #ffffff; border-color: #ffffff; }
+/* No room for the lamp in a window as narrow as a phone's; the bar and the brighter words still tell. */
+@media (max-width: 470px) {
+  .pick span { padding: 0; }
+  .pick span::before { display: none; }
+}
 
 .seed label { display: block; margin-bottom: 0.3em; color: var(--quiet); }
 .seed .line { display: flex; gap: 0.4em; }
