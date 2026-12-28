@@ -11,7 +11,8 @@
 //                  simulation time in ms, fill how full the side's store is (0..1),
 //                  work whether it's busy, turn how far a wind rotor has gone round,
 //                  charge how nearly a gun is loaded (0..1), on whether a radar or
-//                  jammer has its Power (if it isn't given, it has); the rest is
+//                  jammer has its Power (if it isn't given, it has); fills how full
+//                  the stores for Alloy, Power and Isotope are, for a Vault; the rest is
 //                  what a factory is making
 //   top(g, p, a)   guns: the part that turns, drawn like a unit's `top` in the gun's
 //                  own frame (+x forward), with the same { kick, phase, hot }
@@ -30,6 +31,10 @@
 // The Radar Mast is a lattice with one dish going round on it, the Long-range Radar a round
 // railway with an antenna nearly as wide as its ground, the Jammer Tower five fins over a copper
 // spiral with static coming off it, and the Advanced Bot Yard a horseshoe with a big fan in each wing.
+// All that's about Isotope has some violet in it: the Tap is three claws on a glowing vent, the
+// Synthesizer a figure of eight with light running round it, yellow on one side and violet on the
+// other, the Vault a strongroom door with three gauges, and the Crucible a foundry six tiles across,
+// with a pot of the stuff at the head of a bay that a giant fits in.
 
 import { TILE } from '../sim/constants.js';
 import { BUILDING_DEFS } from '../sim/defs.js';
@@ -41,6 +46,7 @@ const OUTLINE = 'rgba(10,12,16,0.9)';
 const PAD = 18;                // room round a sprite for its shadow, world units
 export const POWER_COLOR = '#ffd34d';
 export const ALLOY_COLOR = '#c4d2de';
+export const ISOTOPE_COLOR = '#b77cff';
 const SWEEP_LIT = '#d6f5ff';   // a radar's lamp, and
 const STATIC = '#f4f7ff';      // what a jammer gives off, and
 const COIL_LIT = '#ffbd78';    // its copper with Power in it
@@ -1686,6 +1692,345 @@ export const BUILDING_SHAPES = {
       for (const side of [-1, 1]) for (let k = 0; k < 3; k++) g.fillRect(side < 0 ? -51 : 40, 17.7 + k * 4.2, 11, 1.4);
     },
   },
+
+  /** Isotope Tap: three claws, footed on concrete, that hold a collar down over a Rift vent. */
+  isotopeTap: {
+    shadow(s) {
+      for (const b of LEGS) s(turned(CLAW, b), 14);
+      s(disc(0, 0, 21), 17);
+    },
+    body(g, p) {
+      const glow = g.createRadialGradient(0, 0, 14, 0, 0, 46);
+      g.fillStyle = p.pad;
+      g.fill(disc(0, 0, 46));
+      glow.addColorStop(0, p.rift);
+      glow.addColorStop(0.5, 'rgba(110,60,190,0.45)');
+      glow.addColorStop(1, 'rgba(80,40,150,0)');
+      g.fillStyle = p.pit;
+      g.fill(disc(0, 0, 37));
+      g.fillStyle = glow;
+      g.fill(disc(0, 0, 37));
+      g.lineWidth = 2.2;
+      g.strokeStyle = p.padEdge;
+      g.stroke(disc(0, 0, 45));
+      g.strokeStyle = p.rift; // cracks in the ground, between the claws
+      g.lineWidth = 1.5;
+      g.lineCap = 'round';
+      g.beginPath();
+      for (let k = 0; k < 9; k++) {
+        const b = LEGS[Math.floor(k / 3)] + TAU / 6 + ((k % 3) - 1) * 0.36, c = b + ((hash2i(k, 2, 9) % 100) / 100 - 0.5) * 0.4;
+        g.moveTo(Math.cos(b) * 20, Math.sin(b) * 20);
+        g.lineTo(Math.cos(c) * 27, Math.sin(c) * 27);
+        g.lineTo(Math.cos(b) * (31 + (k % 3) * 1.6), Math.sin(b) * (31 + (k % 3) * 1.6));
+      }
+      g.stroke();
+      for (const b of LEGS) {
+        solid(g, turned(CLAW, b), p.base, { edge: 2.2, line: 1.5 });
+        g.save();
+        g.rotate(b);
+        solid(g, rect(33, -12, 11, 24, 2.5), p.dark, { edge: 1.6, line: 1.1 });
+        g.fillStyle = p.hazard;
+        g.fillRect(40, -8, 2.2, 16);
+        g.fillStyle = p.light;
+        g.fillRect(23, -4.2, 7.5, 8.4);
+        g.restore();
+      }
+      solid(g, disc(0, 0, 21), p.steel, { edge: 2.2, line: 1.4 });
+      solid(g, disc(0, 0, 16.5), p.steelDark, { edge: 1.4, line: 1 });
+      g.fillStyle = p.pit;
+      g.fill(disc(0, 0, 13));
+    },
+    live(g, p, a) {
+      const strength = g.globalAlpha, beat = a.work ? 0.82 + 0.18 * Math.sin(a.t / 420) : 0.22;
+      g.globalAlpha = strength * beat;
+      g.fillStyle = p.rift;
+      g.beginPath();
+      g.arc(0, 0, 12, 0, TAU);
+      g.fill();
+      if (a.work) { // what comes up goes round and out along the claws
+        g.lineCap = 'round';
+        g.strokeStyle = '#efe0ff';
+        g.lineWidth = 2.4;
+        g.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const b = a.t / 640 + (k / 3) * TAU;
+          g.moveTo(Math.cos(b) * 3, Math.sin(b) * 3);
+          g.quadraticCurveTo(Math.cos(b + 0.5) * 8, Math.sin(b + 0.5) * 8, Math.cos(b + 1.25) * 10, Math.sin(b + 1.25) * 10);
+        }
+        g.stroke();
+        g.fillStyle = '#efe0ff';
+        const f = (a.t / 900) % 1;
+        g.globalAlpha = strength * (1 - f);
+        g.beginPath();
+        for (const b of LEGS) {
+          const x = Math.cos(b) * (15 + 16 * f), y = Math.sin(b) * (15 + 16 * f);
+          g.moveTo(x + 2.6, y);
+          g.arc(x, y, 2.6, 0, TAU);
+        }
+        g.fill();
+      }
+      g.globalAlpha = strength * (a.work ? 1 : 0.35);
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(0, 0, 3.4, 0, TAU);
+      g.fill();
+      g.globalAlpha = strength;
+    },
+  },
+
+  /** Synthesizer: a figure of eight in a long housing. Light runs round it, yellow through the one loop and violet through the other. */
+  synthesizer: {
+    shadow(s) {
+      s(SYNTH_HULL, 15);
+    },
+    body(g, p) {
+      slab(g, p, 96, 96, 6);
+      for (const y of [-1, 1]) for (const x of [-26, 0, 26]) solid(g, rect(x - 8, y > 0 ? 31 : -43, 16, 12, 2), x ? p.steelDark : p.dark, { edge: 1.3, line: 1 }); // feet
+      solid(g, SYNTH_HULL, p.base, { edge: 2.6, line: 1.6 });
+      for (const x of [-1, 1]) {
+        solid(g, disc(x * 20.5, 0, 22), p.steelDark, { edge: 1.6, line: 1 });
+        g.lineWidth = 7;
+        g.strokeStyle = p.pit;
+        g.stroke(disc(x * 17.5, 0, 14));
+      }
+      for (const x of [-1, 1]) {
+        solid(g, disc(x * 17.5, 0, 7.5), x < 0 ? p.steel : p.dark, { edge: 1.4, line: 0.9 });
+        g.fillStyle = x < 0 ? POWER_COLOR : p.rift;
+        g.fill(disc(x * 17.5, 0, 3.6));
+        for (let k = 0; k < 3; k++) { // clamps round the outside of each loop
+          g.save();
+          g.translate(x * 17.5, 0);
+          g.rotate((x < 0 ? Math.PI : 0) + (k - 1) * 0.95);
+          solid(g, rect(9.4, -3.4, 13, 6.8, 1.4), k === 1 ? p.light : p.steel, { edge: 1.1, line: 0.9 });
+          g.restore();
+        }
+      }
+      for (const y of [-1, 1]) solid(g, rect(-7, y > 0 ? 20 : -30, 14, 10, 1.5), p.iron, { edge: 1, line: 0.8, lit: 0.16 });
+    },
+    live(g, p, a) {
+      if (!a.work) return;
+      const strength = g.globalAlpha;
+      for (let k = 0; k < 10; k++) {
+        const f = (a.t / 1900 + k / 10) % 1, left = f < 0.5, b = left ? f * 2 * TAU : Math.PI - (f - 0.5) * 2 * TAU; // out of the middle, round, and back to it
+        const x = (left ? -17.5 : 17.5) + Math.cos(b) * 14, y = Math.sin(b) * 14, far = Math.abs(x) / 31.5;
+        if (far > 0.55 && Math.abs(y) < 13 && Math.abs(Math.sin(b)) < 0.93) continue; // under a clamp
+        g.globalAlpha = strength * 0.9;
+        g.fillStyle = left ? POWER_COLOR : p.rift;
+        g.beginPath();
+        g.arc(x, y, 3.1, 0, TAU);
+        g.fill();
+        g.fillStyle = '#ffffff';
+        g.beginPath();
+        g.arc(x, y, 1.3, 0, TAU);
+        g.fill();
+      }
+      g.globalAlpha = strength;
+    },
+  },
+
+  /** Vault: a strongroom from above, its door in the roof, and round the door three gauges for what's in store: Alloy, Power and Isotope. */
+  vault: {
+    shadow(s) {
+      s(cut(44, 13), 13);
+    },
+    body(g, p) {
+      slab(g, p, 96, 96, 4);
+      solid(g, cut(44, 13), p.base, { edge: 3, line: 1.7 });
+      solid(g, cut(37, 11), p.dark, { edge: 1.8, line: 1 });
+      for (let k = 0; k < 4; k++) { // bolts at the corners
+        g.save();
+        g.rotate((k * Math.PI) / 2);
+        solid(g, poly(39, -26, 39, -13, 32, -10, 32, -26), p.steel, { edge: 1, line: 0.8 });
+        solid(g, poly(39, 26, 39, 13, 32, 10, 32, 26), p.steel, { edge: 1, line: 0.8 });
+        g.restore();
+      }
+      solid(g, disc(0, 0, 30), p.steelDark, { edge: 1.8, line: 1.2 });
+      g.lineCap = 'butt';
+      g.lineWidth = 5.6;
+      g.strokeStyle = p.pit;
+      for (const b of LEGS) {
+        g.beginPath();
+        g.arc(0, 0, 25.2, b - 0.86, b + 0.86);
+        g.stroke();
+      }
+      solid(g, disc(0, 0, 20.5), p.steel, { edge: 2, line: 1.2 });
+      solid(g, disc(0, 0, 15), p.steelLight, { edge: 1.2, line: 0.8 });
+      g.lineCap = 'round';
+      for (const [width, colour] of [[4.6, OUTLINE], [2.8, p.base]]) { // the wheel that opens it
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        for (let k = 0; k < 5; k++) {
+          const b = (k / 5) * TAU - 0.3;
+          g.moveTo(0, 0);
+          g.lineTo(Math.cos(b) * 10.5, Math.sin(b) * 10.5);
+        }
+        g.stroke();
+      }
+      solid(g, disc(0, 0, 4.4), p.light, { edge: 1, line: 0.9 });
+    },
+    live(g, p, a) {
+      g.lineCap = 'butt';
+      g.lineWidth = 3.6;
+      LEGS.forEach((b, k) => {
+        const f = Math.max(0, Math.min(1, a.fills?.[k] ?? a.fill));
+        if (f < 0.01) return;
+        g.strokeStyle = [ALLOY_COLOR, POWER_COLOR, ISOTOPE_COLOR][k];
+        g.beginPath();
+        g.arc(0, 0, 25.2, b - 0.8, b - 0.8 + 1.6 * f);
+        g.stroke();
+      });
+    },
+  },
+
+  /** Crucible: two halls and a head, round a bay that opens south. In the head stands the pot, and four arms reach into the bay from the sides. */
+  crucible: {
+    shadow(s) {
+      s(CRUCIBLE_ROOF, 24);
+    },
+    body(g, p) {
+      slab(g, p, 192, 160, 6);
+      g.fillStyle = p.floor;
+      g.fillRect(-43, -46, 86, 125);
+      g.fillStyle = 'rgba(255,255,255,0.05)';
+      for (let k = 0; k < 4; k++) g.fillRect(-43, 46 + k * 8, 86, 33 - k * 8);
+      g.save();
+      g.beginPath();
+      g.rect(-41, 22, 6, 57);
+      g.rect(35, 22, 6, 57);
+      g.clip();
+      g.fillStyle = p.hazard;
+      for (let y = 10; y < 92; y += 12) {
+        g.fill(poly(-42, y + 8, -34, y, -34, y + 6, -42, y + 14));
+        g.fill(poly(42, y + 8, 34, y, 34, y + 6, 42, y + 14));
+      }
+      g.restore();
+      g.strokeStyle = 'rgba(255,255,255,0.16)';
+      g.lineWidth = 4;
+      g.lineJoin = 'miter';
+      for (const y of [52, 65]) {
+        g.beginPath();
+        g.moveTo(-16, y);
+        g.lineTo(0, y + 10);
+        g.lineTo(16, y);
+        g.stroke();
+      }
+      g.save();
+      g.translate(0, 12);
+      solid(g, cut(33, 11), p.iron, { edge: 1.8, line: 1.4, lit: 0.14 }); // the bed a giant is put together on
+      g.lineWidth = 2;
+      g.strokeStyle = p.steelDark;
+      g.stroke(cut(26, 9));
+      g.restore();
+
+      solid(g, CRUCIBLE_ROOF, p.dark, { edge: 3.2, line: 2 });
+      for (const x of [-1, 1]) {
+        solid(g, poly(x * 78, -73, x * 30, -73, x * 26, -60, x * 44, -36, x * 46, -30, x * 89, -30, x * 89, -62), p.base, { edge: 2.2, line: 1 });
+        solid(g, rect(x < 0 ? -84 : 52, -66, 32, 9, 1.5), p.iron, { edge: 0.9, line: 0.8, lit: 0.14 }); // skylights
+        // Down each hall: two tanks of Isotope between plates, then the tower at the door.
+        for (let k = 0; k < 2; k++) {
+          const y = -25 + k * 41;
+          solid(g, rect(x < 0 ? -90 : 46, y, 44, 38, 3), k ? p.steelDark : p.base, { edge: 2, line: 1 });
+          solid(g, disc(x * 68, y + 19, 14.5), p.steel, { edge: 1.8, line: 1.1 });
+          g.fillStyle = p.pit;
+          g.fill(disc(x * 68, y + 19, 10.5));
+        }
+        solid(g, rect(x < 0 ? -90 : 46, 57, 44, 19, 3), p.dark, { edge: 2, line: 1.1 });
+        solid(g, rect(x < 0 ? -54 : 43, 58, 11, 18, 1.5), p.light, { edge: 1.4, line: 1 }); // door posts
+        g.fillStyle = p.hazard;
+        g.fillRect(x < 0 ? -84 : 60, 64, 24, 4);
+      }
+      solid(g, disc(0, -48, 28), p.base, { edge: 2.6, line: 1.7 }); // the pot, on its ring
+      solid(g, disc(0, -48, 22.5), p.steelDark, { edge: 1.8, line: 1.1 });
+      g.fillStyle = p.pit;
+      g.fill(disc(0, -48, 18));
+      solid(g, poly(-7, -27, 7, -27, 4.5, -15, -4.5, -15), p.steel, { edge: 1.2, line: 1 }); // its spout
+      for (const x of [-1, 1]) solid(g, rect(x * 27 - 5, -54, 10, 12, 2), p.steel, { edge: 1.4, line: 1 }); // the trunnions it tips on
+    },
+    live(g, p, a) {
+      const busy = a.unit && a.work, strength = g.globalAlpha, beat = 0.85 + 0.15 * Math.sin(a.t / 330);
+      for (const x of [-68, 68]) for (const y of [-6, 35]) { // the tanks
+        g.globalAlpha = strength * (busy ? 0.55 + 0.35 * Math.sin(a.t / 500 + y) : 0.4);
+        g.fillStyle = p.rift;
+        g.beginPath();
+        g.arc(x, y, 8.8, 0, TAU);
+        g.fill();
+      }
+      g.globalAlpha = strength * (busy ? beat : 0.45); // what's in the pot
+      g.fillStyle = p.rift;
+      g.beginPath();
+      g.arc(0, -48, 17, 0, TAU);
+      g.fill();
+      g.fillStyle = '#f3e6ff';
+      g.beginPath();
+      if (busy) for (let k = 0; k < 3; k++) {
+        const b = a.t / 800 + (k / 3) * TAU, x = Math.cos(b) * 7, y = -48 + Math.sin(b) * 7;
+        g.moveTo(x + 5, y);
+        g.arc(x, y, 5, 0, TAU);
+      } else g.arc(0, -48, 6, 0, TAU);
+      g.fill();
+      if (busy) { // and it runs out of the spout
+        g.lineCap = 'round';
+        for (const [width, colour] of [[6, p.rift], [2.4, '#ffffff']]) {
+          g.lineWidth = width + Math.sin(a.t / 70);
+          g.strokeStyle = colour;
+          g.beginPath();
+          g.moveTo(0, -30);
+          g.lineTo(0, -9);
+          g.stroke();
+        }
+      }
+      g.globalAlpha = strength;
+      if (a.unit) {
+        const shape = UNIT_SHAPES[a.unit];
+        g.save();
+        g.translate(0, 12);
+        g.rotate(Math.PI / 2);
+        g.globalAlpha = strength * (0.35 + 0.65 * a.progress);
+        shape.hull(g, a.radius, p);
+        if (a.progress > 0.35) shape.top(g, a.radius, p, AT_REST);
+        g.restore();
+      }
+      // The arms, each working a spot of its own.
+      const tips = [];
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      for (const [width, colour] of [[7, OUTLINE], [4.6, p.hazard]]) {
+        g.lineWidth = width;
+        g.strokeStyle = colour;
+        g.beginPath();
+        CRUCIBLE_ARMS.forEach(([x, y], k) => {
+          const reach = busy ? 0.72 + 0.28 * Math.sin(a.t / (610 + 90 * k) + k * 2) : 0.2, side = Math.sign(x), tx = x - side * (8 + 24 * reach), ty = y + (busy ? 11 * Math.sin(a.t / (470 + 70 * k) + k) : 0);
+          g.moveTo(x, y);
+          g.lineTo(x - side * (4 + 10 * reach), y + (y < 10 ? 13 : -13) * (1.1 - reach * 0.6));
+          g.lineTo(tx, ty);
+          if (width < 6) tips.push(tx, ty);
+        });
+        g.stroke();
+      }
+      g.fillStyle = p.light;
+      g.beginPath();
+      for (const [x, y] of CRUCIBLE_ARMS) {
+        g.moveTo(x + 5, y);
+        g.arc(x, y, 5, 0, TAU);
+      }
+      g.fill();
+      g.lineWidth = 1.2;
+      g.strokeStyle = OUTLINE;
+      g.stroke();
+      if (!busy) return;
+      g.fillStyle = `rgba(243,230,255,${0.55 + 0.45 * Math.sin(a.t / 31)})`;
+      g.beginPath();
+      for (let k = 0; k < tips.length; k += 2) {
+        g.moveTo(tips[k] + 3.2, tips[k + 1]);
+        g.arc(tips[k], tips[k + 1], 3.2, 0, TAU);
+      }
+      g.fill();
+      g.fillStyle = `rgba(214,176,255,${0.5 + 0.2 * Math.sin(a.t / 260)})`; // lit skylights
+      g.fillRect(-82, -64, 28, 5);
+      g.fillRect(54, -64, 28, 5);
+    },
+  },
 };
 
 /** What the two big guns stand on: a ring of armour with a toothed track in it, on four outriggers. */
@@ -1817,6 +2162,24 @@ const HEAVY_ROOF = poly(-66, -61, 66, -61, 77, -50, 77, 61, 34, 61, 34, -47, -34
 
 /** The Advanced Bot Yard's: a horseshoe with its shoulders cut away. */
 const ADVANCED_ROOF = poly(-55, -45, 55, -45, 77, -25, 77, 44, 33, 44, 33, -15, 26, -22, -26, -22, -33, -15, -33, 44, -77, 44, -77, -25);
+
+/** One of the Isotope Tap's claws, pointing along +x. */
+const CLAW = poly(45, -13, 45, 13, 31, 14, 19, 8.5, 12, 8.5, 12, -8.5, 19, -8.5, 31, -14);
+/** The Synthesizer's housing: two round ends and a waist. */
+const SYNTH_HULL = (() => {
+  const p = new Path2D();
+  p.moveTo(-6, -29);
+  p.arc(-20, 0, 25.5, -1.05, 1.05, true);
+  p.lineTo(-6, 29);
+  p.lineTo(6, 29);
+  p.arc(20, 0, 25.5, Math.PI - 1.05, Math.PI + 1.05, true);
+  p.lineTo(6, -29);
+  p.closePath();
+  return p;
+})();
+/** The Crucible's roof, and where its arms are bolted on, either side of the bay. */
+const CRUCIBLE_ROOF = poly(-80, -77, 80, -77, 93, -64, 93, 77, 42, 77, 42, -32, 28, -46, -28, -46, -42, -32, -42, 77, -93, 77, -93, -64);
+const CRUCIBLE_ARMS = [[-45, -8], [45, -8], [-45, 34], [45, 34]];
 
 const YARD_ROOF = poly(-52, -45, 52, -45, 61, -36, 61, 44, 26, 44, 26, -13, -26, -13, -26, 44, -61, 44, -61, -36);
 
@@ -1978,7 +2341,7 @@ export function buildingPicture(type, p, w, h, px) {
 export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
   const least = { battery: 6, barricade: 4.5, botYard: 10, motorYard: 11, geo: 9.5, pulseTower: 10.5, spinnerPost: 10.5,
     deepExtractor: 9.5, fusionPlant: 11.5, heavyYard: 12.5, limelight: 12.5, turnstile: 12.5, longreach: 16, downpour: 16,
-    radarMast: 9.5, longRadar: 12.5, jammerTower: 11, advancedYard: 11 }[type] ?? 8.5;
+    radarMast: 9.5, longRadar: 12.5, jammerTower: 11, advancedYard: 11, isotopeTap: 11.5, synthesizer: 11.5, vault: 11.5, crucible: 15 }[type] ?? 8.5;
   const grow = Math.max(1, (least * s) / h);
   const W = w * grow, H = h * grow, L = x - W / 2, T = y - H / 2;
   const dot = (r, colour, dy = 0) => {
@@ -1999,7 +2362,7 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
   g.strokeStyle = OUTLINE;
   g.lineWidth = 1.3 * s;
   g.beginPath();
-  if (type === 'silo' || type === 'wind') g.arc(x, y, W / 2, 0, TAU);
+  if (type === 'silo' || type === 'wind' || type === 'isotopeTap') g.arc(x, y, W / 2, 0, TAU);
   else if (BUILDING_DEFS[type].weapon) { // guns are diamonds
     g.moveTo(x, T);
     g.lineTo(L + W, y);
@@ -2124,6 +2487,28 @@ export function drawBuildingIcon(g, type, x, y, w, h, s, p) {
     case 'advancedYard':
       g.fillStyle = '#ffffff';
       g.fillRect(x - W * 0.24, T + H * 0.17, W * 0.48, H * 0.17);
+      break;
+    case 'isotopeTap': // violet for what's about Isotope
+      dot(W * 0.36, '#10141a');
+      dot(W * 0.27, ISOTOPE_COLOR);
+      dot(W * 0.11, '#ffffff');
+      break;
+    case 'synthesizer': // Power in, Isotope out
+      g.fillStyle = POWER_COLOR;
+      g.fillRect(L + W * 0.14, T + H * 0.26, W * 0.33, H * 0.48);
+      g.fillStyle = ISOTOPE_COLOR;
+      g.fillRect(L + W * 0.53, T + H * 0.26, W * 0.33, H * 0.48);
+      break;
+    case 'vault': // a store, with something of each in it
+      [ALLOY_COLOR, POWER_COLOR, ISOTOPE_COLOR].forEach((colour, k) => {
+        g.fillStyle = colour;
+        g.fillRect(L + W * 0.18, T + H * (0.18 + 0.24 * k), W * 0.64, H * 0.17);
+      });
+      break;
+    case 'crucible':
+      g.fillStyle = '#10141a';
+      g.fillRect(x - W * 0.2, y - H * 0.1, W * 0.4, H * 0.6);
+      dot(W * 0.15, ISOTOPE_COLOR, -H * 0.2);
       break;
   }
 }

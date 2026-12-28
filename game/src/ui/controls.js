@@ -7,6 +7,7 @@ const HOW = [
   ['To win', 'Destroy their Prime. Lose yours, and you have lost.'],
   ['To build', 'Extractors on deposits dig Alloy. Solar Arrays, Wind Turbines and Geothermal Taps make Power. Everything you make uses both, bit by bit, and slows down when either runs short.'],
   ['To see, with fog', 'Where none of yours can see is dark, and hills are in the way. A Radar Mast marks whoever is near it, but not who they are. Artillery shoots at marks too, but less well.'],
+  ['To make giants', 'They take Isotope as well. Units of yours alone beside a violet Rift vent for 10 seconds take it, and it pays you from then on, until the enemy takes it back. An Isotope Tap on it pays five times as much. Then an Advanced Builder can put up a Crucible.'],
   ['To build well', 'Buildings that touch help each other. Pick one to place, and lines show what it would do there.'],
 ];
 
@@ -29,7 +30,7 @@ const KEYS = [
   ]],
   ['Build', [
     ['1 to 9, 0, B, T', 'With a builder or a factory selected: what to make'],
-    ['Tab', 'With an Advanced Builder: tech level 1 or 2'],
+    ['Tab', 'With an Advanced Builder: tech level 1, 2, or Isotope'],
     ['Shift+click', 'Place several, one after another'],
     ['Drag', 'Barricades, in a line'],
     ['Right-click', 'With a factory selected: where its units gather'],

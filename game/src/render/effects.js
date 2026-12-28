@@ -10,7 +10,7 @@
 // into one path per colour. That keeps hundreds of shots to a few dozen calls.
 
 import { TAU, TICK_MS, TILE } from '../sim/constants.js';
-import { BUILDING_DEFS, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
+import { BUILDING_DEFS, GIANT, RIFT, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
 import { groundZ } from '../sim/map.js';
 import { hash2i } from '../sim/rng.js';
 import { TASK_COLORS, soundness } from './bases.js';
@@ -22,6 +22,8 @@ const MAX_SCORCH = 260;
 const SCORCH_MS = 75000;
 const FROM_FOG = 300;         // a beam out of the dark is drawn from no nearer than this
 const WRECK_SMOKE_MS = 14000;
+const PACE = 92;              // world units a giant covers with a step of each foot
+const VIOLET = '201,160,255'; // light with Isotope in it
 
 const sprites = {};
 
@@ -60,6 +62,7 @@ function makeSprites() {
   sprites.fire = soft([[0, 'rgba(255,240,190,1)'], [0.35, 'rgba(255,165,60,0.95)'], [0.7, 'rgba(205,70,20,0.55)'], [1, 'rgba(120,30,10,0)']]);
   sprites.surge = soft([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(205,255,236,0.95)'], [0.6, 'rgba(60,225,175,0.45)'], [1, 'rgba(20,160,130,0)']]);
   sprites.pulse = soft([[0, 'rgba(255,255,255,1)'], [0.22, 'rgba(255,250,214,0.95)'], [0.55, 'rgba(255,222,110,0.4)'], [1, 'rgba(255,205,70,0)']]);
+  sprites.rift = soft([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(235,215,255,0.95)'], [0.6, 'rgba(160,95,255,0.45)'], [1, 'rgba(110,50,220,0)']]);
   sprites.smoke = [1, 2, 3].map((s) => blotch(s, '46,44,43', 7, 14, 17));
   sprites.haze = [11, 12, 13].map((s) => blotch(s, '150,144,138', 13, 14, 17)); // from damaged buildings: pale, to show against dark roofs
   sprites.dust = [4, 5].map((s) => blotch(s, '176,154,118', 6, 13, 16));
@@ -104,6 +107,9 @@ export class Effects {
     this.beams = new Map(); // a Limelight's shot -> where it left the gun: it's drawn as a beam from there
     this.kick = new Map();  // unit id -> time of its last shot
     this.phase = new Map(); // rotary gun's id -> { a, prev }: how far its barrels have turned
+    this.arm = new Map();   // giant's id -> which arm fired last, -1 the left or 1 the right
+    this.walk = new Map();  // giant's id -> { a, prev, x, y }: how far it has walked, in radians, a full turn being a step with each foot
+    this.footfalls = [];    // where one has put a foot down on the last tick: { x, y }
     this.wind = { a: 0, prev: 0 }; // how far every wind rotor has turned: they share one wind
     this.n = 0;
   }
@@ -122,7 +128,8 @@ export class Effects {
     const now = (world.tick - 1) * TICK_MS;
     this.landing = [];
     for (const e of world.events) {
-      if (e.type === 'shot') this.shot(e, now);
+      if (e.type === 'shot') this.shot(e, now, world);
+      else if (e.type === 'taken') this.taken(e, now);
       else if (e.type === 'hit') {
         const from = this.beams.get(e.shot) ?? (WEAPONS[e.weapon].look === 'lance' ? outOfFog(e, e.px, e.py) : undefined);
         this.landing.push(from ? { ...e, from } : e);
@@ -147,6 +154,8 @@ export class Effects {
       const up = Math.max(0, p.z - groundZ(world.map, p.x, p.y) - FLAT_Z) * LIFT;
       this.add('smoke', p.x, p.y - up, now + TICK_MS, 700, 7, { fade: 0.4 });
     }
+    this.footfalls = [];
+    for (const u of world.entities) if (UNIT_DEFS[u.type].radius > GIANT) this.stride(u, now);
     // Barrels turn with the spin; the angle is ours alone.
     for (const u of world.entities) this.roll(u, UNIT_DEFS[u.type].weapon);
     for (const b of world.buildings) if (b.built >= 1) this.roll(b, BUILDING_DEFS[b.type].weapon);
@@ -154,7 +163,7 @@ export class Effects {
     this.wind.a += Math.min(0.42, 0.018 * (world.wind ?? 0)); // radians a tick, short of where three vanes seem to run backwards
     if (world.tick % 100 === 0) {
       for (const id of this.phase.keys()) if (!world.byId.has(id)) this.phase.delete(id);
-      for (const id of this.kick.keys()) if (!world.byId.has(id)) this.kick.delete(id);
+      for (const list of [this.kick, this.arm, this.walk]) for (const id of list.keys()) if (!world.byId.has(id)) list.delete(id);
       for (const id of this.beams.keys()) if (!world.shots.some((p) => p.id === id)) this.beams.delete(id); // they came down in the dark
     }
     if (this.bits.length > 64 && world.tick % 10 === 0) this.bits = this.bits.filter((b) => now - b.t < b.life);
@@ -174,15 +183,43 @@ export class Effects {
     }
   }
 
-  shot(e, now) {
+  /** Walk a giant on by a tick's worth, turning on the spot included, and put a foot down when it's time. */
+  stride(u, now) {
+    let s = this.walk.get(u.id);
+    if (!s) this.walk.set(u.id, (s = { a: 0, prev: 0, x: u.x, y: u.y }));
+    const { radius } = UNIT_DEFS[u.type], turned = Math.abs(((u.angle - u.prevAngle + 98304) & 65535) - 32768) * (TAU / 65536);
+    s.prev = s.a;
+    s.a += ((Math.hypot(u.x - s.x, u.y - s.y) + turned * radius * 0.6) / PACE) * TAU;
+    s.x = u.x;
+    s.y = u.y;
+    const step = Math.floor(s.a / Math.PI - 0.5); // the foot is as far forward as it goes
+    if (step === Math.floor(s.prev / Math.PI - 0.5)) return;
+    const side = step % 2 ? -1 : 1, b = (u.angle * TAU) / 65536, c = Math.cos(b), q = Math.sin(b), ahead = 0.4 * radius, out = side * 0.5 * radius;
+    const x = u.x + c * ahead - q * out, y = u.y + q * ahead + c * out, seed = this.n;
+    this.footfalls.push({ x, y });
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * TAU + rand(seed, 1), v = 18 + 14 * rand(seed, k + 3);
+      this.add('dust', x + Math.cos(a) * 12, y + Math.sin(a) * 8, now, 620 + 240 * rand(seed, k + 9), 11, { vx: Math.cos(a) * v, vy: Math.sin(a) * v - 4, fade: 0.5 });
+    }
+  }
+
+  /** A Rift vent changes hands: light runs out to the edge of its circle. */
+  taken(e, now) {
+    this.add('rift', e.x, e.y, now, 700, 95);
+    this.add('ring', e.x, e.y, now, 900, RIFT.radius, { colour: VIOLET, width: 7 });
+    this.add('ring', e.x, e.y, now + 160, 900, RIFT.radius * 0.7, { colour: '255,255,255', width: 3 });
+  }
+
+  shot(e, now, world) {
     const wp = WEAPONS[e.weapon];
     this.kick.set(e.id, now);
-    const v = Math.sqrt(e.vx * e.vx + e.vy * e.vy) || 1, dx = e.vx / v, dy = e.vy / v;
-    const big = { bullet: 7 + (wp.damage > 12 ? 4 : 0), shell: wp.damage > 80 ? 20 : 13, mortar: 20, rocket: 11, missile: 15, surge: 34, pulse: 15, lance: 22, siege: wp.rotary ? 34 : 62 }[wp.look] ?? 9;
+    const v = Math.sqrt(e.vx * e.vx + e.vy * e.vy) || 1, dx = e.vx / v, dy = e.vy / v, by = wp.arms ? world.byId.get(e.id) : null;
+    if (by) this.arm.set(e.id, (e.y - by.y) * dx - (e.x - by.x) * dy > 0 ? 1 : -1);
+    const big = { bullet: wp.damage > 40 ? 17 : 7 + (wp.damage > 12 ? 4 : 0), shell: wp.damage > 300 ? 36 : wp.damage > 80 ? 20 : 13, mortar: 20, rocket: 11, missile: 15, surge: 34, pulse: 15, lance: 22, siege: wp.rotary ? 34 : 62 }[wp.look] ?? 9;
     const kind = { surge: 'surge', pulse: 'pulse', lance: 'pulse' }[wp.look] ?? 'flash';
     this.add(kind, e.x + dx * big * 0.3, e.y + dy * big * 0.3, now, { surge: 260, pulse: 130, lance: 200, siege: 170 }[wp.look] ?? 75, big, { dx, dy });
     if (wp.look === 'lance') this.beams.set(e.shot, { x: e.x, y: e.y });
-    if (wp.look === 'siege') this.blast(e, dx, dy, now, wp.rotary ? 0.45 : 1);
+    if (wp.look === 'siege' || wp.damage > 300) this.blast(e, dx, dy, now, wp.rotary || wp.look !== 'siege' ? 0.45 : 1);
     if (wp.look === 'mortar' || wp.look === 'rocket' || wp.look === 'missile') {
       const back = wp.look === 'mortar' ? 1 : -1; // rockets blow out behind
       for (let k = 0; k < 3; k++) {
@@ -237,6 +274,14 @@ export class Effects {
       if (e.what === 'ground') this.mark(x, y, 8, at);
       return;
     }
+    if (wp.splash && wp.look === 'bullet') { // a round that bursts, a dozen of them a second: a puff each
+      this.add('flash', x, y, at, 70, wp.splash * 0.4, { dx: 0, dy: 0 });
+      this.add('fire', x, y, at, 200, wp.splash * 0.42);
+      for (let k = 0; k < 2; k++) this.add('spark', x, y, at, 170 + 130 * rand(seed, k), 0, { ang: rand(seed, k + 9) * TAU, speed: 70 + 80 * rand(seed, k + 5), colour: 0 });
+      if (seed % 3 === 0) this.add('smoke', x, y, at + 40, 600 + 400 * rand(seed, 3), wp.splash * 0.5, { vx: 14 * (rand(seed, 4) - 0.5), vy: -12, fade: 0.5 });
+      if (e.what === 'ground') this.mark(x, y, 8, at);
+      return;
+    }
     if (wp.splash) {
       const s = wp.splash;
       this.boom(x, y, at, s * 0.95);
@@ -279,12 +324,12 @@ export class Effects {
       this.mark(e.x, e.y, r * 1.7, at);
       return;
     }
-    // The Prime: a white heart, a rolling ring as wide as the blast, fire in waves.
-    const R = d.blast.splash, seed = this.n;
-    this.add('surge', e.x, e.y, at, 900, R * 0.95);
+    // The Prime: a white heart, a rolling ring as wide as the blast, fire in waves. A giant the same, in violet.
+    const R = d.blast.splash, seed = this.n, giant = r > GIANT;
+    this.add(giant ? 'rift' : 'surge', e.x, e.y, at, 900, R * 0.95);
     this.add('flash', e.x, e.y, at, 420, R * 1.1, { dx: 0, dy: 0 });
     this.add('ring', e.x, e.y, at, 900, R, { colour: '255,236,196', width: 12 });
-    this.add('ring', e.x, e.y, at + 140, 1000, R * 0.8, { colour: '255,150,70', width: 7 });
+    this.add('ring', e.x, e.y, at + 140, 1000, R * 0.8, { colour: giant ? VIOLET : '255,150,70', width: 7 });
     for (let k = 0; k < 14; k++) {
       const a = rand(seed, k) * TAU, dist = R * 0.75 * Math.sqrt(rand(seed, k + 20));
       this.boom(e.x + Math.cos(a) * dist, e.y + Math.sin(a) * dist, at + 90 + dist * 2.2, 34 + 40 * rand(seed, k + 40));
@@ -394,6 +439,12 @@ export class Effects {
   barrelPhase(id, alpha) {
     const p = this.phase.get(id);
     return p ? p.prev + (p.a - p.prev) * alpha : 0;
+  }
+
+  /** How far a giant has walked, in radians: see `legs` in units.js. */
+  strideOf(id, alpha) {
+    const s = this.walk.get(id);
+    return s ? s.prev + (s.a - s.prev) * alpha : 0.7;
   }
 
   /** How far round a Wind Turbine's rotor is, each a little out of step with the next. */

@@ -36,8 +36,9 @@ const flush = (w) => {
 function techChecks(check) {
   for (const type of ['prime', 'builderBot', 'builderRover', ...ADVANCED]) {
     for (const building of BUILDING_TYPES) {
-      const w = arena(madeMap(64, () => 60, { deposits: [spot(41, 41, { richness: 1 })], vents: [spot(49, 41)] }));
-      const def = BUILDING_DEFS[building], tx = def.on === 'deposit' ? 40 : def.on === 'vent' ? 48 : 30, u = w.spawnUnit(type, 0, tx * TILE, 38 * TILE);
+      const w = arena(madeMap(64, () => 60, { deposits: [spot(41, 41, { richness: 1 })], vents: [spot(49, 41)], rifts: [spot(56, 41)] }));
+      const def = BUILDING_DEFS[building], tx = { deposit: 40, vent: 48, rift: 55 }[def.on] ?? 30, u = w.spawnUnit(type, 0, tx * TILE, 38 * TILE);
+      w.rifts.list[0].holder = 0;
       w.submit({ type: 'build', team: 0, ids: [u.id], building, tx, ty: 41 });
       run(w, 1);
       const may = def.tier === 1 || ADVANCED.includes(type);

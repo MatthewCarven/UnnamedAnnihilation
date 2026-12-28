@@ -639,6 +639,7 @@ function repairChecks(check) {
       const had = (key) => (poor ? (need[key] / (want * TICK_RATE)) * 0.4 : 1000);
       const stock = () => {
         for (const key of ['alloy', 'power']) e[key] = had(key);
+        e.isotope = e.isotopeMax; // no room for any more: a Synthesizer would take Power, too
         e.blackout = 100; // a radar or a jammer would draw Power too
       };
       o.hp = def.hp / 2;

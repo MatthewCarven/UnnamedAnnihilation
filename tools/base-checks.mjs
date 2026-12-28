@@ -42,7 +42,7 @@ export function baseChecks(check) {
 
 // --- What things cost, how long they take, and what a stall does. ---
 function economyChecks(check) {
-  const DIG = madeMap(64, () => 60, { deposits: [spot(41, 41, { richness: 1.3 })], vents: [spot(49, 41)] });
+  const DIG = madeMap(64, () => 60, { deposits: [spot(41, 41, { richness: 1.3 })], vents: [spot(49, 41)], rifts: [spot(57, 41)] });
   // One of each building, put up by a Prime, or by an Advanced Builder Bot if that's too much for it (the
   // Prime lives on then, for its trickle): paid for to the last unit, however little there is to pay with.
   // With plenty, the stock is topped up as it goes: some cost more than a side can hold.
@@ -51,7 +51,8 @@ function economyChecks(check) {
     const def = BUILDING_DEFS[type];
     for (const start of [900, 0]) {
       const w = arena(DIG), e = w.econ[0];
-      const at = def.on === 'deposit' ? 40 : def.on === 'vent' ? 48 : 32;
+      w.rifts.list[0].holder = def.on === 'rift' ? 0 : -1;
+      const at = { deposit: 40, vent: 48, rift: 56 }[def.on] ?? 32;
       const ty = def.on ? 40 : at;
       const prime = w.spawnUnit('prime', 0, at * TILE - 120, ty * TILE);
       const p = def.tier > 1 ? w.spawnUnit('advancedBot', 0, at * TILE - 120, ty * TILE + 60) : prime;
@@ -155,19 +156,23 @@ function economyChecks(check) {
 function mayPlace(w, type, tx, ty) {
   const { map } = w, def = BUILDING_DEFS[type];
   const at = (x, y) => w.buildings.some((b) => x >= b.tx && y >= b.ty && x < b.tx + b.w && y < b.ty + b.h);
-  const DOORS = { botYard: 3, motorYard: 4, heavyYard: 4, advancedYard: 3 }; // factories, and how many rows down their exit strip starts: as wide as they are, 2 deep
-  const strip = (x, y) => w.buildings.some((b) => DOORS[b.type] && x >= b.tx && x < b.tx + b.w && y >= b.ty + DOORS[b.type] && y < b.ty + DOORS[b.type] + 2);
+  // Factories, and how many rows down their exit strip starts: as wide as they are, 2 deep, or 3 for giants.
+  const DOORS = { botYard: 3, motorYard: 4, heavyYard: 4, advancedYard: 3, crucible: 5 }, deep = (t) => (t === 'crucible' ? 3 : 2);
+  const strip = (x, y) => w.buildings.some((b) => DOORS[b.type] && x >= b.tx && x < b.tx + b.w && y >= b.ty + DOORS[b.type] && y < b.ty + DOORS[b.type] + deep(b.type));
   if (type === 'deepExtractor') { // in the place of one of its own side's Extractors, or anywhere one could go
     return w.buildings.some((b) => b.type === 'extractor' && b.team === 0 && b.tx === tx && b.ty === ty && b.built === 1) || mayPlace(w, 'extractor', tx, ty);
   }
   const on = (list, x, y) => list.some((p) => Math.abs(p.tx - x) < 1 && Math.abs(p.ty - y) < 1);
-  let dug = false;
+  let dug = false, vented = 0;
   for (let y = ty; y < ty + def.h; y++) {
     for (let x = tx; x < tx + def.w; x++) {
       if (x < 0 || y < 0 || x >= map.W || y >= map.H) return false;
       const i = y * map.W + x;
       if (map.heights[i] < SEA_LEVEL || map.slope[i] > 0.35 || at(x, y) || strip(x, y)) return false;
-      if (on(map.rifts, x, y)) return false;
+      if (on(map.rifts, x, y)) {
+        if (type !== 'isotopeTap') return false;
+        vented++;
+      }
       for (const [list, only] of [[map.deposits, 'extractor'], [map.vents, 'geo']]) {
         if (!on(list, x, y)) continue;
         if (type !== only) return false;
@@ -176,8 +181,10 @@ function mayPlace(w, type, tx, ty) {
     }
   }
   if ((type === 'extractor' || type === 'geo') && !dug) return false;
+  // The Rift vent in the middle takes four tiles, and those on either side of it one each. The Tap has to have all of it, and the vent be its side's.
+  if (type === 'isotopeTap' && !w.rifts.list.some((r) => r.holder === 0 && r.x > tx * TILE && r.x < (tx + 3) * TILE && r.y > ty * TILE && r.y < (ty + 3) * TILE && vented === (Number.isInteger(r.place.tx) ? 1 : 4))) return false;
   if (DOORS[type]) {
-    for (let y = ty + DOORS[type]; y < ty + DOORS[type] + 2; y++) {
+    for (let y = ty + DOORS[type]; y < ty + DOORS[type] + deep(type); y++) {
       for (let x = tx; x < tx + def.w; x++) {
         if (y >= map.H || x >= map.W || at(x, y) || map.heights[y * map.W + x] < SEA_LEVEL || map.slope[y * map.W + x] > 0.6) return false;
       }
@@ -240,6 +247,7 @@ function placingChecks(check) {
   let looked = 0, allowed = 0, wrong = 0;
   for (const seed of [3, 42]) {
     const g = new World({ seed, size: MAP_SIZES.small, bases: [0, 1] });
+    g.rifts.list.forEach((r, k) => (r.holder = k === 1 ? 1 : 0)); // the first of the pair is the enemy's
     for (const type of BUILDING_TYPES) {
       for (let ty = -2; ty < g.map.H + 1; ty++) {
         for (let tx = -2; tx < g.map.W + 1; tx++) {
@@ -880,10 +888,14 @@ export function placeNear(w, type, tx, ty, fits = () => true) {
 
 /** Differences between a world's grids and ones made afresh from a map with its buildings sunk into the sea. */
 export function gridTrouble(w) {
-  const { map } = w, heights = map.heights.slice();
-  for (const b of w.buildings) for (let y = b.ty; y < b.ty + b.h; y++) for (let x = b.tx; x < b.tx + b.w; x++) heights[y * map.W + x] = 0;
+  const { map } = w;
   let wrong = 0;
   for (const cls of CLASS_NAMES) {
+    const heights = map.heights.slice();
+    for (const b of w.buildings) {
+      if (cls === 'walker' && b.type === 'barricade') continue; // giants step over those
+      for (let y = b.ty; y < b.ty + b.h; y++) for (let x = b.tx; x < b.tx + b.w; x++) heights[y * map.W + x] = 0;
+    }
     const g = w.grids[cls], f = new ClassGrid({ ...map, heights }, cls);
     const there = new Map(), back = new Map(); // region numbers may differ, as long as they pair off
     for (let i = 0; i < f.passable.length; i++) {

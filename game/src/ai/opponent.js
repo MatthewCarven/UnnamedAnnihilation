@@ -13,6 +13,7 @@
 //   army.js       the reserve, defence, when and where to attack
 //   group.js      an attack or a raid under way
 //   scout.js      somebody who goes and has a look
+//   vents.js      which Rift vent to take next, and the squads that do it
 //   prime.js      looking after the Prime
 //
 // It thinks in rounds. A round starts with a look at everything, and is then worked off one
@@ -110,6 +111,7 @@ export class Opponent {
     chores.push(() => {
       army.muster();
       army.launch();
+      army.vents.launch();
       army.scout();
       army.cover();
     });
@@ -157,11 +159,11 @@ export class Opponent {
   }
 
   /**
-   * A crowd to one place. Vehicles and bots separately: they need a path each, and that way
-   * they don't both fall in the same tick.
+   * A crowd to one place. Vehicles, bots and giants separately: they need a path each, and that way
+   * those don't all fall in the same tick.
    */
   march(units, type, { x, y }) {
-    for (const cls of ['vehicle', 'bot']) {
+    for (const cls of ['vehicle', 'bot', 'walker']) {
       const ids = units.filter((u) => UNIT_DEFS[u.type].cls === cls).map((u) => u.id);
       if (ids.length) this.order({ type, ids, x, y });
     }

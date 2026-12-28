@@ -1,5 +1,5 @@
 // The minimap: the whole map from the smallest terrain bake, the dark where nobody of the
-// player's sees, wrecks, buildings, unit dots, hollow ones for what's only on radar, the camera's view as a rectangle, and rings where something has just gone wrong.
+// player's sees, wrecks, buildings, Rift vents in their holders' colours, unit dots, hollow ones for what's only on radar, the camera's view as a rectangle, and rings where something has just gone wrong.
 // Its own canvas, in a corner of the page.
 
 import { TILE } from '../sim/constants.js';
@@ -74,6 +74,24 @@ export class Minimap {
       g.fillRect(s.x, s.y, s.w, s.h);
     }
     g.globalAlpha = 1;
+  }
+
+  /** Rift vents: violet diamonds, edged in the colour of whoever holds them. */
+  drawRifts(world, kx, ky) {
+    const g = this.ctx, d = this.dpr;
+    for (const r of world.rifts.list) {
+      const x = r.x * kx, y = r.y * ky;
+      for (const [s, style] of [[6.4, 'rgba(8,10,14,0.85)'], [5.2, r.holder >= 0 ? TEAM_COLORS[r.holder] : '#e6d8ff'], [2.8, '#a45cff']]) {
+        g.fillStyle = style;
+        g.beginPath();
+        g.moveTo(x, y - s * d);
+        g.lineTo(x + s * d, y);
+        g.lineTo(x, y + s * d);
+        g.lineTo(x - s * d, y);
+        g.closePath();
+        g.fill();
+      }
+    }
   }
 
   /** Wrecks: faint specks, there to be seen where they lie thick. */
@@ -153,6 +171,7 @@ export class Minimap {
     this.drawWrecks(world, kx, ky);
     fog?.draw(g, W, H);
     this.drawBuildings(world, kx, ky, selected);
+    this.drawRifts(world, kx, ky);
     if (world.blips?.length) this.drawBlips(world.blips, kx, ky, team);
     const dot = Math.max(2, Math.round(2 * this.dpr));
     for (let team = 0; team < TEAM_COLORS.length; team++) {

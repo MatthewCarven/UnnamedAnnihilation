@@ -307,7 +307,7 @@ export class Sight {
       const o = w.byId.get(id);
       return o && seen(o) ? o : memory.get(id);
     };
-    const mine = (e) => (e.team ?? w.byId.get(e.id)?.team) === team, here = (e) => e.x === undefined || mine(e) || this.sees(team, e.x, e.y);
+    const mine = (e) => (e.team ?? w.byId.get(e.id)?.team) === team, here = (e) => e.x === undefined || e.type === 'taken' || mine(e) || this.sees(team, e.x, e.y);
     const has = (k) => !!k && seen(k), view = Object.create(w), is = (more) => {
       for (const [name, value] of Object.entries(more)) Object.defineProperty(view, name, { value });
     };
@@ -322,6 +322,7 @@ export class Sight {
       blips: [...this.blips[team].values()],
       fog: this.counts[team],
       plots: Object.create(w.plots, { at: { value: onTile } }),
+      rifts: Object.create(w.rifts, { list: { value: w.rifts.shown(team, (x, y) => this.sees(team, x, y)) } }),
       wreck: (id) => (has(w.wreck(id)) ? w.wreck(id) : null),
       wrecksIn: (x, y, r) => w.wrecksIn(x, y, r).filter(has),
       wrecksUnder: (type, tx, ty) => w.wrecksUnder(type, tx, ty).filter(has),

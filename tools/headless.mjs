@@ -5,6 +5,7 @@
 //   node tools/headless.mjs t1         only the rest of T1: answering fire, guns on Power, builders and so on (t1-checks.mjs)
 //   node tools/headless.mjs t2         only tech level 2: Advanced Builders, Deep Extractors, orders for turrets, the big guns (t2-checks.mjs)
 //   node tools/headless.mjs fog        only the fog of war: sight, radar, jamming, what's remembered, and the Needle, Volley and Murk (fog-checks.mjs)
+//   node tools/headless.mjs rift       only Isotope: Rift vents, what makes and stores it, the Crucible and its giants (rift-checks.mjs)
 //   node tools/headless.mjs wrecks     only wrecks: reclaim and salvage (wreck-checks.mjs)
 //   node tools/headless.mjs end        only how a game ends, and what it starts with (end-checks.mjs)
 //   node tools/headless.mjs move       only the rest: maps, trig, movement, the idle world
@@ -27,6 +28,7 @@ import { baseChecks } from './base-checks.mjs';
 import { t1Checks } from './t1-checks.mjs';
 import { t2Checks } from './t2-checks.mjs';
 import { fogChecks } from './fog-checks.mjs';
+import { riftChecks } from './rift-checks.mjs';
 import { wreckChecks } from './wreck-checks.mjs';
 import { endChecks } from './end-checks.mjs';
 
@@ -43,7 +45,7 @@ const finish = () => {
   console.log(failures ? `\n${failures} check(s) FAILED` : '\nall checks passed');
   process.exit(failures ? 1 : 0);
 };
-const PARTS = { combat: combatChecks, base: baseChecks, t1: t1Checks, t2: t2Checks, fog: fogChecks, wrecks: wreckChecks, end: endChecks };
+const PARTS = { combat: combatChecks, base: baseChecks, t1: t1Checks, t2: t2Checks, fog: fogChecks, rift: riftChecks, wrecks: wreckChecks, end: endChecks };
 if (process.argv[2] === 'ai') {
   const { aiChecks } = await import('./ai-checks.mjs');
   await aiChecks(check);

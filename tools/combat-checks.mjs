@@ -411,7 +411,7 @@ function orderChecks(check) {
       check(wp.swingT < 32768 ? (wp.swing < 90 ? hull > 0 : true) : hull === 0, `turret: ${type} hull turned ${hull}`);
       check(Math.abs(angleDiff(u.turret, 16384)) < 1500, `turret: ${type} never came to bear`);
     }
-    check(armed.length === 13, `turret: expected 13 unit types with a gun, saw ${armed.length}`);
+    check(armed.length === 15, `turret: expected 15 unit types with a gun, saw ${armed.length}`);
   }
 
   // Surge Shot: one shot when ordered, ahead of the current orders, then a long wait.

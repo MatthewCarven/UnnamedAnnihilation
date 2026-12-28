@@ -15,7 +15,7 @@
 // the wrecks off a site before it's started. Fighting units at a wreck are in wrecks.js.
 
 import { TILE, TICK_RATE } from './constants.js';
-import { BUILDING_DEFS, UNIT_DEFS, REPAIR_SHARE, SCRAP_SHARE } from './defs.js';
+import { BUILDING_DEFS, UNIT_DEFS, REPAIR_SHARE, SCRAP_SHARE, GIANT } from './defs.js';
 import { QUARTER_TURN } from './fmath.js';
 import { groundZ } from './map.js';
 import { follow } from './repath.js';
@@ -261,16 +261,16 @@ export class Construction {
     if (!b.effort) return null;
     const def = BUILDING_DEFS[b.type];
     const part = Math.min(1 - b.built, b.effort / (def.work * TICK_RATE));
-    return { kind: 'build', on: b, part, team: b.team, alloy: def.cost.alloy * part, power: def.cost.power * part, rate: 0 };
+    return { kind: 'build', on: b, part, team: b.team, alloy: def.cost.alloy * part, power: def.cost.power * part, isotope: def.cost.isotope * part, rate: 0 };
   }
 
-  /** Putting health back: `part` is the share of the whole. */
+  /** Putting health back: `part` is the share of the whole. Isotope is only for making things. */
   repairJob(o) {
     if (!o.effort) return null;
     const { hp, cost, work } = defOf(o);
     if (o.hp >= hp) return null; // its builders are here for something else
     const part = Math.min(1 - o.hp / hp, o.effort / (work * REPAIR_SHARE * TICK_RATE));
-    return { kind: 'repair', on: o, part, team: o.team, alloy: cost.alloy * REPAIR_SHARE * part, power: cost.power * REPAIR_SHARE * part, rate: 0 };
+    return { kind: 'repair', on: o, part, team: o.team, alloy: cost.alloy * REPAIR_SHARE * part, power: cost.power * REPAIR_SHARE * part, isotope: 0, rate: 0 };
   }
 
   factoryJob(b) {
@@ -286,6 +286,7 @@ export class Construction {
       kind: 'make', on: b, part, team: b.team, rate: 0,
       alloy: cost.alloy * part * (1 - (b.bonus.factoryAlloy ?? 0)),
       power: cost.power * part * (1 - (b.bonus.factoryPower ?? 0)),
+      isotope: cost.isotope * part,
     };
   }
 
@@ -363,7 +364,7 @@ export class Construction {
     for (let k = 0; k < e.w; k++) columns.push(k);
     const mid = (e.w - 1) / 2;
     columns.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid) || a - b);
-    for (let row = 0; row < e.h; row++) {
+    for (let row = def.radius > GIANT ? 1 : 0; row < e.h; row++) { // a giant clears the building it comes out of
       for (const k of columns) {
         const x = (tx + k + 0.5) * TILE, y = (ty + row + 0.5) * TILE;
         if (!grid.roomAt(x, y, wallMargin(def))) continue;
@@ -387,24 +388,25 @@ export class Construction {
       gx = ((field.goal % w.map.W) + 0.5) * TILE;
       gy = (Math.floor(field.goal / w.map.W) + 0.5) * TILE;
     }
-    const ends = [];
+    // What's wide keeps further off, and so does everybody else from it.
+    const ends = [], apart = (r) => (r > GIANT + 8 ? r * r : RALLY_GAP * RALLY_GAP * 0.8), step = def.radius > GIANT ? def.radius * 2 + 8 : RALLY_GAP;
     for (const o of w.entities) {
-      if (o !== u) ends.push(standsAt(o));
+      if (o !== u) ends.push({ ...standsAt(o), near: apart(UNIT_DEFS[o.type].radius + def.radius) });
     }
     let x = gx, y = gy;
     const free = (px, py) => {
       if (!grid.roomAt(px, py, m) || !grid.rayClear(gx, gy, px, py)) return false;
       if (w.plots.strips[Math.floor(py / TILE) * w.map.W + Math.floor(px / TILE)]) return false;
-      return !ends.some((o) => (o.x - px) * (o.x - px) + (o.y - py) * (o.y - py) < RALLY_GAP * RALLY_GAP * 0.8);
+      return !ends.some((o) => (o.x - px) * (o.x - px) + (o.y - py) * (o.y - py) < o.near);
     };
     search:
     for (let r = 0; r <= RALLY_RINGS; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-          if (!free(gx + dx * RALLY_GAP, gy + dy * RALLY_GAP)) continue;
-          x = gx + dx * RALLY_GAP;
-          y = gy + dy * RALLY_GAP;
+          if (!free(gx + dx * step, gy + dy * step)) continue;
+          x = gx + dx * step;
+          y = gy + dy * step;
           break search;
         }
       }

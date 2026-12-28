@@ -5,13 +5,14 @@
 // most questions without searching a list.
 
 import { TILE, SEA_LEVEL } from './constants.js';
-import { BUILDING_DEFS, BUILD_SLOPE, NEIGHBOUR_RULES, UNIT_DEFS, CLASS_NAMES } from './defs.js';
+import { BUILDING_DEFS, BUILD_SLOPE, NEIGHBOUR_RULES, UNIT_DEFS, CLASS_NAMES, MOVE_CLASSES } from './defs.js';
 import { groundZ } from './map.js';
 import { finished, wallMargin } from './common.js';
 import { atan2 } from './fmath.js';
 
 const SNAP_TILES = 3;            // an Extractor jumps to a deposit, and a Geothermal Tap to a vent, this close to the cursor
 const DEPOSIT = 1, RIFT = 2, VENT = 3;
+const NEEDS = { deposit: 'Needs an Alloy deposit', vent: 'Needs a geothermal vent', rift: 'Needs a Rift vent' };
 
 // A side's starting base: a small cluster behind its start, [type, tiles right,
 // tiles down] from the Bot Yard's corner, and this many Extractors.
@@ -69,15 +70,15 @@ export class Plots {
     const plain = fit(Math.round(x / TILE - def.w / 2), Math.round(y / TILE - def.h / 2));
     if (!def.on) return plain;
 
-    // Of every way to cover a deposit (or vent) in reach: one that's allowed, then the nearest.
+    // Of every way to cover a deposit (or vent) in reach: one that's allowed, then the nearest. What goes on a Rift vent sits in the middle of it.
     let best = plain, bestOk = false, bestD = Infinity;
     for (const p of this.sources(def)) {
       const px = p.x - x, py = p.y - y;
       if (px * px + py * py > (SNAP_TILES * TILE) * (SNAP_TILES * TILE)) continue;
-      for (let ty = p.ty - def.h + 1; ty <= p.ty; ty++) {
-        for (let tx = p.tx - def.w + 1; tx <= p.tx; tx++) {
+      for (let ty = Math.ceil(p.ty) - def.h + 1; ty <= p.ty; ty++) {
+        for (let tx = Math.ceil(p.tx) - def.w + 1; tx <= p.tx; tx++) {
           const at = fit(tx, ty);
-          const cx = (at.tx + def.w / 2) * TILE - x, cy = (at.ty + def.h / 2) * TILE - y;
+          const middle = def.on === 'rift', cx = (at.tx + def.w / 2) * TILE - (middle ? p.x : x), cy = (at.ty + def.h / 2) * TILE - (middle ? p.y : y);
           const d = cx * cx + cy * cy, ok = this.canPlace(type, at.tx, at.ty, team).ok;
           if (ok === bestOk ? d < bestD : ok) {
             best = at;
@@ -102,7 +103,9 @@ export class Plots {
     if (!def || !Number.isInteger(tx) || !Number.isInteger(ty)) return { ok: false, why: 'No such building', tiles: [], strip: [], old: null };
     const tiles = [], strip = [], old = this.makesWay(type, tx, ty, team);
     let why = '';
-    if (def.on && !this.sourceUnder(def, tx, ty)) why = def.on === 'deposit' ? 'Needs an Alloy deposit' : 'Needs a geothermal vent';
+    const under = def.on && this.sourceUnder(def, tx, ty);
+    if (def.on && !under) why = NEEDS[def.on];
+    else if (def.on === 'rift' && team >= 0 && this.world.rifts.at(under).holder !== team) why = 'Take the Rift vent first, by keeping units beside it for 10 seconds';
     const bare = why !== '';
     for (let y = ty; y < ty + def.h; y++) {
       for (let x = tx; x < tx + def.w; x++) {
@@ -148,7 +151,7 @@ export class Plots {
     if (map.slope[i] > BUILD_SLOPE) return 'Too steep';
     switch (this.feature[i]) {
       case DEPOSIT: return on === 'deposit' ? '' : 'Only an Extractor goes on a deposit';
-      case RIFT: return 'On a Rift vent';
+      case RIFT: return on === 'rift' ? '' : 'Only an Isotope Tap goes on a Rift vent';
       case VENT: return on === 'vent' ? '' : 'Only a Geothermal Tap goes on a geothermal vent';
       default: return '';
     }
@@ -156,14 +159,15 @@ export class Plots {
 
   /** The places a building of this kind has to cover one of. */
   sources(def) {
-    return def.on === 'deposit' ? this.world.map.deposits : this.world.map.vents;
+    const { deposits, vents, rifts } = this.world.map;
+    return { deposit: deposits, vent: vents, rift: rifts }[def.on];
   }
 
-  /** The one a footprint covers (the richest, for deposits), or null. */
+  /** The one a footprint covers, all four tiles of it for the Rift vent in the middle of the map (the richest, for deposits), or null. */
   sourceUnder(def, tx, ty) {
     let best = null;
     for (const p of this.sources(def)) {
-      if (p.tx < tx || p.ty < ty || p.tx >= tx + def.w || p.ty >= ty + def.h) continue;
+      if (p.tx < tx || p.ty < ty || Math.ceil(p.tx) >= tx + def.w || Math.ceil(p.ty) >= ty + def.h) continue;
       if (!best || p.richness > best.richness) best = p;
     }
     return best;
@@ -265,7 +269,7 @@ export class Plots {
     });
     this.eachTile(b, (i) => { this.owner[i] = b.id; });
     this.markStrip(b, 1);
-    for (const cls of CLASS_NAMES) w.grids[cls].block(tx, ty, b.w, b.h, true);
+    this.block(b, true);
     w.buildings.push(b);
     w.byId.set(b.id, b);
     this.relink();
@@ -278,11 +282,17 @@ export class Plots {
     for (const b of gone) {
       this.eachTile(b, (i) => { this.owner[i] = 0; });
       this.markStrip(b, -1);
-      for (const cls of CLASS_NAMES) w.grids[cls].block(b.tx, b.ty, b.w, b.h, false);
+      this.block(b, false);
       w.byId.delete(b.id);
     }
     w.buildings = w.buildings.filter((b) => !b.dead);
     this.relink();
+  }
+
+  /** Its tiles are no longer to be walked on, or are again: but for whoever steps over such things. */
+  block(b, on) {
+    const { role } = BUILDING_DEFS[b.type];
+    for (const cls of CLASS_NAMES) if (!MOVE_CLASSES[cls].over.includes(role)) this.world.grids[cls].block(b.tx, b.ty, b.w, b.h, on);
   }
 
   eachTile(b, fn) {

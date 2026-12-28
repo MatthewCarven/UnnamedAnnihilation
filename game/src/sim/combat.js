@@ -26,7 +26,7 @@
 // Heights (z) are world units above sea level. Direct fire flies dead straight.
 // Arc weapons lob: launch slope fixed, speed solved, so only sqrt is needed.
 
-import { UNIT_DEFS, BUILDING_DEFS } from './defs.js';
+import { UNIT_DEFS, BUILDING_DEFS, WIDEST } from './defs.js';
 import { heightAt, groundZ } from './map.js';
 import { sin, cos, atan2, angleDiff, degrees, ANGLE_MASK } from './fmath.js';
 import { SEA_LEVEL, TILE } from './constants.js';
@@ -35,7 +35,7 @@ import { answerFire, goBack, quarry } from './answer.js';
 import { damageOf, defOf, finished, footprintDist2, idle, isJob, ownIdea } from './common.js';
 
 const CELL = 128;                 // spatial hash cell for target and hit searches, world units
-const MAX_RADIUS = 16;            // no unit is wider than this
+const MAX_RADIUS = WIDEST;        // no unit is wider than this
 const HIGH_GROUND = 0.6;          // extra range per unit of height above the target...
 const HIGH_GROUND_MAX = 0.2;      // ...up to this share of the weapon's range
 const AIM_HEIGHT = 0.55;          // aim this far up the target
@@ -553,19 +553,21 @@ export class Combat {
     const a = this.aim, rng = this.world.rng;
     if (!wp.arc) {
       const off = Math.round((rng.next() + rng.next() - 1) * wp.spreadT);
+      const arm = wp.arms && (u.fired % 2 ? wp.arms : -wp.arms); // right and left in turn
       const tilt = (rng.next() + rng.next() - 1) * sin(wp.spreadT) * 0.5;
-      this.launch(u, wp, (a.angle + off) & ANGLE_MASK, a.dist, a.z, tilt);
+      this.launch(u, wp, (a.angle + off) & ANGLE_MASK, a.dist, a.z, tilt, arm);
       return;
     }
     const way = rng.int(0, ANGLE_MASK), r = Math.sqrt(rng.next()) * (wp.arc.scatter * a.dist + (a.blind ? BLIND : 0));
     this.lob(u, wp, a.x + cos(way) * r, a.y + sin(way) * r, a.z);
   }
 
-  /** A straight shot along `angle` that would be at height z after `dist`. */
-  launch(u, wp, angle, dist, z, tilt = 0) {
+  /** A straight shot along `angle` that would be at height z after `dist`. From `arm` to the right of the middle, it still goes there. */
+  launch(u, wp, angle, dist, z, tilt = 0, arm = 0) {
+    const fwd = wp.muzzle[0], sx = u.x - sin(angle) * arm, sy = u.y + cos(angle) * arm;
+    if (arm) angle = (angle - atan2(arm, Math.max(fwd, dist))) & ANGLE_MASK;
     const c = cos(angle), s = sin(angle);
-    const fwd = wp.muzzle[0];
-    const x = u.x + c * fwd, y = u.y + s * fwd, mz = u.z + wp.muzzle[1];
+    const x = sx + c * fwd, y = sy + s * fwd, mz = u.z + wp.muzzle[1];
     const slope = (z - mz) / Math.max(1, dist - fwd) + tilt;
     const v = wp.speedT / Math.sqrt(1 + slope * slope);
     const life = Math.ceil((this.reach(wp, u.z, z) * OVERFLY) / wp.speedT);

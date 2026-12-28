@@ -10,11 +10,12 @@ import { TICK_RATE } from './constants.js';
 // Measured on 450 generated maps (150 per size): land slope median is about
 // 0.17 (medium), 95th percentile 0.58, 99th 0.80. Vehicles need 0.58 to link
 // the two starts on the worst of those maps, so 0.6 is the floor for them.
-// Bots get 1.0 (45 degrees): only the sheerest cliffs stop them. Nothing
-// enters water yet.
+// Bots get 1.0 (45 degrees): only the sheerest cliffs stop them. Giants get up nearly
+// anything, and step over whatever has a role in `over`. Nothing enters water yet.
 export const MOVE_CLASSES = {
-  bot: { maxSlope: 1.0 },
-  vehicle: { maxSlope: 0.6 },
+  bot: { maxSlope: 1.0, over: [] },
+  vehicle: { maxSlope: 0.6, over: [] },
+  walker: { maxSlope: 1.6, over: ['wall'] },
 };
 export const CLASS_NAMES = Object.keys(MOVE_CLASSES); // fixed iteration order
 
@@ -37,6 +38,7 @@ export const CLASS_NAMES = Object.keys(MOVE_CLASSES); // fixed iteration order
 //   siege             for taking down bases from far off: left to itself it picks
 //                     buildings and whoever stands still, not whoever is nearest
 //   muzzle            [ahead of the unit's centre, above the ground]
+//   arms              a gun on either side, so far from the middle, that fire in turn (with `burst: 2`)
 //   size              radius of the shot itself
 //   rotary            makes it a gatling. minRate: share of the full rate of
 //                     fire when cold; spinUp, spinDown: seconds from cold to
@@ -69,6 +71,10 @@ const howitzer = {
 const heavyCannon = {
   range: 295, damage: 170, reload: 2.5, speed: 520, spread: 0.6, splash: 34,
   turn: 85, swing: 180, muzzle: [23, 17], size: 3, look: 'shell',
+};
+const twinCannon = {
+  range: 380, damage: 420, reload: 2.6, burst: 2, gap: 0.55, speed: 560, spread: 0.6, splash: 45,
+  turn: 60, swing: 100, muzzle: [40, 44], arms: 27, size: 4.5, look: 'shell',
 };
 const siegeGun = {
   range: 2200, minRange: 500, damage: 650, reload: 12, splash: 110, power: 1200, siege: true,
@@ -136,6 +142,12 @@ const WEAPON_ROWS = {
     arc: { ...siegeGun.arc, scatter: 0.085 },
     rotary: { minRate: 0.2, spinUp: 8, spinDown: 6, heatTime: 20, coolTime: 16, vent: 8 },
   },
+  // T3: what the giants carry, one on each arm.
+  twinCannon,
+  twinChain: {
+    ...twinCannon, range: 340, damage: 60, reload: 0.07, gap: 0.07, spread: 3.2, splash: 32, size: 2.6, look: 'bullet', turn: 52, power: 40,
+    rotary: { minRate: 0.2, spinUp: 3, spinDown: 2.6, heatTime: 10, coolTime: 8, vent: 3.6 },
+  },
   // Only as far as somebody can see for it: it reaches further than the Needle's own eyes.
   needleBeam: {
     range: 520, damage: 190, reload: 4.2, speed: 3000, spread: 0.12, power: 130, vs: { building: 0.5 },
@@ -155,7 +167,7 @@ const WEAPON_ROWS = {
 
 function weapon(key, d) {
   const w = {
-    minRange: 0, splash: 0, spread: 0, power: 0, steady: false, siege: false, hurtsFriends: false, vs: null, arc: null, rotary: null, burst: 1, gap: 0,
+    minRange: 0, splash: 0, spread: 0, arms: 0, power: 0, steady: false, siege: false, hurtsFriends: false, vs: null, arc: null, rotary: null, burst: 1, gap: 0,
     ...d,
     key,
     // Per-tick values the sim uses directly.
@@ -167,6 +179,8 @@ function weapon(key, d) {
     swingT: degrees(d.swing),
     spreadT: degrees(d.spread ?? 0),
   };
+  /** Damage a second at full rate, if it all hits. */
+  w.perSecond = d.reload ? (w.damage * w.burst) / (d.reload + (w.burst - 1) * w.gap) : 0;
   // Power a tick, loading or spinning at full speed.
   w.powerT = d.rotary ? w.power / TICK_RATE : w.power / (w.cooldownT || w.reloadT);
   if (d.arc) w.gravityT = d.arc.gravity / (TICK_RATE * TICK_RATE);
@@ -195,30 +209,34 @@ export const WEAPONS = Object.fromEntries(Object.entries(WEAPON_ROWS).map(([k, d
 //   weapon, special   keys above; `special` fires only when ordered. Builders
 //                     have no weapon (null)
 //   blast             what it does when it dies: { damage, splash }
-//   cost, work        what a factory pays for one, spread over the job; and how
+//   cost, work        what a factory pays for one, spread over the job, { alloy, power, isotope }; and how
 //                     long the job is, in seconds at work rate 1. Repairs go by
-//                     them too, so units no factory makes have them as well
+//                     them too, all but the Isotope, so units no factory makes have them as well
 //   builds            building types it can put up, at `workRate`, from up to
 //                     `buildRange` away from the footprint's edge
-//   makes             { alloy, power } a second, wherever it is
+//   makes             { alloy, power, isotope } a second, wherever it is
 //   sight             how far it sees, from its middle, where no hill is in the way (sight.js)
 //   radar             how far off it notices enemies, hills or no hills: that somebody is there, not who
 //   jams              its side's units and buildings this near aren't on anybody's radar
 //   upkeep            Power a second that its radar or jammer takes
 
+const NOTHING = Object.freeze({ alloy: 0, power: 0, isotope: 0 });
+/** Whatever isn't mentioned is none. */
+const each = (some) => Object.freeze({ ...NOTHING, ...some });
+
 const unit = (d) => ({
   special: null,
   blast: null,
-  cost: null,
   work: 0,
   builds: null,
   workRate: 0,
   buildRange: 0,
-  makes: null,
   radar: 0,
   jams: 0,
   upkeep: 0,
   ...d,
+  cost: each(d.cost),
+  makes: d.makes ? each(d.makes) : null,
   weapon: d.weapon ? WEAPONS[d.weapon] : null,
   ...(d.special ? { special: WEAPONS[d.special] } : {}),
   speedT: d.speed / TICK_RATE,
@@ -232,6 +250,8 @@ const T1_BUILDINGS = [
   'extractor', 'solar', 'silo', 'battery', 'botYard', 'motorYard', 'wind', 'geo', 'pulseTower', 'spinnerPost', 'barricade', 'radarMast',
 ];
 const T2_BUILDINGS = ['deepExtractor', 'fusionPlant', 'heavyYard', 'limelight', 'turnstile', 'longreach', 'downpour', 'advancedYard', 'longRadar', 'jammerTower'];
+const T3_BUILDINGS = ['isotopeTap', 'synthesizer', 'vault', 'crucible']; // all that Isotope is about
+const ADVANCED_BUILDINGS = [...T1_BUILDINGS, ...T2_BUILDINGS, ...T3_BUILDINGS];
 
 export const UNIT_DEFS = {
   prime: unit({
@@ -258,13 +278,13 @@ export const UNIT_DEFS = {
     name: 'Advanced Builder Bot', cls: 'bot', radius: 11, height: 24, mass: 2, hp: 340, wreck: 80, sight: 380,
     speed: 62, accel: 190, brake: 320, turn: 400, weapon: null,
     cost: { alloy: 240, power: 2000 }, work: 40,
-    builds: [...T1_BUILDINGS, ...T2_BUILDINGS], workRate: 1, buildRange: 120,
+    builds: ADVANCED_BUILDINGS, workRate: 1, buildRange: 120,
   }),
   advancedRover: unit({
     name: 'Advanced Builder Rover', cls: 'vehicle', radius: 14, height: 21, mass: 3.6, hp: 680, wreck: 105, sight: 400,
     speed: 80, accel: 115, brake: 210, turn: 160, weapon: null,
     cost: { alloy: 320, power: 2700 }, work: 52,
-    builds: [...T1_BUILDINGS, ...T2_BUILDINGS], workRate: 1.3, buildRange: 120,
+    builds: ADVANCED_BUILDINGS, workRate: 1.3, buildRange: 120,
   }),
   trooper: unit({
     name: 'Trooper', cls: 'bot', radius: 8, height: 20, mass: 1, hp: 110, wreck: 12, sight: 400,
@@ -331,26 +351,43 @@ export const UNIT_DEFS = {
     speed: 60, accel: 100, brake: 200, turn: 150, weapon: null, jams: 480, upkeep: 8,
     cost: { alloy: 180, power: 1600 }, work: 30,
   }),
+  // The giants. A Crucible's work, and nothing else in the game is a match for one alone.
+  steeplejack: unit({
+    name: 'Steeplejack', cls: 'walker', radius: 27, height: 60, mass: 34, hp: 13000, wreck: 600, sight: 540,
+    speed: 38, accel: 50, brake: 130, turn: 80, weapon: 'twinCannon', blast: { damage: 500, splash: 150 },
+    cost: { alloy: 1900, power: 16000, isotope: 500 }, work: 200,
+  }),
+  carousel: unit({
+    name: 'Carousel', cls: 'walker', radius: 28, height: 62, mass: 38, hp: 17000, wreck: 840, sight: 500,
+    speed: 35, accel: 45, brake: 130, turn: 74, weapon: 'twinChain', blast: { damage: 500, splash: 150 },
+    cost: { alloy: 2660, power: 22400, isotope: 700 }, work: 280,
+  }),
 };
 export const UNIT_TYPES = Object.keys(UNIT_DEFS);
+/** The biggest unit's radius, for whoever has to search far enough round a place. */
+export const WIDEST = Math.max(...Object.values(UNIT_DEFS).map((d) => d.radius));
+/** Units this wide have a formation of their own, in front of the others'. */
+export const GIANT = 20;
 
 // --- Buildings ---
 //
 //   w, h              footprint, in tiles
 //   height, hp        as for units
 //   cost, work        paid as the work is done; seconds for one Prime
-//   role              extractor, generator, silo, battery, factory, gun or wall:
+//   role              extractor, generator, silo, battery, factory, gun, wall and so on:
 //                     what the neighbour rules go by
-//   tier              tech level: 1, or 2 for what only an Advanced Builder can put up
-//   on                must cover one of these: 'deposit' or 'vent'. Nothing else
-//                     may cover either
+//   tier              tech level: 1, or 2 and 3 for what only an Advanced Builder can put up
+//   lot               which tab of the panel it's under, if that's not its tech level's: 3 is all that's about Isotope
+//   on                must cover one of these: 'deposit', 'vent' or 'rift'. Nothing else
+//                     may cover any of them
 //   replaces          can go up in exactly the place of a finished building of this type of
 //                     your own, which comes down as it's started
-//   makes             { alloy, power } a second. An extractor's is multiplied by
-//                     the richness of its deposit
+//   makes             { alloy, power, isotope } a second. An extractor's is multiplied by
+//                     the richness of its deposit; what's on a rift only pays while its side holds that (rifts.js)
+//   turns             { power, isotope }: takes so much Power a second, if there's any to spare, and makes so much Isotope of it
 //   wind              Power a second for each unit of wind speed, on top
 //   weapon            guns: a key above
-//   stores            { alloy, power } of room it adds
+//   stores            { alloy, power, isotope } of room it adds
 //   blast             as for units. An unfinished one goes off in proportion
 //   wreck             Alloy in the rubble: a quarter of what it cost
 //   builds, workRate  factories: the units it makes, and how fast
@@ -360,16 +397,14 @@ export const UNIT_TYPES = Object.keys(UNIT_DEFS);
 //
 // `cls` is what weapons' `vs` tables call them.
 
-const NOTHING = Object.freeze({ alloy: 0, power: 0 });
-
 const building = (d) => ({
   cls: 'building',
   tier: 1,
+  lot: d.tier ?? 1,
   on: null,
   replaces: null,
   wind: 0,
-  makes: NOTHING,
-  stores: NOTHING,
+  turns: null,
   blast: null,
   builds: null,
   workRate: 0,
@@ -380,6 +415,9 @@ const building = (d) => ({
   upkeep: 0,
   wreck: Math.floor(d.cost.alloy / 4),
   ...d,
+  cost: each(d.cost),
+  makes: each(d.makes),
+  stores: each(d.stores),
   weapon: d.weapon ? WEAPONS[d.weapon] : null,
 });
 
@@ -481,6 +519,23 @@ export const BUILDING_DEFS = {
     name: 'Jammer Tower', role: 'jammer', tier: 2, w: 2, h: 2, height: 48, hp: 700,
     cost: { alloy: 360, power: 3200 }, work: 40, sight: 360, jams: 760, upkeep: 30,
   }),
+  isotopeTap: building({
+    name: 'Isotope Tap', role: 'tap', tier: 2, lot: 3, on: 'rift', w: 3, h: 3, height: 34, hp: 1700,
+    cost: { alloy: 480, power: 4000 }, work: 48, makes: { isotope: 2 },
+  }),
+  synthesizer: building({
+    name: 'Synthesizer', role: 'synthesizer', tier: 2, lot: 3, w: 3, h: 3, height: 36, hp: 1500,
+    cost: { alloy: 650, power: 6000 }, work: 64, turns: { power: 90, isotope: 0.5 },
+  }),
+  vault: building({
+    name: 'Vault', role: 'silo', tier: 2, lot: 3, w: 3, h: 3, height: 30, hp: 2800,
+    cost: { alloy: 750, power: 4000 }, work: 56, stores: { alloy: 5000, power: 6000, isotope: 1500 },
+  }),
+  crucible: building({
+    name: 'Crucible', role: 'factory', tier: 3, w: 6, h: 5, height: 56, hp: 9000, sight: 420,
+    cost: { alloy: 1800, power: 16000 }, work: 120,
+    builds: ['steeplejack', 'carousel'], workRate: 2.5, exit: { dx: 0, dy: 5, w: 6, h: 3 },
+  }),
 };
 export const BUILDING_TYPES = Object.keys(BUILDING_DEFS);
 
@@ -510,8 +565,17 @@ export const AREA_MAX = 1500;
 export const BUILD_SLOPE = 0.35;
 
 /** What each side has to begin with, and the room it has before any storage is built. */
-export const START_STOCK = Object.freeze({ alloy: 1000, power: 1000 });
-export const START_ROOM = Object.freeze({ alloy: 1500, power: 1500 });
+export const START_STOCK = Object.freeze({ alloy: 1000, power: 1000, isotope: 0 });
+export const START_ROOM = Object.freeze({ alloy: 1500, power: 1500, isotope: 1000 });
+
+/**
+ * Rift vents (rifts.js): how near its middle units have to be to take one, for how long
+ * (seconds) with nobody else there, and the Isotope a second it pays whoever holds it.
+ */
+export const RIFT = Object.freeze({ radius: 192, time: 10, makes: 0.5 });
+
+/** A Synthesizer leaves this share of the room for Power alone. */
+export const SYNTH_LEAVES = 0.5;
 
 /**
  * The neighbour bonus: a finished `giver` sharing a tile of edge with a finished

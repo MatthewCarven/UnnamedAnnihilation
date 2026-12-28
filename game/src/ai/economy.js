@@ -30,6 +30,9 @@ const HEAVIES_FIRST = 2;     // ...or until there are so many heavy tanks...
 const SETTLING_GUNS = 2;     // ...with so many more turrets
 const SIEGE_INCOME = 26;     // Alloy a second that it takes to think of a big gun
 const WATCH_INCOME = 7;      // and that much before it spares any for a Radar Mast
+const GIANT_EATS = 16;       // Alloy a second a Crucible uses, with as much Isotope as there usually is
+const GIANT_SOON = 240;      // no Crucible unless there will be Isotope for a giant in so many seconds
+const SYNTH_EATS = 0.7;      // share of the Power Synthesizers can use that it's worth having for them
 const SIEGE_PRIZE = 2500;    // and what there must be for it to shoot at
 const SIEGE_SHARE = 0.6;     // no further than this share of the way to the enemy
 const SIEGE_CARE = 1.5;      // and it takes so much more than what's about to keep it safe
@@ -40,6 +43,7 @@ const WALK_COST = 0.7;       // urgency lost for each second of walking
 const HELP_BELOW = 30;       // a builder that is only helping out is called away for something this urgent
 const NOWHERE_TICKS = 600;   // no room for one of those: try again after this long
 const PATCH = 0.75;          // health below which something is mended
+const PATCH_GIANT = 0.9;     // and a giant: mending one takes no Isotope, another one does
 const SHORT = 0.25;          // with less than this share of the store left, Alloy is running out
 const PILE = 1000;           // Alloy lying about that calls for one more factory
 const DRAGS_ON = 900 * TICK_RATE;
@@ -77,6 +81,7 @@ export class Economy {
       if (def.weapon?.siege) big += def.weapon.powerT * TICK_RATE * 0.8; // they never stop
       else if (def.weapon) guns++;
       big += def.upkeep;
+      if (def.turns) big += def.turns.power * SYNTH_EATS;
       owed.alloy += def.cost.alloy * (1 - b.built);
       owed.power += def.cost.power * (1 - b.built);
     }
@@ -133,6 +138,7 @@ export class Economy {
       this.deepWants();
       this.heavyWants();
       this.siegeWants();
+      this.giantWants();
     }
     this.storeWants();
     this.gunWants();
@@ -265,6 +271,28 @@ export class Economy {
     if (best) this.wantBuilding(type, 58, best, (u) => this.placeIn(type, u, [best, 9]));
   }
 
+  /** Isotope Taps on the vents we hold, a Crucible once there's Isotope for what it makes, and then Synthesizers if that's still what it waits for. */
+  giantWants() {
+    const { skill, view, army, places } = this.mind, { income, has } = this, e = this.stock;
+    if (!skill.giants) return;
+    for (const r of army.vents.held) {
+      if (this.world.plots.at(Math.floor(r.x / TILE), Math.floor(r.y / TILE)) || (this.dropped.get(r.place) ?? 0) > this.world.tick || view.risky(r.x, r.y, 1.2)) continue;
+      this.wantBuilding('isotopeTap', 68, r, (u) => {
+        const spot = places.over('isotopeTap', r.place, u);
+        if (!spot) this.dropped.set(r.place, this.world.tick + NOWHERE_TICKS);
+        return spot;
+      });
+    }
+    const pots = has.crucible ?? 0, { cost } = UNIT_DEFS.steeplejack;
+    if (this.heavies() && pots < Math.floor(skill.giants * this.greed()) && (this.spare || income.alloy >= skill.giantFrom) && income.alloy >= pots * 3 * GIANT_EATS && e.isotope + GIANT_SOON * e.isotopeIn >= cost.isotope) {
+      this.wantBuilding('crucible', 64, this.land.home, (u) => this.placeFor('crucible', u));
+    }
+    if (pots && (has.synthesizer ?? 0) < skill.synths && e.isotopeShare < 0.95 && income.power > this.needPower && e.power > 0.6 * e.powerMax) {
+      this.wantBuilding('synthesizer', 46, this.land.home, (u) => this.placeFor('synthesizer', u));
+    }
+    if (pots && !has.vault && e.isotope > 0.9 * e.isotopeMax) this.wantBuilding('vault', 40, this.land.home, (u) => this.placeFor('vault', u));
+  }
+
   powerWants() {
     const e = this.stock, { savvy } = this.mind.skill;
     let urgency = 200 * (1.12 - this.income.power / this.needPower);
@@ -302,7 +330,7 @@ export class Economy {
   /** How many factories the income feeds, on top of what goes into the base. */
   yardsWanted() {
     const { skill } = this.mind;
-    return Math.min(Math.floor(skill.yards * this.greed()), Math.max(1, Math.floor((this.income.alloy * 0.85 - this.heavies() * HEAVY_EATS) / YARD_EATS + (this.rich ? 1 + this.stock.alloy / PILE : 0))));
+    return Math.min(Math.floor(skill.yards * this.greed()), Math.max(1, Math.floor((this.income.alloy * 0.85 - this.heavies() * HEAVY_EATS - (this.has.crucible ?? 0) * GIANT_EATS) / YARD_EATS + (this.rich ? 1 + this.stock.alloy / PILE : 0))));
   }
 
   yardWants() {
@@ -326,7 +354,7 @@ export class Economy {
     if (income.power * 15 > powerRoom) this.wantBuilding('battery', 32, this.land.home, (u) => this.placeFor('battery', u));
   }
 
-  /** Turrets: a few in front of the base, and one by each group of Extractors out in the field. */
+  /** Turrets: a few in front of the base, and one by each group of Extractors out in the field, and by each Isotope Tap. */
   gunWants() {
     const { skill, temper, view } = this.mind, { me } = view, { income } = this;
     if (!me.yards.length || (this.dark && !this.rich)) return;
@@ -343,9 +371,10 @@ export class Economy {
         });
       }
     }
-    if (!skill.posts || income.alloy < 9) return;
+    if (income.alloy < 9) return;
     for (const b of me.buildings) {
-      if (BUILDING_DEFS[b.type].role !== 'extractor' || !finished(b) || this.land.distance(b.x + b.w * TILE, b.y) < 16 * TILE) continue;
+      const { role } = BUILDING_DEFS[b.type];
+      if (!(role === 'tap' || (role === 'extractor' && skill.posts)) || !finished(b) || this.land.distance(b.x + b.w * TILE, b.y) < 16 * TILE) continue;
       if (guns.some((g) => near2(g, b.x, b.y) < 400 * 400) || view.risky(b.x, b.y)) continue;
       const type = this.gunFor(guns.length);
       this.wantBuilding(type, 40, b, (u) => this.placeNear(type, this.mind.places.from(3, 0, b), 5, u));
@@ -382,7 +411,8 @@ export class Economy {
     for (const b of me.buildings) if (finished(b) && b.hp < PATCH * defOf(b).hp) mend(b, BUILDING_DEFS[b.type].weapon || BUILDING_DEFS[b.type].builds ? 60 : 44);
     // Units: only good ones, and only those standing about at home.
     for (const u of me.fighters) {
-      if (u.hp < 0.6 * defOf(u).hp && !u.orders.length && defOf(u).cost.alloy >= 140 && apart(u, this.land.home) < 24 * TILE) mend(u, 36);
+      const giant = defOf(u).cost.isotope > 0;
+      if (u.hp < (giant ? PATCH_GIANT : 0.6) * defOf(u).hp && !u.orders.length && defOf(u).cost.alloy >= 140 && apart(u, this.land.home) < 24 * TILE) mend(u, giant ? 56 : 36);
     }
   }
 
@@ -520,7 +550,7 @@ export class Economy {
   helpOut(u) {
     const { me } = this.mind.view, e = this.stock, { world, mind } = this;
     const here = (a, b) => near2(a, u.x, u.y) - near2(b, u.x, u.y);
-    const busy = me.yards.filter((b) => b.queue.length && world.byId.has(b.id) && this.near(u, b)).sort(here);
+    const busy = me.yards.filter((b) => b.queue.length && world.byId.has(b.id) && (e.isotopeShare > 0.95 || !UNIT_DEFS[b.queue[0]].cost.isotope) && this.near(u, b)).sort(here); // more hands don't make more Isotope
     if (busy.length && e.alloy > 0.2 * e.alloyMax && e.power > 0.1 * e.powerMax) {
       mind.order({ type: 'help', ids: [u.id], target: busy[0].id });
       return true;

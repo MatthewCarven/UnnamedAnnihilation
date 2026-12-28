@@ -17,6 +17,7 @@ const POUNCE = 420;                  // a raid drives past everything until it's
 const RAID_LOSSES = 0.6;             // and goes home with fewer than this share of those who set out
 const TOGETHER = 0.75;               // go on when this share is there...
 const WAIT = 12 * TICK_RATE;         // ...or this long after half of them were
+const GIANTS_WAIT = 25 * TICK_RATE;  // or this long, if there's a giant still on the way: it's worth a dozen of the others
 const STAGE_MAX = 60 * TICK_RATE;    // or this long after setting off, whoever is there
 const SEES = 640;                    // enemies this near are its business
 const AHEAD = 1.8;                   // so much more army than the enemy is well ahead
@@ -58,7 +59,7 @@ export class Group {
 
   goTo(target, units) {
     this.target = target;
-    const cls = units.some((u) => UNIT_DEFS[u.type].cls === 'vehicle') ? 'vehicle' : 'bot';
+    const cls = ['vehicle', 'bot', 'walker'].find((c) => units.some((u) => UNIT_DEFS[u.type].cls === c)); // a way that will do for them all
     this.state = 'march';
     this.stop = 0;
     if (this.kind === 'raid') {
@@ -161,9 +162,10 @@ export class Group {
     const at = this.stops[this.stop], { tick } = this.world;
     const r = 110 + 30 * Math.sqrt(units.length);
     // Artillery stops to shell whatever is in range; it catches up.
-    const count = units.filter((u) => near2(u, at.x, at.y) < r * r).length / units.length;
+    const late = units.filter((u) => near2(u, at.x, at.y) >= r * r), count = 1 - late.length / units.length;
+    const giant = late.some((u) => UNIT_DEFS[u.type].cls === 'walker');
     if (count >= 0.5) this.halfAt ||= tick;
-    if (count >= TOGETHER || (this.halfAt && tick - this.halfAt > WAIT) || tick - this.since > STAGE_MAX) {
+    if ((count >= TOGETHER && !giant) || (this.halfAt && tick - this.halfAt > (giant ? GIANTS_WAIT : WAIT)) || tick - this.since > STAGE_MAX) {
       this.stop++;
       // Is it still worth it? They may have gathered there since we set off.
       if (this.kind === 'attack' && total(units, worth) < NOT_NOW * this.target.odds * this.mind.view.defence(this.target.x, this.target.y, this.mind.skill.wary)) {
@@ -231,7 +233,7 @@ export class Group {
 }
 
 /** The middle of a group: of those who are more or less together, if some have strayed. */
-function middle(units) {
+export function middle(units) {
   const mean = (list) => ({ x: total(list, (u) => u.x) / list.length, y: total(list, (u) => u.y) / list.length });
   const m = mean(units), close = units.filter((u) => near2(u, m.x, m.y) < CLOSE * CLOSE);
   return close.length ? mean(close) : m;

@@ -1,9 +1,10 @@
 // The top bar: Alloy and Power, each with its stock, room, income and spending,
-// and the wind once there's a turbine to turn. Two states have to jump out: a
+// and the wind once there's a turbine to turn; and Isotope in a smaller box, once there is any. Two states have to jump out: a
 // stall (everything is slowed, and by how much) and a full store (income going to
 // waste). Guns are paid first, so they have a strip of their own under Power: what
 // they're drawing, and, in a colour nothing else uses, when they go short. What comes
-// out of wrecks has one under Alloy.
+// out of wrecks has one under Alloy. Isotope is nearly always what a giant waits for, so running
+// short of that is no alarm.
 
 import { resourceIcon } from './icons.js';
 
@@ -13,7 +14,7 @@ const STALL_WARN_MS = 700;     // how long it must last to be worth a warning
 const WARN_GAP_MS = 25000;     // and how long before another of the same
 const LINGER_MS = 1400;        // guns fire in fits and starts, and wrecks run out: keep a strip up between them
 
-const WANTED = { alloy: "Wanted by what you're making, a second", power: "Wanted by your guns and what you're making, a second" };
+const WANTED = { isotope: "Wanted by the giants you're making, a second", alloy: "Wanted by what you're making, a second", power: "Wanted by your guns and what you're making, a second" };
 
 export const whole = (n) => Math.floor(n + 1e-6).toLocaleString('en-GB');
 /** A rate: one decimal while it's small, none once it isn't. */
@@ -30,7 +31,7 @@ export class TopBar {
     this.onStall = onStall;
     this.next = 0;
     this.rows = {};
-    for (const [key, name] of [['alloy', 'Alloy'], ['power', 'Power']]) {
+    for (const [key, name] of [['alloy', 'Alloy'], ['power', 'Power'], ['isotope', 'Isotope']]) {
       const box = document.createElement('div');
       box.className = `res ${key}`;
       box.innerHTML = `
@@ -54,11 +55,13 @@ export class TopBar {
     this.wrecks.className = 'fromWrecks';
     this.wrecks.hidden = true;
     this.rows.alloy.box.append(this.wrecks);
+    this.rows.isotope.box.hidden = true;
     this.reset();
   }
 
   reset() {
     this.next = 0;
+    this.showIsotope(false);
     this.warnedAt = {};      // by what's short
     this.since = {};
     this.gunsAt = -1e9;      // when guns last drew any Power, and when they last went short
@@ -66,6 +69,12 @@ export class TopBar {
     this.gunShare = 1;
     this.gunOut = 0;         // smoothed, or it couldn't be read
     this.wrecksAt = -1e9;    // when any Alloy last came out of wrecks, or waited to
+  }
+
+  /** Room for a third box: the bar, and what stands beside it, moves over for it (style.css). */
+  showIsotope(on) {
+    this.rows.isotope.box.hidden = !on;
+    document.documentElement.classList.toggle('three', on);
   }
 
   /** Is a resource holding up what's being made? Guns are a separate matter. */
@@ -131,21 +140,23 @@ export class TopBar {
       const title = `Wind: ${rate(wind.now)} now, between ${wind.min} and ${wind.max} on this map`;
       if (this.wind.title !== title) this.wind.title = title;
     }
+    if (this.rows.isotope.box.hidden && (econ.isotope > 0 || econ.isotopeIn > 0)) this.showIsotope(true);
     for (const key in this.rows) {
-      const r = this.rows[key];
+      const r = this.rows[key], small = key === 'isotope'; // no room for the room but in the corner
+      if (small && r.box.hidden) continue;
       const have = econ[key], room = econ[`${key}Max`], income = econ[`${key}In`], spend = econ[`${key}Out`];
       const stall = TopBar.stalled(econ, key), short = key === 'power' && TopBar.gunsShort(econ), full = !stall && !short && have >= room - 0.5 && income > spend;
       setText(r.stock, whole(have));
-      setText(r.room, `/ ${whole(room)}`);
+      setText(r.room, small ? '' : `/ ${whole(room)}`);
       setText(r.in, `+${rate(income)}`);
       setText(r.out, `−${rate(spend)}`);
       setText(r.flag, stall ? 'SHORT' : full ? 'FULL' : '');
-      setText(r.note, stall ? `building at ${Math.floor(econ[`${key}Share`] * 100)}%` : full ? `wasting ${rate(income - spend)}` : 'a second');
+      setText(r.note, stall ? `${small ? '' : 'building '}at ${Math.floor(econ[`${key}Share`] * 100)}%` : full ? `wasting ${rate(income - spend)}` : small ? `/ ${whole(room)}` : 'a second');
       const width = `${Math.round(Math.min(1, room > 0 ? have / room : 0) * 1000) / 10}%`;
       if (r.fill.style.width !== width) r.fill.style.width = width;
       r.box.classList.toggle('stall', stall);
       r.box.classList.toggle('full', full);
-      this.watch(key, stall, now);
+      this.watch(key, stall && !(small && income > 0), now);
     }
   }
 }

@@ -253,6 +253,7 @@ const FIELDS = {
   open: madeMap(SIZE, () => 60, { deposits: DIGS }),
   gorge: madeMap(SIZE, (x, y) => (inWall(x) && Math.abs(y - 47.5) > 2 ? 400 : 60), { deposits: DIGS }), // cliffs, and a pass four tiles wide
   sea: madeMap(SIZE, (x) => (inWall(x) ? -40 : 60), { deposits: DIGS }),
+  rifts: madeMap(SIZE, () => 60, { deposits: DIGS, rifts: [spot(30, 30), spot(47.5, 47.5), spot(SIZE - 31, SIZE - 31)] }),
   steep: madeMap(SIZE, (x) => 60 + 25.6 * Math.max(0, 5 - Math.abs(x - 47.5)), { deposits: DIGS }), // a ridge only bots can climb
 };
 const field = (name, more = {}) => new World({ seed: 3, map: FIELDS[name], startingForces: 'prime', victory: 'prime', ...more });
@@ -691,6 +692,60 @@ const SCENES = {
     };
     const [radar, none] = [hits(true), hits(false)];
     return (radar > 500 && none === 0) || `a Longreach did ${radar.toFixed(0)} damage with radar, ${none.toFixed(0)} without`;
+  },
+  // A few of them take the vents on its side and in the middle, one after the other, and leave the enemy's; and one that is taken from it, it takes back.
+  vents() {
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x, start.y + 100);
+      squad(w, 'trooper', 0, 14, start.x + 250, start.y - 60);
+    }, { map: 'rifts', tweak: { ventsAt: 0, first: 1e9, guns: 0 } });
+    const { list } = s.w.rifts, held = () => list.map((r) => r.holder).join();
+    let most = 0;
+    s.run(150, () => { most = Math.max(most, ...s.f.army.groups.filter((g) => g.kind === 'vent').map((g) => g.ids.length)); });
+    if (held() !== '0,0,-1') return `it holds ${held()} of three vents`;
+    if (most > 7) return `${most} of 14 went to take an empty vent`;
+    squad(s.w, 'trooper', 1, 2, list[0].x, list[0].y);
+    for (const u of living(s.w, 1)) u.hold = true;
+    let lost = false;
+    s.run(110, () => { lost ||= list[0].holder === 1; });
+    if (living(s.w, 1).length) return 'two Troopers are still at its vent';
+    return list[0].holder === 0 || `the vent they took is ${list[0].holder}'s`;
+  },
+  // Easy leaves them all alone; it's for people who are still finding out what Alloy is.
+  novents() {
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x, start.y + 100);
+      squad(w, 'trooper', 0, 14, start.x + 250, start.y - 60);
+    }, { map: 'rifts', level: 'easy', tweak: { first: 1e9 } });
+    s.w.rifts.list[0].holder = 0;
+    s.run(120);
+    return !s.f.army.groups.some((g) => g.kind === 'vent') && !mine(s.w, 'isotopeTap') || 'Easy went for a vent';
+  },
+  // With a vent, an Advanced Builder and plenty of everything: a Tap on the vent, a Crucible, and giants out of that, which go along to attack.
+  giants() {
+    const s = scene((w) => {
+      w.spawnUnit('prime', 0, start.x, start.y + 100);
+      squad(w, 'anvil', 0, 20, start.x + 250, start.y - 60);
+      squad(w, 'advancedRover', 0, 2, start.x + 150, start.y + 150);
+      for (let k = 0; k < 3; k++) w.spawnBuilding('vault', 0, 3 + 6 * k, 70);
+      for (let k = 0; k < 4; k++) w.spawnBuilding('fusionPlant', 0, 3 + 7 * k, 80);
+      w.spawnBuilding('heavyYard', 0, 20, 60);
+      w.spawnBuilding('botYard', 1, 80, 45);
+    }, { map: 'rifts', level: 'hard', tweak: { ventsAt: 0, techAt: 0, first: 300 * TICK_RATE } }); // no attack before there's a giant to go with it
+    const seen = { isotopeTap: 0, crucible: 0, giant: 0, out: 0 };
+    s.w.econ[0].isotope = 1000;
+    s.run(600, () => {
+      const e = s.w.econ[0];
+      e.alloy = e.alloyMax;
+      e.power = e.powerMax;
+      if (s.w.tick % 20 || seen.out) return;
+      for (const t of ['isotopeTap', 'crucible']) if (mine(s.w, t)) seen[t] ||= s.w.tick;
+      const big = armed(s.w).filter((u) => UNIT_DEFS[u.type].cls === 'walker');
+      if (big.length) seen.giant ||= s.w.tick;
+      if (big.some((u) => u.x > 60 * TILE)) seen.out = s.w.tick;
+    });
+    const missing = Object.keys(seen).filter((k) => !seen[k]);
+    return !missing.length || `in ten minutes with plenty of everything: no ${missing.join(', no ')}`;
   },
   // A builder with the enemy upon it runs.
   scatter() {

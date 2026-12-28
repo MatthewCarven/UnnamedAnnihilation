@@ -72,6 +72,18 @@ const TIPS = [
     done: (s) => s.advanced,
     text: () => 'Ready for bigger things? Your yard can make an Advanced Builder. It puts up tech level 2: heavy tanks, stronger towers, and guns that reach a third of the map.',
   },
+  {
+    key: 'vents',
+    when: (s) => s.fighters >= 6 && s.generators >= 3,
+    done: (s) => s.vents > 0,
+    text: () => 'See the violet diamonds on the small map? Those are Rift vents. Keep some units beside one for 10 seconds with no enemy there, and it pays you Isotope from then on.',
+  },
+  {
+    key: 'giants',
+    when: (s) => s.isotope >= 250 && s.advanced,
+    done: (s) => s.has.crucible > 0,
+    text: () => 'You have the Isotope for something big. An Advanced Builder can put up a Crucible, and that makes giants. An Isotope Tap on a vent you hold brings in five times as much.',
+  },
 ];
 
 export class Tips {
@@ -115,6 +127,8 @@ export class Tips {
       generators: has.solar + has.wind + has.geo + has.fusionPlant,
       advanced: units.some((u) => UNIT_DEFS[u.type].builds?.some((t) => BUILDING_DEFS[t].tier > 1)) || yards.some((b) => b.queue.some((t) => t.startsWith('advanced'))),
       alloy: world.econ[PLAYER_TEAM].alloy,
+      isotope: world.econ[PLAYER_TEAM].isotope,
+      vents: world.rifts.list.filter((r) => r.holder === PLAYER_TEAM).length,
       yards: yards.length,
       making: yards.some((b) => b.queue.length),
       units: units.length - units.filter((u) => u.type === 'prime').length,

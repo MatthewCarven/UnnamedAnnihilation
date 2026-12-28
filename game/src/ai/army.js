@@ -9,6 +9,7 @@ import { apart } from './land.js';
 import { near2, total, worth } from './view.js';
 import { Group, PREY_GUARD } from './group.js';
 import { Scout } from './scout.js';
+import { Vents } from './vents.js';
 
 const GATHER = [11, 0.36];   // the gathering place: at least so many tiles from home, at most this share of the road
 const MOVE_UP = 7 * TILE;    // it moves when the base has grown by this much
@@ -47,6 +48,7 @@ export class Army {
     this.scoutAt = 0;
     this.wave = mind.skill.force; // the least the next attack should be
     this.sent = 0;               // attacks so far
+    this.vents = new Vents(this);
   }
 
   get world() {

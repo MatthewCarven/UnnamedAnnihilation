@@ -13,13 +13,13 @@ import { PLAYER_TEAM } from './selection.js';
 const MAX_VOICES = 28;        // one-shot sounds at a time
 const PER_TICK = {
   crack: 3, thump: 2, mortar: 2, rocket: 2, boom: 3, surge: 1, hiss: 1, blast: 1, clank: 2, done: 1, ready: 1, crumble: 2, burst: 3,
-  zap: 3, lance: 2, siege: 2, fizz: 2, strip: 2, mend: 1, weld: 2, gnash: 2, ratchet: 2, emptied: 1, marked: 1,
+  stomp: 2, zap: 3, lance: 2, siege: 2, fizz: 2, strip: 2, mend: 1, weld: 2, gnash: 2, ratchet: 2, emptied: 1, marked: 1,
 };
 const GAP_MS = {
   crack: 28, thump: 45, mortar: 60, rocket: 60, boom: 55, surge: 0, hiss: 200, blast: 0,
   clank: 120, done: 150, ready: 150, crumble: 90, burst: 70, tick: 20, settle: 40, deny: 120, warn: 1000,
   zap: 40, lance: 60, siege: 90, fizz: 45, strip: 90, mend: 300, weld: 260, falter: 1000, gnash: 240, ratchet: 220, emptied: 180, marked: 220,
-  alarm: 1000, mayday: 1000, victory: 3000, defeat: 3000, standoff: 3000,
+  stomp: 90, claimed: 600, bereft: 600, alarm: 1000, mayday: 1000, victory: 3000, defeat: 3000, standoff: 3000,
 };
 const WHINES = 5;             // rotary loops at a time
 const QUIET = 0.02;           // don't bother below this
@@ -86,8 +86,8 @@ export class Sound {
     return { gain: near / (1 + 1.6 * off * off * off), pan: Math.max(-0.85, Math.min(0.85, dx * 0.6)) };
   }
 
-  /** The last tick's events. */
-  play(world, cam) {
+  /** The last tick's events, and where giants have put a foot down. */
+  play(world, cam, footfalls = []) {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
     const wanted = {};
     const want = (kind, x, y, size, least = 0) => {
@@ -101,7 +101,8 @@ export class Sound {
       if (e.type === 'shot') {
         const wp = WEAPONS[e.weapon];
         const heavy = Math.min(1, wp.damage / 45);
-        if (wp.look === 'bullet') want('crack', e.x, e.y, heavy);
+        if (wp.arms && !wp.rotary) want('siege', e.x, e.y, 0.4);
+        else if (wp.look === 'bullet') want('crack', e.x, e.y, heavy);
         else if (wp.look === 'shell') want('thump', e.x, e.y, heavy);
         else if (wp.look === 'mortar') want('mortar', e.x, e.y, wp.rotary ? 0.5 : 1);
         else if (wp.look === 'rocket' || wp.look === 'missile') want('rocket', e.x, e.y, heavy);
@@ -112,7 +113,7 @@ export class Sound {
       } else if (e.type === 'hit') {
         const { splash: s, look } = WEAPONS[e.weapon];
         if (look === 'pulse' || look === 'lance') want('fizz', e.x, e.y, look === 'lance' ? 0.9 : 0.5);
-        else if (s && e.what !== 'water') want('boom', e.x, e.y, Math.min(1, s / 60), look === 'siege' ? FAR_OFF / 2 : 0);
+        else if (s && e.what !== 'water') want('boom', e.x, e.y, look === 'bullet' ? 0.2 : Math.min(1, s / 60), look === 'siege' ? FAR_OFF / 2 : 0);
       } else if (e.type === 'death') {
         want(UNIT_DEFS[e.unit].blast ? 'blast' : 'boom', e.x, e.y, Math.min(1, UNIT_DEFS[e.unit].radius / 14));
       } else if (e.type === 'vent') {
@@ -136,6 +137,7 @@ export class Sound {
         (wanted[e.type === 'built' ? 'done' : 'ready'] ??= []).push({ pan: p.pan, loud: Math.max(0.35, p.gain), size: 1 });
       }
     }
+    for (const f of footfalls) want('stomp', f.x, f.y, 0.8);
     // Repairs and work on wrecks have no events of their own while they go on: a quiet noise now and then.
     if (world.tick % 7 === 0) {
       const pace = [];
@@ -154,7 +156,7 @@ export class Sound {
     }
   }
 
-  /** A sound of the panels' and pages' own, from nowhere on the map: 'tick', 'settle', 'deny', 'warn', 'falter', 'alarm', 'mayday', 'victory', 'defeat' or 'standoff'. */
+  /** A sound of the panels' and pages' own, from nowhere on the map: 'tick', 'settle', 'deny', 'warn', 'falter', 'claimed', 'bereft', 'alarm', 'mayday', 'victory', 'defeat' or 'standoff'. */
   cue(kind) {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
     const now = performance.now();
@@ -291,6 +293,15 @@ export class Sound {
     this.hush(t, out, 'bandpass', 4200, 900, 1.6, 0.42, 0.4, true);
   }
 
+  /** A giant's foot coming down: felt more than heard, with a clank of the ankle after it. */
+  stomp(t, s) {
+    const out = this.voice(t, s, 0.6, 0.008, 0.42);
+    if (!out) return;
+    this.tone(t, out, 'sine', 62 + 6 * Math.random(), 26, 0.34);
+    this.hush(t, out, 'lowpass', 420, 90, 0.6, 0.3, 0.6);
+    this.hush(t + 0.13, out, 'bandpass', 900 + 200 * Math.random(), 620, 5, 0.09, 0.5, true);
+  }
+
   /** A big gun: a crack, a push in the chest, and the roll of it coming back off the hills. */
   siege(t, s) {
     const big = s.size, out = this.voice(t, s, 0.55 + 0.4 * big, 0.004, 0.7 + 1.2 * big);
@@ -381,6 +392,16 @@ export class Sound {
         this.tone(when, out, 'square', f * 2, f * 1.96, 0.05, true);
       }
     }
+  }
+
+  /** A Rift vent taken: a fifth, opening upwards, with a shimmer on it. */
+  claimed(t, s) {
+    this.sting(t, s, [[0, 294, 0.5, 'triangle'], [0.12, 440, 0.6, 'triangle'], [0.24, 660, 1.1, 'sine']], 0.22, 2.01);
+  }
+
+  /** One gone to the other side: the same, closing. */
+  bereft(t, s) {
+    this.sting(t, s, [[0, 440, 0.4, 'triangle'], [0.14, 311, 0.9, 'triangle']], 0.18, 0.5);
   }
 
   // How a game ends, in the building chord's key (D). Slow notes, each with an octave under or over it.

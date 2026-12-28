@@ -5,6 +5,7 @@
 // splashes count too. A fight going on in one place is one warning, not one every few seconds;
 // trouble somewhere new gets its own once the last has been read. The Prime is a matter apart:
 // it never has to wait for the others, and it's said even in plain view when it's badly hurt.
+// So is a Rift vent lost; and that somebody is at one, once each time they come.
 
 import { BUILDING_DEFS, UNIT_DEFS, WEAPONS } from '../sim/defs.js';
 import { PLAYER_TEAM } from './selection.js';
@@ -33,6 +34,7 @@ export class Alerts {
     this.primeAt = -1e9;
     this.primeHitAt = -1e9;
     this.wasBad = false;
+    this.troubled = new Set(); // Rift vents we've said there's an enemy at
     this.warned = 0;
   }
 
@@ -59,6 +61,7 @@ export class Alerts {
       this.health.delete(e.id);
       if (!byUs(e)) hit.push({ o: null, x: e.x, y: e.y, type: e.unit ?? e.building, building: e.type === 'collapse', gone: true });
     }
+    this.lookAtVents(world, camera, clock);
     if (!hit.length) return;
     const prime = hit.find((h) => h.type === 'prime' && !h.gone);
     if (prime) this.lookAtPrime(prime.o, camera, clock);
@@ -73,6 +76,18 @@ export class Alerts {
     const name = (BUILDING_DEFS[h.type] ?? UNIT_DEFS[h.type]).name;
     this.spot = { x: h.x, y: h.y, at: clock, seen: clock };
     this.warn(`${name} ${h.gone ? 'lost' : 'under attack'}`, h, clock);
+  }
+
+  lookAtVents(world, camera, clock) {
+    for (const r of world.rifts.list) {
+      const lost = world.events.some((e) => e.type === 'taken' && e.rift === r.id && e.from === PLAYER_TEAM);
+      if (lost) this.warn('Rift vent lost', { o: null, x: r.x, y: r.y }, clock);
+      if (lost || r.quiet || r.holder !== PLAYER_TEAM) this.troubled.delete(r.id);
+      else if (!this.troubled.has(r.id) && (this.inView(camera, r) || clock - this.at >= GAP_MS)) {
+        this.troubled.add(r.id);
+        if (!this.inView(camera, r)) this.warn('Enemies at your Rift vent', { o: null, x: r.x, y: r.y }, clock);
+      }
+    }
   }
 
   lookAtPrime(u, camera, clock) {

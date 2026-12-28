@@ -208,7 +208,8 @@ export function drawBuildings(ctx, world, v, alpha, now, { icons, dpr, fx, selec
         a.unit = making;
         a.radius = making ? UNIT_DEFS[making].radius : 0;
         a.progress = b.progress ?? 0;
-        a.work = def.builds?.length ? !!b.working : true;
+        a.work = def.builds?.length ? !!b.working : def.role === 'tap' ? paying(world, b) : def.turns ? econ?.synthOut > 0 : true;
+        a.fills = def.stores.isotope ? [a.fill, share(econ?.power, econ?.powerMax), share(econ?.isotope, econ?.isotopeMax)] : null;
         a.turn = def.wind ? fx.rotor(b.id, alpha) : 0;
         a.charge = loaded(b, def.weapon);
         a.on = !(econ?.blackout > 0); // is there Power for a radar?
@@ -248,6 +249,12 @@ export function starved(world, x, weapon, special = null) {
 }
 
 const share = (have, room) => (room > 0 ? have / room : 0);
+
+/** Is an Isotope Tap getting anything? Only while its side holds the vent, with nobody else about. */
+const paying = (world, b) => {
+  const under = world.plots.sourceUnder(BUILDING_DEFS[b.type], b.tx, b.ty), r = under && world.rifts.at(under);
+  return !!r && r.holder === b.team && r.quiet;
+};
 
 /** Corner brackets round a footprint: selected, or under the pointer. */
 function corners(ctx, b, colour, px, width) {

@@ -1,8 +1,8 @@
 // Draws the world. Reads simulation state, never changes it.
 
-import { TILE, TAU } from '../sim/constants.js';
+import { TILE, TAU, TICK_RATE } from '../sim/constants.js';
 import { hash2i } from '../sim/rng.js';
-import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
+import { BUILDING_DEFS, GIANT, RIFT, UNIT_DEFS } from '../sim/defs.js';
 import { angleDiff, RAD_PER_ANGLE } from '../sim/fmath.js';
 import { UNIT_SHAPES, drawIcon, drawMarks, teamPalette } from './units.js';
 import { POWER_COLOR } from './buildings.js';
@@ -285,9 +285,11 @@ export class Renderer {
       const d = this.dpr;
       icon(this.decor.deposits, 2.6 * d, '#c9d4de', 'circle');
       icon(this.decor.vents, 3.4 * d, '#ff8a3d', 'circle');
+      this.drawHolds(world, visible, px, t, false);
       icon(this.decor.rifts, 5 * d, '#b77cff', 'diamond');
       return;
     }
+    this.drawHolds(world, visible, 1 / v.z, t, true);
 
     for (const d of this.decor.deposits) {
       if (!visible(d.x, d.y, d.R)) continue;
@@ -297,7 +299,7 @@ export class Renderer {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const r of this.decor.rifts) {
-      if (!visible(r.x, r.y, 60)) continue;
+      if (!visible(r.x, r.y, 60) || world.plots.at(Math.floor(r.x / TILE), Math.floor(r.y / TILE))) continue; // a Tap has the glow now
       const pulse = 0.75 + 0.25 * Math.sin(t / 650 + r.phase);
       const glow = ctx.createRadialGradient(r.x, r.y, 0, r.x, r.y, 58);
       glow.addColorStop(0, `rgba(185,125,255,${0.5 * pulse})`);
@@ -336,12 +338,51 @@ export class Renderer {
     }
   }
 
+  /**
+   * The circle round each Rift vent, in its holder's colour, or violet dashes if it's nobody's. While somebody is
+   * taking it, a band in his colour runs round it; with both sides there it blinks. px: a device pixel in world units.
+   */
+  drawHolds(world, visible, px, t, near) {
+    const ctx = this.ctx, R = RIFT.radius, w = this.dpr * px;
+    for (const r of world.rifts.list) {
+      if (!visible(r.x, r.y, R + 10)) continue;
+      const colour = r.holder >= 0 ? PALETTES[r.holder].base : '#b77cff', trouble = r.crowded || (!r.quiet && r.holder >= 0);
+      if (near && r.holder >= 0) {
+        ctx.globalAlpha = 0.07;
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, R, 0, TAU);
+        ctx.fill();
+      }
+      ctx.lineCap = 'butt';
+      ctx.setLineDash(r.holder >= 0 ? [] : [14, 12]);
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, R, 0, TAU);
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = '#0a0c10';
+      ctx.lineWidth = Math.max(4.5, 3 * w);
+      ctx.stroke();
+      ctx.globalAlpha = trouble && Math.sin(t / 130) > 0 ? 0.35 : 0.85;
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = Math.max(2.4, 1.5 * w);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      if (r.by < 0) continue;
+      ctx.strokeStyle = PALETTES[r.by].light;
+      ctx.lineWidth = Math.max(7, 4 * w);
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, R - Math.max(8, 5 * w), -TAU / 4, -TAU / 4 + (TAU * r.progress) / (RIFT.time * TICK_RATE));
+      ctx.stroke();
+    }
+  }
+
   /** Units, with selection rings and waypoint lines under them. Positions and facings interpolate between ticks. */
   drawUnits(world, v, alpha, now, ui) {
     const ctx = this.ctx, z = v.z, px = 1 / z; // px: one device pixel in world units
     const selected = ui?.selected, fx = this.effects;
     const icons = z < ICON_ZOOM * this.dpr;
-    const pad = icons ? 10 * px : 40;
+    const pad = icons ? 10 * px : 60;
     const ordersOf = (u) => ui?.coming?.get(u.id) ?? u.orders;
     const shown = [];
     for (const u of world.entities) {
@@ -351,6 +392,8 @@ export class Renderer {
       }
       shown.push({ u, x, y });
     }
+    const tall = (s) => UNIT_DEFS[s.u.type].radius > GIANT;
+    if (shown.some(tall)) shown.sort((a, b) => tall(a) - tall(b)); // giants over everybody else
 
     if (selected?.size) {
       // Waypoint lines: from each selected unit through its queued stops, coloured by kind of order.
@@ -423,12 +466,12 @@ export class Renderer {
     ctx.fillStyle = 'rgba(0,0,0,0.22)'; // soft shadows
     ctx.beginPath();
     for (const { u, x, y } of shown) {
-      const r = UNIT_DEFS[u.type].radius;
-      ctx.moveTo(x + 2 + r * 0.9, y + 3);
-      ctx.arc(x + 2, y + 3, r * 0.9, 0, TAU);
+      const r = UNIT_DEFS[u.type].radius, off = r > GIANT ? 11 : 2; // from higher up it falls further off
+      ctx.moveTo(x + off + r * 0.9, y + off + 1);
+      ctx.arc(x + off, y + off + 1, r * 0.9, 0, TAU);
     }
     ctx.fill();
-    const gun = { kick: 0, phase: 0, hot: 0 }, off = world.econ.map((e) => e.blackout > 0);
+    const gun = { kick: 0, phase: 0, hot: 0, arm: 1 }, gait = { stride: 0 }, off = world.econ.map((e) => e.blackout > 0);
     for (const { u, x, y } of shown) {
       const def = UNIT_DEFS[u.type], shape = UNIT_SHAPES[u.type], p = PALETTES[u.team];
       const turn = (from, to) => {
@@ -437,11 +480,13 @@ export class Renderer {
         ctx.setTransform(c, s, -s, c, v.ox + x * z, v.oy + y * z);
       };
       turn(u.prevAngle, u.angle);
-      shape.hull(ctx, def.radius, p);
+      gait.stride = fx.strideOf(u.id, alpha);
+      shape.hull(ctx, def.radius, p, gait);
       turn(u.prevTurret, u.turret);
       gun.kick = !def.weapon || def.weapon.rotary ? 0 : fx.recoil(u.id, now, def.weapon.reload);
       gun.phase = def.jams ? (off[u.team] ? 0 : now / 700 + u.id) : fx.barrelPhase(u.id, alpha); // a Murk's dish turns while it has Power
       gun.hot = u.heat;
+      gun.arm = fx.arm.get(u.id) ?? 1;
       shape.top(ctx, def.radius, p, gun);
       if (u.marks) drawMarks(ctx, u.type, def.radius, u.marks, gun.kick, this.dpr * px);
     }

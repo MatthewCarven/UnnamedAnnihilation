@@ -31,7 +31,7 @@ export class Places {
     const ax = Math.floor(at.x / TILE - def.w / 2), ay = Math.floor(at.y / TILE - def.h / 2);
     // How many bad tiles, and how many taken ones, there are above and to the left of each tile
     // of the window: then any rectangle can be asked about with four look-ups.
-    const pad = GAP + 6, x0 = ax - r - pad, y0 = ay - r - pad, n = 2 * (r + pad) + 1;
+    const pad = GAP + 8, x0 = ax - r - pad, y0 = ay - r - pad, n = 2 * (r + pad) + 1;
     const bad = new Int32Array((n + 1) * (n + 1)), taken = new Int32Array((n + 1) * (n + 1));
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
@@ -93,9 +93,13 @@ export class Places {
     return true;
   }
 
-  /** The best way to cover a deposit or a vent, or null. */
+  /** The best way to cover a deposit or a vent, or null. A Rift vent has a middle, and that's where a Tap goes. */
   over(type, p, builder) {
     const def = BUILDING_DEFS[type], ways = [];
+    if (def.on === 'rift') {
+      const at = this.world.footprintAt(type, p.x, p.y, this.team);
+      return this.world.canPlace(this.team, type, at.tx, at.ty).ok && this.canReach(type, at.tx, at.ty, builder) ? at : null;
+    }
     for (let k = 0; k < def.w * def.h; k++) {
       const q = this.land.turned ? def.w * def.h - 1 - k : k;
       const tx = p.tx - (q % def.w), ty = p.ty - Math.floor(q / def.w);

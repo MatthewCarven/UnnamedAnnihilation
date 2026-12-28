@@ -300,6 +300,13 @@ html, body {
 .meter div { width: 0; height: 100%; border-radius: 2px; }
 .alloy .meter div { background: linear-gradient(#dde7ef, #9fb0c0); }
 .power .meter div { background: linear-gradient(#ffe48a, #eab22c); }
+.isotope .meter div { background: linear-gradient(#dcc0ff, #9a5cf2); }
+
+/* Isotope has a smaller box. Waiting for some is the usual thing, so that's no alarm. */
+.res.isotope { width: 168px; }
+.res.isotope .in, .res.isotope .out { min-width: 30px; }
+.res.isotope.stall { background: rgba(48, 24, 84, 0.9); border-color: #b77cff; animation: none; box-shadow: none; }
+.res.isotope.stall .flag, .res.isotope.stall .note, .res.isotope.stall .label { color: #e2cdff; }
 
 /* A stall: the whole box goes red and throbs. A full store: amber, and steady. */
 .res.stall {
@@ -394,6 +401,22 @@ html, body {
   #notices { top: 108px; left: auto; right: 336px; align-items: flex-end; transform: none; }
 }
 
+/* With Isotope in it the bar is wider (ui/topbar.js says when), and all of that has to come sooner. */
+@media (max-width: 1340px) {
+  .three #econ { left: auto; right: 336px; transform: none; }
+  .three #notices { left: calc(100vw - 336px - 326px); }
+}
+@media (max-width: 1318px) {
+  .three #bar { top: 74px; }
+  .three #tip { top: 142px; }
+  .three #notices { top: 108px; left: auto; right: 336px; align-items: flex-end; transform: none; }
+}
+@media (max-width: 1004px) {
+  .three .res { width: 184px; }
+  .three .res.isotope { width: 142px; }
+  .three .res .note { overflow: hidden; }
+}
+
 /* Too low for the build panel over the minimap: beside it, then. */
 @media (max-height: 610px) {
   #minimap { right: 336px; }
@@ -482,7 +505,7 @@ html, body {
 #panel .tab:hover { color: #eef3f9; }
 #panel .tab.on { border-bottom-color: #ffd98a; color: #eef3f9; }
 #panel .tab kbd { position: static; }
-#panel .tab.on kbd { visibility: hidden; }
+#panel .tab:not(.next) kbd { display: none; } /* the key goes to the next one along */
 #panel .list { display: flex; flex-direction: column; gap: 4px; margin-top: 7px; }
 #panel .list:empty { display: none; }
 
@@ -513,6 +536,8 @@ html, body {
 #panel .cost { display: flex; gap: 9px; font-variant-numeric: tabular-nums; color: #dbe5ee; }
 #panel .cost > span { display: inline-flex; align-items: center; gap: 3px; }
 #panel .cost .power { color: #ffdf85; }
+#panel .cost .isotope { color: #d5b3ff; }
+#panel .cost > span[hidden] { display: none; }
 #panel .cheaper .cost > span > span { text-decoration: underline; text-decoration-color: #7dff9a; text-underline-offset: 2px; }
 #panel .cost > .short { color: #ff8674; font-weight: 600; }
 #panel .blurb { display: block; font-size: 11px; color: #92a3b6; }
@@ -547,6 +572,8 @@ html, body {
 #panel .about b:empty { display: none; }
 
 #panel .count { position: absolute; top: 21px; right: 6px; font-size: 13px; font-weight: 700; color: #ffd98a; }
+#panel .triple .cost { gap: 6px; }
+#panel .triple .count { top: 31px; right: auto; left: 4px; width: 42px; text-align: right; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 2px #000; } /* three prices take the whole line */
 #panel .queue { margin-top: 6px; padding: 4px 6px; background: rgba(255, 217, 138, 0.09); border-radius: 3px; color: #ffe2a8; }
 #panel .hint { margin-top: 6px; font-size: 11px; color: #7d8da1; }
 #panel .hint:empty { display: none; }

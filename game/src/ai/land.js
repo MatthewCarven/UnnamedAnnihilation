@@ -9,6 +9,7 @@ import { FlowField, STEP_COST } from '../sim/flowfield.js';
 
 const BUILD_REACH = 90;   // a builder this close to a site's edge can work on it, with a little to spare
 const ELBOW_ROOM = 13;    // open tiles of the 25 round a place where an army can stand about
+const MOST = ['bot', 'vehicle']; // where these can go is what counts. Giants get nearly everywhere, but they don't build, and there's seldom one about
 
 export class Land {
   constructor(world, team) {
@@ -57,7 +58,7 @@ export class Land {
   reachOf(p) {
     let home = Infinity, away = Infinity;
     const by = [];
-    for (const cls of CLASS_NAMES) {
+    for (const cls of MOST) {
       const { home: h, away: a } = this.ways[cls];
       let best = Infinity;
       for (let ty = Math.max(0, p.ty - 4); ty <= Math.min(this.H - 1, p.ty + 4); ty++) {
@@ -79,7 +80,7 @@ export class Land {
   distance(x, y, end = 'home') {
     const i = this.tileAt(x, y);
     let best = Infinity;
-    for (const cls of CLASS_NAMES) {
+    for (const cls of MOST) {
       const f = this.ways[cls][end];
       if (f.reachable(i)) best = Math.min(best, lengthOf(f, i));
     }

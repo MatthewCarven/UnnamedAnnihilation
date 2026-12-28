@@ -1,6 +1,6 @@
 # Heavy Rotation — design plan
 
-*Draft 1, 2026-12-15, as Unnamed Annihilation. M0 to M3, the first half of M4 and the first step of M5 are built (see "Decided"); the rest is the plan to argue with.*
+*Draft 1, 2026-12-15, as Unnamed Annihilation. M0 to M3, the first half of M4 and all of M5 are built, and the first two units of tech level 3 (see "Decided"); the rest is the plan to argue with.*
 
 ## The pitch
 
@@ -86,7 +86,7 @@ fighting unit strips it for a better gun and the Alloy is lost.
 Rift vents pay whoever holds the ground round them.
 
 - Each vent has a circle round it, six tiles in radius. Units of one side alone in it for
-  10 s capture it. While both sides are in it, it pays nobody.
+  10 s capture it. While an enemy of its holder is in it, it pays nobody.
 - It stays yours when you leave, until the enemy captures it.
 - A held vent pays a trickle of Isotope from the start of the game, before anyone has
   T2. An Isotope Tap (T2) built on it pays much more, but only while you hold it.
@@ -150,7 +150,7 @@ extreme (the superweapons reach most of the map).
 | **Longreach** | **The big long-range cannon.** Fixed. Shells targets about a third of the map away: slow, huge hit, big Power per shot | **Downpour** — six barrels, spins up, hurls a stream of smaller shells with wide scatter. Area denial |
 | Skyguard | Missile anti-air battery | — |
 | Long-range Radar, Jammer Tower | Radar war | — |
-| Deep Extractor, Fusion Plant, Isotope Tap, Synthesizer, big storage | Economy | — |
+| Deep Extractor, Fusion Plant, Isotope Tap, Synthesizer, Vault (big storage) | Economy | — |
 | Advanced Bot Yard, Heavy Motor Yard | Factories | — |
 
 ### T3 Experimental (costs Isotope)
@@ -158,7 +158,7 @@ extreme (the superweapons reach most of the map).
 | Unit | Role | Rotary version |
 |---|---|---|
 | Crucible | The experimental factory | — |
-| Steeplejack | Giant assault walker, heavy cannons, steps over walls | **Carousel** — twin gatling arms |
+| Steeplejack | Giant assault walker, a heavy cannon on each arm, steps over walls and climbs what bots can't | **Carousel** — twin gatling arms |
 | Groundswell | Slow crawler carrying a long-range cannon: artillery that walks | — |
 | **Skybreaker** | Extreme-range cannon, most of the map | **Skywheel** — the rotary Skybreaker. Enormous upkeep, wide scatter, terrifying |
 | Sunfall Silo / Parasol | Strategic missile / anti-missile | — |
@@ -428,7 +428,7 @@ of units, a turret 1.6 times its price. For its price the Anvil is the best T1 u
 Spinner Posts but lose to the Anvils they're meant to counter; Gadflies are only good for raids. (Whole games say something else about Stovepipes: `tools/trials.mjs units`
 has them second only to the Highball for what they do for their price.)
 
-### Weapons as of M5 step 2
+### Weapons as of M5 step 3
 
 | Unit | Health | Range | Damage | Reload | Splash | Power | Notes |
 |---|---|---|---|---|---|---|---|
@@ -450,6 +450,8 @@ has them second only to the Highball for what they do for their price.)
 | **Spinner Post** | 750 | 275 | 7 | 0.1 s | | 12 a second | turret, rotary |
 | Limelight | 2400 | 430 | 140 | 2 s | | 80 a shot | turret, a beam |
 | **Turnstile** | 3200 | 350 | 16 | 0.09 s | | 34 a second | turret; rotary: 3 s up, 10 s of heat, 3.6 s vent |
+| Steeplejack | 13000 | 380 | 2 × 420 | 2.6 s | 45 | | left arm, then right; dies with a blast: 500 over 150 |
+| **Carousel** | 17000 | 340 | 60 | 0.07 s | 32 | 40 a second | the arms in turn; rotary: 3 s up, 10 s of heat, 3.6 s vent; the same blast |
 | Longreach | 2800 | 500–2200 | 650 | 12 s | 110 | 1200 a shot | big gun; strays 1.2% |
 | **Downpour** | 3200 | 500–1900 | 155 | 0.8 s | 80 | 170 a second | big gun; strays 8.5%; rotary: 8 s up, 20 s of heat, 8 s vent |
 

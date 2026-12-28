@@ -35,7 +35,8 @@ Both are in the game, but only in the "Army and base" start.
   Spinner Post, Bot Yard, Motor Yard, Alloy Silo, Geothermal Tap, Radar Mast, Deep Extractor, Isotope Tap, Surge Shot.
 - **Used here and there, not for anything like ours:** Anvil (a tank in fan-made material only), Needle, Volley, Skybreaker (a gunship in
   Warcraft), Skyguard (small games' titles), Crucible (a vehicle in War Commander), Prime.
-- **Plain words everybody uses:** Trooper, Builder Bot, Extractor, Solar Array, Wind Turbine, Battery, Barricade, Fusion Plant, Synthesizer.
+- **Plain words everybody uses:** Trooper, Builder Bot, Extractor, Solar Array, Wind Turbine, Battery, Barricade, Fusion Plant, Synthesizer,
+  Vault (looked up 2026-12-28 with web searches only: a store in Mindustry, Boom Beach and DomiNations; none turned up in the big strategy games).
 
 ## How it was checked
 

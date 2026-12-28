@@ -4,6 +4,7 @@
 //                                                        the table AGAINST in src/ai/levels.js
 //     --alloy 2700 --rounds 8 --rows slab,millstone --cols limelight,turnstile
 //   node tools/trials.mjs mix slab millstone             what Alloy in one type holds up against, of a mix of tech level 1: EDGE in src/ai/view.js
+//     --alloy 7200 --against slab=0.5,millstone=0.5 --ratios 1,1.5,2     for giants, which cost more than all that by themselves
 //   node tools/trials.mjs units hard hard                whole games: the damage each type did for its price, in Alloy's worth
 //                                                        (hard:needle=3,volley=3 for both, to see enough of something they seldom make)
 //   node tools/trials.mjs paired hard hard:heavy=2       the same seeds with side X as the first and then as the second: which games does it turn round?
@@ -160,13 +161,13 @@ async function main(args) {
     let k = 0;
     for (const a of rows) console.log(a.padEnd(11) + cols.map((b) => (a === b ? '.' : fixed(mean(out.slice(k, k += rounds)))).padStart(9)).join(''));
   } else if (what === 'mix') {
-    const jobs = [];
-    for (const t of plain) for (const ratio of RATIOS) for (let r = 1; r <= rounds; r++) jobs.push({ armies: [{ [t]: alloy }, Object.fromEntries(Object.entries(MIX).map(([m, share]) => [m, share * ratio * alloy]))], seed: r });
+    const jobs = [], ratios = flags.ratios?.split(',').map(Number) ?? RATIOS, mix = flags.against ? Object.fromEntries(flags.against.split(',').map((s) => s.split('=')).map(([t, n]) => [t, Number(n ?? 1)])) : MIX;
+    for (const t of plain) for (const ratio of ratios) for (let r = 1; r <= rounds; r++) jobs.push({ armies: [{ [t]: alloy }, Object.fromEntries(Object.entries(mix).map(([m, share]) => [m, share * ratio * alloy]))], seed: r });
     const out = await runAll(jobs, workers);
-    console.log(`${alloy} Alloy in one type against so many times as much in a mix of tech level 1, ${rounds} fights each. Where it goes from + to - is what it's worth`);
-    console.log(''.padEnd(13) + RATIOS.map((r) => `x${r}`.padStart(7)).join(''));
+    console.log(`${alloy} Alloy in one type against so many times as much in ${flags.against ?? 'a mix of tech level 1'}, ${rounds} fights each. Where it goes from + to - is what it's worth`);
+    console.log(''.padEnd(13) + ratios.map((r) => `x${r}`.padStart(7)).join(''));
     let k = 0;
-    for (const t of plain) console.log(t.padEnd(13) + RATIOS.map(() => fixed(mean(out.slice(k, k += rounds)), 2).padStart(7)).join(''));
+    for (const t of plain) console.log(t.padEnd(13) + ratios.map(() => fixed(mean(out.slice(k, k += rounds)), 2).padStart(7)).join(''));
   } else if (what === 'units') {
     const [a = 'hard', b = a] = plain, out = await runAll(seeds.map((seed) => ({ seed, size, side: seed % 2 ? 0 : 1, levels: seed % 2 ? [a, b] : [b, a] })), workers), sum = {};
     for (const { rows } of out) {

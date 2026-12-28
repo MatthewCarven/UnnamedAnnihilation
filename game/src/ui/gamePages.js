@@ -50,6 +50,7 @@ const ROWS = [
   ['fallen', 'Buildings lost'],
   ['alloy', 'Alloy brought in'],
   ['reclaimed', 'of it from wrecks'],
+  ['isotope', 'Isotope brought in'],
   ['marks', 'Better guns from wrecks'],
 ];
 

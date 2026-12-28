@@ -31,13 +31,13 @@
 //   { type: 'resign', team }                        give up the game (ending.js)
 //
 // Each tick leaves `events` behind (shots, hits, deaths, vents, buildings
-// started, finished, lost and scrapped, what has been repaired, wrecks used up, and the end)
+// started, finished, lost and scrapped, what has been repaired, wrecks used up, Rift vents taken, and the end)
 // for the renderer and the sound. The sim never reads them back.
 
 import { generateMap, mapChecksum, groundZ } from './map.js';
 import { Rng, hashWords } from './rng.js';
 import { TILE } from './constants.js';
-import { UNIT_DEFS, BUILDING_DEFS, BUILDING_TYPES, UNIT_TYPES, NEIGHBOUR_RULES, CLASS_NAMES, AREA_MAX } from './defs.js';
+import { UNIT_DEFS, BUILDING_DEFS, BUILDING_TYPES, UNIT_TYPES, NEIGHBOUR_RULES, CLASS_NAMES, AREA_MAX, GIANT } from './defs.js';
 import { atan2 } from './fmath.js';
 import { buildClassGrids } from './grid.js';
 import { FieldCache } from './flowfield.js';
@@ -50,6 +50,7 @@ import { Construction, siteHealth } from './construction.js';
 import { keepPaths } from './repath.js';
 import { windAt } from './wind.js';
 import { Wreckage } from './wrecks.js';
+import { Rifts } from './rifts.js';
 import { Ending } from './ending.js';
 import { Sight } from './sight.js';
 import { idle, onWrecks, ownIdea, wallMargin } from './common.js';
@@ -103,13 +104,14 @@ export class World {
     this.mover = new Mover(this);
     this.combat = combat ? new Combat(this) : null;
     this.plots = new Plots(this);
+    this.rifts = new Rifts(this); // Rift vents, and who holds them
     this.economy = new Economy(this);
     this.econ = this.economy.teams; // by team: stock, room, rates and shares
     this.over = null;           // how it ended: { winner, beaten, why, tick } (ending.js)
     this.sight = new Sight(this, fog);
     // By team, what it has done so far, until the game is over: units made and lost, buildings finished
-    // and lost, marks gained, and Alloy come in (all of it), of which out of wrecks.
-    this.tally = this.econ.map(() => ({ made: 0, lost: 0, built: 0, fallen: 0, marks: 0, alloy: 0, reclaimed: 0 }));
+    // and lost, marks gained, Alloy come in (all of it), of which out of wrecks, and Isotope.
+    this.tally = this.econ.map(() => ({ made: 0, lost: 0, built: 0, fallen: 0, marks: 0, alloy: 0, reclaimed: 0, isotope: 0 }));
     this.construction = new Construction(this);
     this.ending = new Ending(this, victory);
     this.scrapping = [];        // buildings told this tick to come down
@@ -495,9 +497,17 @@ export class World {
       }
       return true;
     };
-    const slots = main.length ? planFormation(main, gx, gy, valid) : [];
+    // Giants stand together in front, where there's room: the rest needn't keep as far apart as they do.
+    const giants = main.filter((e) => e.radius > GIANT), others = main.filter((e) => e.radius <= GIANT);
+    const slots = new Map(), put = (list, x, y) => planFormation(list, x, y, valid).forEach((s, i) => slots.set(list[i], s));
+    if (others.length) put(others, gx, gy);
+    if (giants.length) {
+      const ahead = others.length ? this.inFront(main, others, giants, gx, gy) : null;
+      if (ahead && valid(ahead.x, ahead.y)) put(giants, ahead.x, ahead.y);
+      else put(giants, gx, gy);
+    }
     const kindFor = (def) => (def.weapon ? kind : 'move'); // nothing to stop and fight with
-    main.forEach((e, i) => this.command(e.unit, { kind: kindFor(e.def), x: slots[i].x, y: slots[i].y, field: plans[e.def.cls].field, target: 0 }, cmd.queue));
+    for (const e of main) this.command(e.unit, { kind: kindFor(e.def), x: slots.get(e).x, y: slots.get(e).y, field: plans[e.def.cls].field, target: 0 }, cmd.queue);
 
     // Units in another region (an island, a plateau only bots reach) go as
     // near the click as their own region allows.
@@ -507,6 +517,14 @@ export class World {
       const c = tileCentre(field.goal);
       this.command(e.unit, { kind: kindFor(e.def), x: c.x, y: c.y, field, target: 0 }, cmd.queue);
     }
+  }
+
+  /** The middle of a formation of giants ahead of everybody else's, which is round (gx, gy). */
+  inFront(all, others, giants, gx, gy) {
+    const mean = (k) => all.reduce((sum, e) => sum + e[k], 0) / all.length, dx = gx - mean('sx'), dy = gy - mean('sy');
+    const len = Math.sqrt(dx * dx + dy * dy), deep = (list) => Math.ceil(list.length / Math.ceil(Math.sqrt(list.length))) * (Math.max(...list.map((e) => e.radius)) + 6);
+    const off = deep(others) + deep(giants);
+    return len < 1 ? null : { x: gx + (dx / len) * off, y: gy + (dy / len) * off };
   }
 
   /** An order from the player. It ends a unit's holding, and whatever it was doing of its own accord. */
@@ -559,6 +577,7 @@ export class World {
     this.mover.step();
     this.sight.step();
     if (this.combat) this.combat.step();
+    this.rifts.step();
     this.construction.step();
     this.ending.step();
   }
@@ -631,8 +650,10 @@ export class World {
     for (const e of this.econ) {
       put(e.alloy);
       put(e.power);
+      put(e.isotope);
       words.push(e.blackout);
     }
+    this.rifts.state(words);
     this.sight.state(words);
     for (const t of this.tally) for (const n of Object.values(t)) put(n);
     if (this.over) words.push(this.over.tick, this.over.winner);

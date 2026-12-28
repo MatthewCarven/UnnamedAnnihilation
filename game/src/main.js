@@ -52,6 +52,7 @@ const SHORT = {
   power: "Short of Power: everything you're making slows down",
   guns: 'Your guns are short of Power: Pulse Towers, gatlings and the Surge Shot slow down',
   watch: 'No Power for your radars and jammers: they have gone off',
+  isotope: 'No Isotope for your Crucible: hold a Rift vent, or build a Synthesizer',
 };
 const topbar = new TopBar($('econ'), (what) => {
   sound.cue(what === 'guns' || what === 'watch' ? 'falter' : 'warn');
@@ -730,8 +731,8 @@ function prompt() {
   const name = BUILDING_DEFS[placing.type].name.toUpperCase();
   if (placing.line) return `${placing.line.text}. Let go to order ${placing.line.good > 1 ? 'them' : 'it'} (right-click or Esc: call it off)`;
   if (placing.drawn) return `${name}: click for one, or drag to draw a line (Shift: keep going, right-click or Esc: cancel)`;
-  const { on, replaces } = BUILDING_DEFS[placing.type]; // 'deposit' or 'vent': the only places it will go
-  return `${name}: click a ${on ?? 'place'}${replaces ? `, or one of your ${BUILDING_DEFS[replaces].name}s,` : ''} for it (Shift: place several, right-click or Esc: cancel)`;
+  const { on, replaces } = BUILDING_DEFS[placing.type]; // 'deposit', 'vent' or 'rift': the only places it will go
+  return `${name}: click a ${on === 'rift' ? 'Rift vent you hold' : on ?? 'place'}${replaces ? `, or one of your ${BUILDING_DEFS[replaces].name}s,` : ''} for it (Shift: place several, right-click or Esc: cancel)`;
 }
 
 /** The wind, once the player has a turbine for it to turn. */
@@ -810,8 +811,16 @@ function stepWorld(quiet = false) {
   selection.prune(world);
   alerts.look(view, camera, clock);
   tips.step(view, selection, clock);
-  if (!quiet) sound.play(view, camera);
+  for (const e of view.events) if (e.type === 'taken') ventTaken(e);
+  if (!quiet) sound.play(view, camera, renderer.effects.footfalls);
   ending.step(world);
+}
+
+/** A Rift vent changes hands: everybody hears of that. Losing one is for the warnings (ui/alerts.js) to say. */
+function ventTaken(e) {
+  sound.cue(e.team === PLAYER_TEAM ? 'claimed' : 'bereft');
+  if (e.team === PLAYER_TEAM) say('The Rift vent is yours: it pays you Isotope as long as you hold it', 4000);
+  else if (e.from !== PLAYER_TEAM) say('The other side has taken a Rift vent', 4000);
 }
 
 /** The opponent's turn. If it trips up, say so for whoever is looking, and go on: a frozen game is worse than a slow-witted foe. */

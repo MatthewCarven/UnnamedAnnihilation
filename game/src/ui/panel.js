@@ -6,10 +6,11 @@
 //
 // Up to five things to choose from get a row each, with a line on what they're for.
 // More than that go two abreast, and that line shows at the bottom for whichever the
-// pointer is on. An Advanced Builder's buildings come in two lots, a tab for each tech level.
+// pointer is on. An Advanced Builder's buildings come in three lots, with a tab each: the two
+// tech levels, and all that's about Isotope.
 
-import { TICK_RATE } from '../sim/constants.js';
-import { BUILDING_DEFS, NEIGHBOUR_RULES, SALVAGE, UNIT_DEFS } from '../sim/defs.js';
+import { TICK_RATE, TILE } from '../sim/constants.js';
+import { BUILDING_DEFS, NEIGHBOUR_RULES, SALVAGE, SYNTH_LEAVES, UNIT_DEFS } from '../sim/defs.js';
 import { held, loaded, reclaimPace, ruleText } from '../render/bases.js';
 import { comingUp, fireAtOf, queueOf } from './coming.js';
 import { resourceIcon, typePicture } from './icons.js';
@@ -20,13 +21,15 @@ import { sweepers, wreckName } from './sweep.js';
 const EVERY_MS = 125;
 const LINES = 8;              // most facts shown about a building
 const ONE_COLUMN = 5;         // rows, before they go two abreast
+const KINDS = ['alloy', 'power', 'isotope'];
+const TABS = { 1: 'Tech level 1', 2: 'Tech level 2', 3: 'Isotope' };
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'B', 'T'];
 /** What to call each gun, by its key in defs.js. */
 const GUNS = {
   rifle: 'Rifle', chainRifle: 'Rotary rifle', cannon: 'Cannon', chainCannon: 'Rotary cannon', howitzer: 'Long-range artillery',
   chainMortar: 'Rotary mortar', rockets: 'Rockets', autogun: 'Light gun', primeRifle: 'Heavy rifle', pulse: 'Pulse gun', spinner: 'Rotary gun',
   heavyCannon: 'Heavy cannon', heavyChain: 'Heavy rotary cannon', lance: 'Beam gun', heavySpinner: 'Heavy rotary gun', siegeGun: 'Siege gun', chainSiege: 'Rotary siege gun',
-  needleBeam: 'Long-range beam', salvo: 'Eight missiles at once',
+  needleBeam: 'Long-range beam', salvo: 'Eight missiles at once', twinCannon: 'A huge cannon on each arm', twinChain: 'A huge rotary cannon on each arm',
 };
 /** Names too long for a row. */
 const SHORT = { advancedBot: 'Adv. Builder', advancedRover: 'Adv. Builder', longRadar: 'Long Radar' };
@@ -70,7 +73,9 @@ function blurb(type, world, pace = 1) {
       const makes = b.wind ? `${rate(b.wind * min)} to ${rate(b.wind * max)}` : rate(b.makes.power);
       return `${makes} Power/s${b.wind ? ' in the wind here' : b.on === 'vent' ? ', on a vent' : ''}${b.blast ? ' · explodes' : ''}`;
     }
-    case 'silo': return `Stores ${whole(b.stores.alloy)} Alloy`;
+    case 'silo': return b.stores.isotope ? `Stores ${stored(b)}` : `Stores ${whole(b.stores.alloy)} Alloy`;
+    case 'tap': return `${rate(b.makes.isotope)} Isotope/s, on a Rift vent, while you hold it`;
+    case 'synthesizer': return `Turns ${rate(b.turns.power)} Power/s you have over into ${rate(b.turns.isotope)} Isotope/s`;
     case 'battery': return `Stores ${whole(b.stores.power)} Power${b.blast ? ' · explodes' : ''}`;
     case 'gun': return `${GUNS[b.weapon.key]}, range ${reach(b.weapon)}, draws up to ${rate(drawOf(b.weapon))} Power/s`;
     case 'wall': return 'Blocks the way and stops enemy shots. Drag to draw a line';
@@ -98,6 +103,9 @@ function details(type, pace = 1) {
   }
   return lines.join('\n');
 }
+
+/** What a Vault holds. */
+const stored = ({ stores }) => `${whole(stores.alloy)} Alloy, ${whole(stores.power)} Power, ${whole(stores.isotope)} Isotope`;
 
 const defOf = (x) => BUILDING_DEFS[x.type] ?? UNIT_DEFS[x.type];
 /** Is there any point to it without fog? */
@@ -138,7 +146,7 @@ export class Panel {
     this.shape = '';         // what the rows were built for
     this.rows = [];          // [{ type, button, ... }], in number-key order
     this.mode = null;        // 'build', 'make', 'info', 'fight' (units, none of them builders) or null
-    this.tier = 0;           // the tech level the player last picked a tab for: 0 is the highest there is
+    this.tier = 0;           // the tab the player last picked, 1 to 3 (TABS): 0 is the highest tech level there is
     this.tiers = [];         // the ones there are tabs for just now, if any
     this.next = 0;
     this.over = null;        // the row the pointer is on: a type, or null
@@ -168,7 +176,7 @@ export class Panel {
       const button = el('button', 'tab', this.tabRow);
       button.type = 'button';
       button.tabIndex = -1;
-      el('span', 'name', button, `Tech level ${tier}`);
+      el('span', 'name', button, TABS[tier]);
       el('kbd', '', button, 'Tab');
       button.addEventListener('pointerdown', (e) => { if (e.button === 0) this.pickTier(tier); });
       return { tier, button };
@@ -239,10 +247,10 @@ export class Panel {
 
     const group = mode === 'build' ? builders : mode === 'fight' ? units : buildings;
     const all = mode === 'info' || mode === 'fight' ? [] : [...new Set(group.flatMap((x) => defOf(x).builds))].filter((t) => world.sight.fog || !forFog(t));
-    const tiers = mode === 'build' ? [...new Set(all.map((t) => BUILDING_DEFS[t].tier))].sort() : [];
+    const tiers = mode === 'build' ? [...new Set(all.map((t) => BUILDING_DEFS[t].lot))].sort() : [];
     this.tiers = tiers.length > 1 ? tiers : [];
-    this.shown = tiers.includes(this.tier) ? this.tier : tiers.at(-1);
-    const types = this.tiers.length ? all.filter((t) => BUILDING_DEFS[t].tier === this.shown) : all;
+    this.shown = tiers.includes(this.tier) ? this.tier : tiers.findLast((t) => t < 3);
+    const types = this.tiers.length ? all.filter((t) => BUILDING_DEFS[t].lot === this.shown) : all;
     const pace = mode === 'make' ? defOf(group[0]).workRate : 1;
     const shape = `${mode}:${types}:${pace}`;
     if (shape !== this.shape) this.makeRows(types, shape, mode, world, pace);
@@ -250,6 +258,7 @@ export class Panel {
     for (const { tier, button } of this.tabs) {
       button.hidden = !tiers.includes(tier);
       button.classList.toggle('on', tier === this.shown);
+      button.classList.toggle('next', this.tiers.length > 1 && tier === tiers[(tiers.indexOf(this.shown) + 1) % tiers.length]);
     }
 
     const first = group[0], same = group.every((x) => x.type === first.type);
@@ -269,7 +278,7 @@ export class Panel {
     this.hint.hidden = false;
     if (this.wide) this.describe(this.over ?? placing, mode, world);
     for (const r of this.rows) {
-      for (const k of ['alloy', 'power']) r[k].classList.toggle('short', TopBar.stalled(econ, k) && r[`${k}Text`].textContent !== '0');
+      for (const k of KINDS) r[k].classList.toggle('short', TopBar.stalled(econ, k) && r[`${k}Text`].textContent !== '0');
     }
   }
 
@@ -306,7 +315,7 @@ export class Panel {
     this.shape = shape;
     this.pace = pace;
     this.over = null;
-    this.wide = types.length > ONE_COLUMN;
+    this.wide = types.length > ONE_COLUMN || this.tiers.length > 0; // the same width whichever tab is up
     this.root.classList.toggle('wide', this.wide);
     this.list.replaceChildren();
     const size = this.wide ? 34 : 42;
@@ -321,7 +330,7 @@ export class Panel {
       const text = el('span', 'text', button);
       el('span', 'name', text, SHORT[type] ?? nameOf(type));
       const costs = el('span', 'cost', text), cost = {};
-      for (const k of ['alloy', 'power']) {
+      for (const k of KINDS) {
         cost[k] = el('span', k, costs);
         cost[k].append(resourceIcon(k, 11));
         cost[`${k}Text`] = el('span', '', cost[k]);
@@ -343,9 +352,12 @@ export class Panel {
     });
   }
 
-  setRow(r, { alloy, power, count = 0, off = '', on = false, cheaper = false }) {
+  setRow(r, { alloy, power, isotope = 0, count = 0, off = '', on = false, cheaper = false }) {
     setText(r.alloyText, whole(alloy));
     setText(r.powerText, whole(power));
+    setText(r.isotopeText, whole(isotope));
+    r.isotope.hidden = !isotope;
+    r.button.classList.toggle('triple', isotope > 0);
     setText(r.count, count ? `×${count}` : '');
     setText(r.what, off || r.says);
     r.button.classList.toggle('off', !!off);
@@ -373,13 +385,14 @@ export class Panel {
     const free = {
       deposit: world.map.deposits.some((d) => !world.plots.at(d.tx, d.ty)),
       vent: world.map.vents.some((v) => !world.plots.at(v.tx, v.ty)),
+      rift: world.rifts.list.some((r) => r.holder === team && !world.rifts.tapOn(r)),
     };
     const makesWay = (type) => !!type && world.buildings.some((b) => b.team === team && b.type === type && b.built >= 1);
     for (const r of this.rows) {
       const def = BUILDING_DEFS[r.type];
       this.setRow(r, {
         ...def.cost, on: placing === r.type, count: plans.filter((p) => p.building === r.type).length,
-        off: def.on && !free[def.on] && !makesWay(def.replaces) ? `No free ${def.on}` : '',
+        off: def.on && !free[def.on] && !makesWay(def.replaces) ? (def.on === 'rift' ? 'Take a Rift vent first' : `No free ${def.on}`) : '',
       });
     }
     this.queue.hidden = this.helpers.hidden = true;
@@ -476,6 +489,9 @@ export class Panel {
       const off = econ.blackout > 0;
       setText(this.state, off ? 'Off: no Power for it' : BUILDING_DEFS[lone.type].role === 'jammer' ? 'Jamming' : `Sweeping: ${world.blips?.length ? `${world.blips.length} ${plural(world.blips.length, 'mark')} on your radar` : 'nobody out there'}`);
       this.setMeter(-1);
+    } else if (lone && (BUILDING_DEFS[lone.type].role === 'tap' || BUILDING_DEFS[lone.type].turns)) {
+      setText(this.state, isotopeState(world, lone, econ));
+      this.setMeter(-1);
     } else {
       setText(this.state, unfinished ? `${unfinished} not finished` : told ? `${told} following your orders` : lone ? (BUILDING_DEFS[lone.type].role === 'wall' ? 'Standing' : 'Working') : '');
       this.setMeter(-1);
@@ -488,6 +504,7 @@ export class Panel {
       this.setRow(r, {
         alloy: Math.round(cost.alloy * (1 - (bonus.factoryAlloy ?? 0))),
         power: Math.round(cost.power * (1 - (bonus.factoryPower ?? 0))),
+        isotope: cost.isotope,
         cheaper: !!(bonus.factoryAlloy || bonus.factoryPower),
         count: makers.reduce((n, b) => n + queueOf(coming, b).filter((t) => t === r.type).length, 0),
         off: ready.length ? '' : 'Not finished yet',
@@ -497,6 +514,7 @@ export class Panel {
     this.showHelpers(world, makers);
     let hint = '';
     if (lone && unfinished) hint = 'With a builder selected, right-click it to carry on';
+    else if (mode === 'make' && lone?.queue.length && econ.isotope < 1 && UNIT_DEFS[lone.queue[0]].cost.isotope) hint = econ.isotopeIn ? 'It goes at the pace your Isotope comes in' : 'No Isotope: hold a Rift vent, or build a Synthesizer';
     else if (mode === 'make') hint = 'Click: one more. Shift: five. Right-click: one less. Right-click the map: rally point';
     else if (guns.length === buildings.length) {
       hint = guns.some((b) => BUILDING_DEFS[b.type].weapon.arc) ? 'Right-click an enemy, or anywhere in range, to shell it' : 'Right-click an enemy to have it shot first';
@@ -562,6 +580,12 @@ export class Panel {
       if (w.power) facts.push(`Draws ${draw} Power a second ${w.rotary ? 'at full spin' : 'while it loads'}`);
       if (short) facts.push(`! Short of Power: ${w.rotary ? 'firing' : 'loading'} at ${percent(w.rotary ? w.rotary.minRate + (1 - w.rotary.minRate) * econ.gunShare : econ.gunShare)} speed`);
     }
+    if (def.role === 'tap') facts.push(`Brings up ${rate(def.makes.isotope)} Isotope a second`, 'Only while you hold the vent, and nobody else is there');
+    if (def.turns) {
+      facts.push(`Turns ${rate(def.turns.power)} Power into ${rate(def.turns.isotope)} Isotope a second`, `Takes only what's left over, down to ${percent(SYNTH_LEAVES)} of your store`);
+      if (econ.synthOut > 0 && econ.synthOut < econ.synthMost * 0.99) facts.push(`! Not enough Power left over: at ${percent(econ.synthOut / econ.synthMost)} speed`);
+    }
+    if (def.stores.isotope) facts.push(`Room for ${stored(def)}`);
     if (def.role === 'wall') facts.push('Blocks the way and stops enemy shots');
     if (def.upkeep) {
       facts.push(watches(def), `Uses ${rate(def.upkeep)} Power a second`);
@@ -609,6 +633,16 @@ export class Panel {
     this.queue.hidden = !text;
     setText(this.queue, text);
   }
+}
+
+/** What an Isotope Tap or a Synthesizer is up to. */
+function isotopeState(world, b, econ) {
+  if (BUILDING_DEFS[b.type].turns) {
+    if (econ.synthOut > 0) return 'Working';
+    return econ.isotope >= econ.isotopeMax - 0.5 ? 'Waiting: no room for more Isotope' : 'Waiting for Power to spare';
+  }
+  const r = world.rifts.list.find((v) => world.plots.at(Math.floor(v.x / TILE), Math.floor(v.y / TILE)) === b.id);
+  return r?.holder !== b.team ? 'Idle: the vent is no longer yours' : r.quiet ? 'Working' : 'Stopped: the enemy is at the vent';
 }
 
 /** What a unit with no builder's job is about, in a word or two. */

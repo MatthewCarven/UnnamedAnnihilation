@@ -53,7 +53,7 @@ export class Factories {
     if (me.fighters.length + total(making) >= this.mind.skill.army * (heavy ? HEAVY_ROOM : 1)) return null;
     if (can.includes('murk') && this.mind.intel.fog && me.others.length + (making.murk ?? 0) < this.mind.skill.murks && me.fighters.length >= MURK_FOR && !pressed) return 'murk';
     // The same Alloy does more as heavy units.
-    if (!heavy && !pressed && economy.stock.alloy < HEAVY_FIRST && me.yards.some((b) => BUILDING_DEFS[b.type].tier > 1 && b.queue.length)) return null;
+    if (!heavy && !pressed && economy.stock.alloy < HEAVY_FIRST && me.yards.some((b) => BUILDING_DEFS[b.type].tier === 2 && b.queue.length)) return null; // a giant takes as long as the Isotope does
     // Quiet, and hardly any Alloy: finish what's going up first, unless the enemy is getting ahead.
     if (!pressed && economy.stock.alloy < HUNGRY && economy.owed.alloy > 60 && view.power.mine >= army.wanted()) return null;
     return this.fighter(can, making);

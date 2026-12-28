@@ -6,27 +6,28 @@
 //
 // `top` also gets a: { kick, phase, hot }. kick is 1 just after a shot and runs
 // down to 0 (recoil); phase is the angle rotary barrels have turned to; hot is a
-// rotary's heat, 0..1.
+// rotary's heat, 0..1; arm is which of a giant's fired last. A giant's `hull` gets { stride }.
 
 const OUTLINE = 'rgba(10,12,16,0.9)';
 const TAU = Math.PI * 2;
 const BUILDER = '#ffcf5a'; // the one colour every builder carries, whatever its team
 const COPPER = '#e8a662';  // jammers' coils
 const BEAM = '#fff3b0';    // what a beam rifle's lens looks like
+const RIFT_LIT = '#b77cff'; // Isotope, in what runs on it
 
 /** Shades of a team colour. */
 export function teamPalette(hex) {
   const n = parseInt(hex.slice(1), 16);
   const r = n >> 16, g = (n >> 8) & 255, b = n & 255;
   const mix = (t, k) => `rgb(${Math.round(r + (t - r) * k)},${Math.round(g + (t - g) * k)},${Math.round(b + (t - b) * k)})`;
-  return { base: hex, light: mix(255, 0.45), pale: mix(255, 0.75), dark: mix(0, 0.4), deep: mix(0, 0.68), coil: COPPER, beam: BEAM };
+  return { base: hex, light: mix(255, 0.45), pale: mix(255, 0.75), dark: mix(0, 0.4), deep: mix(0, 0.68), coil: COPPER, beam: BEAM, rift: RIFT_LIT };
 }
 
 /** Burnt-out colours, for wrecks: a hint of the team left in the metal. */
 export function wreckPalette(hex) {
   const n = parseInt(hex.slice(1), 16);
   const mix = (grey, k) => `rgb(${[n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(grey + (c - grey) * k)).join(',')})`;
-  return { base: mix(52, 0.12), light: mix(74, 0.1), pale: mix(80, 0.05), dark: mix(36, 0.1), deep: mix(22, 0.05), coil: '#4d443c', beam: '#57534a' };
+  return { base: mix(52, 0.12), light: mix(74, 0.1), pale: mix(80, 0.05), dark: mix(36, 0.1), deep: mix(22, 0.05), coil: '#4d443c', beam: '#57534a', rift: '#3d3646' };
 }
 
 function poly(g, pts) {
@@ -109,6 +110,41 @@ function tracks(g, r, p, len, half) {
 function wheels(g, r, p, xs, half) {
   g.fillStyle = p.deep;
   for (const fx of xs) for (const side of [-1, 1]) g.fillRect((fx - 0.15) * r, side * half * r - 0.12 * r, 0.3 * r, 0.24 * r);
+}
+
+/**
+ * A giant's legs: two great feet either side of a pelvis, one going forward as the other goes back.
+ * `stride` is how far it has walked, in radians: a full turn is a step with each foot.
+ */
+function legs(g, r, p, stride, wide) {
+  const s = Math.sin(stride) * 0.4;
+  for (const side of [-1, 1]) {
+    const x = side * s * r, y = side * wide * r;
+    g.lineWidth = 0.34 * r; // the shin, from the hip out to the foot
+    g.lineCap = 'round';
+    g.strokeStyle = OUTLINE;
+    g.beginPath();
+    g.moveTo(-0.05 * r, side * 0.3 * r);
+    g.lineTo(x, y);
+    g.stroke();
+    g.lineWidth = 0.24 * r;
+    g.strokeStyle = '#4a525d';
+    g.stroke();
+    poly(g, [x + 0.62 * r, y - 0.13 * r, x + 0.62 * r, y + 0.13 * r, x + 0.4 * r, y + 0.27 * r, x - 0.4 * r, y + 0.25 * r, x - 0.55 * r, y + 0.13 * r, x - 0.55 * r, y - 0.13 * r, x - 0.4 * r, y - 0.25 * r, x + 0.4 * r, y - 0.27 * r]);
+    fillStroke(g, p.dark, 1.5);
+    g.fillStyle = p.base; // the instep, and toes
+    g.fillRect(x - 0.32 * r, y - 0.17 * r, 0.5 * r, 0.34 * r);
+    g.strokeStyle = 'rgba(0,0,0,0.45)';
+    g.lineWidth = 0.05 * r;
+    g.beginPath();
+    for (const o of [-0.08, 0.08]) {
+      g.moveTo(x + 0.36 * r, y + o * r);
+      g.lineTo(x + 0.6 * r, y + o * r);
+    }
+    g.stroke();
+  }
+  rrect(g, -0.4 * r, -0.44 * r, 0.8 * r, 0.88 * r, 0.2 * r);
+  fillStroke(g, p.deep, 1.3);
 }
 
 export const UNIT_SHAPES = {
@@ -707,6 +743,96 @@ export const UNIT_SHAPES = {
       fillStroke(g, p.light, 0.8);
     },
   },
+
+  /**
+   * Steeplejack: a giant, half a building on two legs. It carries its own chimney up its back, with
+   * rungs beside it, a violet heart in its chest, and a cannon as long as a tank for each arm.
+   * a.arm: which of them fired last, -1 the left or 1 the right.
+   */
+  steeplejack: {
+    hull(g, r, p, a) { legs(g, r, p, a?.stride ?? 0.7, 0.5); },
+    top(g, r, p, a) {
+      for (const side of [-1, 1]) {
+        const y = side * r, back = (a.arm ?? 1) === side ? 0.24 * a.kick : 0;
+        rrect(g, (0.3 - back) * r, y - 0.12 * r, 1.1 * r, 0.24 * r, 0.03 * r);
+        fillStroke(g, '#3c444f', 1.1);
+        rrect(g, (1.24 - back) * r, y - 0.2 * r, 0.26 * r, 0.4 * r, 0.05 * r);
+        fillStroke(g, p.deep, 1.1);
+        rrect(g, (0.34 - back * 0.4) * r, y - 0.2 * r, 0.34 * r, 0.4 * r, 0.06 * r);
+        fillStroke(g, '#8e99a5', 1);
+      }
+      rrect(g, -0.34 * r, -0.96 * r, 0.5 * r, 1.92 * r, 0.12 * r); // the yoke from shoulder to shoulder
+      fillStroke(g, p.dark, 1.4);
+      for (const side of [-1, 1]) {
+        poly(g, [0.44 * r, side * 0.82 * r, 0.44 * r, side * 1.18 * r, 0.2 * r, side * 1.3 * r, -0.44 * r, side * 1.3 * r, -0.56 * r, side * 1.14 * r, -0.56 * r, side * 0.78 * r, -0.3 * r, side * 0.7 * r, 0.24 * r, side * 0.7 * r]);
+        fillStroke(g, p.base, 1.4);
+        g.fillStyle = p.light;
+        g.fillRect(-0.4 * r, side * r - 0.06 * r, 0.66 * r, 0.12 * r);
+      }
+      poly(g, [0.52 * r, -0.2 * r, 0.52 * r, 0.2 * r, 0.3 * r, 0.52 * r, -0.44 * r, 0.56 * r, -0.72 * r, 0.36 * r, -0.72 * r, -0.36 * r, -0.44 * r, -0.56 * r, 0.3 * r, -0.52 * r]);
+      fillStroke(g, p.base, 1.6);
+      poly(g, [0.46 * r, -0.16 * r, 0.46 * r, 0.16 * r, 0.28 * r, 0.36 * r, 0.04 * r, 0.36 * r, 0.04 * r, -0.36 * r, 0.28 * r, -0.36 * r]);
+      fillStroke(g, p.light, 1);
+      ellipse(g, 0.22 * r, 0, 0.14 * r, 0.14 * r);
+      fillStroke(g, p.rift, 1);
+      ellipse(g, 0.22 * r, 0, 0.06 * r, 0.06 * r);
+      g.fillStyle = '#ffffff';
+      g.fill();
+      g.strokeStyle = p.deep; // rungs up its back
+      g.lineWidth = 0.05 * r;
+      g.beginPath();
+      for (let k = 0; k < 4; k++) {
+        g.moveTo((-0.06 - k * 0.12) * r, 0.36 * r);
+        g.lineTo((-0.06 - k * 0.12) * r, 0.52 * r);
+      }
+      g.stroke();
+      ellipse(g, -0.44 * r, -0.06 * r, 0.32 * r, 0.32 * r); // the chimney
+      fillStroke(g, '#8e99a5', 1.3);
+      ellipse(g, -0.44 * r, -0.06 * r, 0.22 * r, 0.22 * r);
+      fillStroke(g, '#14171b', 0.8);
+    },
+  },
+
+  /** Carousel: the same giant under a striped canopy that goes round as its guns spin, and a barrel cluster as thick as a tree for each arm. */
+  carousel: {
+    hull(g, r, p, a) { legs(g, r, p, a?.stride ?? 0.7, 0.5); },
+    top(g, r, p, a) {
+      for (const side of [-1, 1]) {
+        const y = side * 0.97 * r;
+        barrels(g, 0.34 * r, y, 1.12 * r, 0.24 * r, 7, side * a.phase, a.hot);
+        rrect(g, 0.98 * r, y - 0.29 * r, 0.16 * r, 0.58 * r, 0.05 * r); // the band that holds them together
+        fillStroke(g, p.dark, 1);
+        rrect(g, 0.2 * r, y - 0.31 * r, 0.32 * r, 0.62 * r, 0.09 * r);
+        fillStroke(g, p.dark, 1.2);
+        ellipse(g, -0.12 * r, y, 0.4 * r, 0.36 * r);
+        fillStroke(g, p.base, 1.4);
+        ellipse(g, -0.12 * r, y, 0.17 * r, 0.15 * r);
+        fillStroke(g, p.deep, 0.9);
+      }
+      const cx = -0.1 * r, R = 0.68 * r, turn = a.phase * 0.12;
+      ellipse(g, cx, 0, R, R);
+      fillStroke(g, p.light, 1.6);
+      g.fillStyle = p.base;
+      for (let k = 0; k < 7; k++) {
+        const b = turn + (k / 7) * TAU;
+        g.beginPath();
+        g.moveTo(cx, 0);
+        g.arc(cx, 0, R * 0.93, b, b + TAU / 14);
+        g.closePath();
+        g.fill();
+      }
+      g.strokeStyle = p.dark;
+      g.lineWidth = 0.08 * r;
+      g.beginPath();
+      g.arc(cx, 0, R * 0.92, 0, TAU);
+      g.stroke();
+      ellipse(g, cx, 0, 0.2 * r, 0.2 * r);
+      fillStroke(g, p.rift, 1.1);
+      ellipse(g, cx, 0, 0.08 * r, 0.08 * r);
+      g.fillStyle = '#ffffff';
+      g.fill();
+    },
+  },
 };
 
 /**
@@ -728,6 +854,8 @@ const BANDS = {
   millstone: { x: 1.26, gap: 0.22, y: 0, w: 0.34, kick: 0 },
   needle: { x: 1.4, gap: 0.24, y: 0, w: 0.1, kick: 0.16 },
   volley: { x: -0.1, gap: 0.24, y: 0, w: 0.62, kick: 0.07 }, // straps round the crate
+  steeplejack: { x: 1.16, gap: 0.18, y: 1, w: 0.13, kick: 0 },
+  carousel: { x: 0.94, gap: 0.18, y: 0.97, w: 0.2, kick: 0 },
 };
 
 /**
@@ -760,7 +888,7 @@ export function drawMarks(g, type, r, n, kick, px) {
  * middle marks the rotary version, a yellow one a builder. Heavy tanks are square with
  * the corners cut and bigger than the light ones; so are Advanced Builders, next to the
  * plain ones. The Needle is a thin upright sliver, the Volley a crate with two rows of tubes,
- * the Murk a dome with a white middle. s is one CSS pixel in world units.
+ * the Murk a dome with a white middle. Giants are an H, arms and all, bigger than anything else. s is one CSS pixel in world units.
  */
 export function drawIcon(g, type, x, y, s, p) {
   g.fillStyle = p.base;
@@ -848,6 +976,16 @@ export function drawIcon(g, type, x, y, s, p) {
       g.lineTo(x - 4.4 * s, y + 3.2 * s);
       g.closePath();
       break;
+    case 'steeplejack':
+    case 'carousel': {
+      const a = 7.2 * s, b = 3.6 * s, c = 2.4 * s, d = 6.4 * s;
+      poly(g, [x - a, y - d, x - b, y - d, x - b, y - c, x + b, y - c, x + b, y - d, x + a, y - d, x + a, y + d, x + b, y + d, x + b, y + c, x - b, y + c, x - b, y + d, x - a, y + d]);
+      g.fill();
+      g.stroke();
+      ellipse(g, x, y, 3.4 * s, 3.4 * s);
+      middle = type === 'carousel' ? '#10141a' : p.rift;
+      break;
+    }
     default: // gadfly
       poly(g, [x, y - 3.8 * s, x + 3.3 * s, y + 2.6 * s, x - 3.3 * s, y + 2.6 * s]);
   }
@@ -858,7 +996,7 @@ export function drawIcon(g, type, x, y, s, p) {
     for (const row of [-1.9, 0.5]) for (let k = -1; k <= 1; k++) g.fillRect(x + (k * 2.6 - 0.8) * s, y + row * s, 1.6 * s, 1.5 * s);
   }
   if (middle) {
-    const R = (middle === BUILDER ? 1.7 : 1.3) * (type.startsWith('advanced') ? 1.4 : type === 'millstone' ? 1.5 : 1) * s;
+    const R = (middle === BUILDER ? 1.7 : 1.3) * (type.startsWith('advanced') ? 1.4 : type === 'millstone' ? 1.5 : type === 'carousel' || type === 'steeplejack' ? 1.6 : 1) * s;
     g.fillStyle = middle;
     ellipse(g, x, y, R, R);
     g.fill();

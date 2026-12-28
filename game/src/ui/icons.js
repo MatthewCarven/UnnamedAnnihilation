@@ -1,8 +1,8 @@
 // Small pictures for the panels, drawn with the same code as the ones on the map.
 
 import { TILE } from '../sim/constants.js';
-import { BUILDING_DEFS, UNIT_DEFS } from '../sim/defs.js';
-import { ALLOY_COLOR, POWER_COLOR, buildingPalette, buildingPicture } from '../render/buildings.js';
+import { BUILDING_DEFS, GIANT, UNIT_DEFS } from '../sim/defs.js';
+import { ALLOY_COLOR, ISOTOPE_COLOR, POWER_COLOR, buildingPalette, buildingPicture } from '../render/buildings.js';
 import { UNIT_SHAPES, teamPalette } from '../render/units.js';
 
 const WIND_COLOR = '#a9dcee';
@@ -16,8 +16,8 @@ function canvas(css) {
 }
 
 /**
- * Alloy: two stacked ingots. Power: a spark between two plates. Wind: two gusts
- * curling over. Gun: a barrel on a ring. `css` is its size in CSS pixels.
+ * Alloy: two stacked ingots. Power: a spark between two plates. Isotope: a split crystal
+ * with a light in it. Wind: two gusts curling over. Gun: a barrel on a ring. `css` is its size in CSS pixels.
  */
 export function resourceIcon(key, css) {
   const c = canvas(css), g = c.getContext('2d'), k = c.width / 14;
@@ -37,6 +37,20 @@ export function resourceIcon(key, css) {
     g.fillStyle = 'rgba(20,28,38,0.35)';
     g.fillRect(1.5, 10.9, 7.3, 1.5);
     g.fillRect(4.1, 4.9, 7.3, 1.5);
+  } else if (key === 'isotope') {
+    for (const [dx, pts] of [[-0.6, [6.6, 0.6, 2.2, 6.2, 6.6, 13.4]], [0.6, [7.4, 0.6, 11.8, 7.8, 7.4, 13.4]]]) {
+      g.fillStyle = dx < 0 ? ISOTOPE_COLOR : '#8a4fe0';
+      g.beginPath();
+      g.moveTo(pts[0] + dx, pts[1]);
+      g.lineTo(pts[2] + dx, pts[3]);
+      g.lineTo(pts[4] + dx, pts[5]);
+      g.closePath();
+      g.fill();
+    }
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(7, 7, 1.5, 0, Math.PI * 2);
+    g.fill();
   } else if (key === 'wind') {
     g.strokeStyle = WIND_COLOR;
     g.lineWidth = 1.7;
@@ -83,8 +97,8 @@ export function typePicture(type, color, css) {
     g.drawImage(buildingPicture(type, buildingPalette(color), b.w * TILE, b.h * TILE, c.width), 0, 0);
     return c;
   }
-  const r = UNIT_DEFS[type].radius, scale = c.width / (r * 3.1), p = teamPalette(color);
-  g.setTransform(scale, 0, 0, scale, c.width * 0.45, c.height * 0.56);
+  const r = UNIT_DEFS[type].radius, giant = r > GIANT, scale = c.width / (r * (giant ? 3.7 : 3.1)), p = teamPalette(color); // their arms stick out
+  g.setTransform(scale, 0, 0, scale, c.width * (giant ? 0.42 : 0.45), c.height * 0.56);
   g.rotate(-0.65);
   UNIT_SHAPES[type].hull(g, r, p);
   UNIT_SHAPES[type].top(g, r, p, { kick: 0, phase: 0.4, hot: 0 });
