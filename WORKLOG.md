@@ -416,3 +416,4 @@
 - `ai`: two alike get 55 minutes to end it, and one think in ten thousand may take 12 ms, as there's more than twice the ground to go over. On average a think costs a tenth more than before.
 - All that was measured before today (how the levels compare, what the units earn) was on the old sizes. So is the breeding of a better Hard that's under way: its winner needs a test on these before it goes in.
 - The two time limits in `ai` haven't been passed on the new sizes yet: the breeding had the processor. Side by side, under the same load, a think took 0.169 to 0.172 ms and on the old maps 0.153 to 0.171. To be run again by itself.
+- With the fix for sites that wait for Isotope against without it, on small maps: Normal 17 to 12 and three without an end, Hard 2 to 5 and one without. No harder that anybody could tell.
