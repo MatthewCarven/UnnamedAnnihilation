@@ -38,6 +38,9 @@ The Heavy Motor Yard also makes Highballs and Drumrolls, which came with the sta
 - **Turrets take orders.** `attack` with their ids: that one first, whenever it can be hit, until it's dead. `bombard`: a spot on the
   ground, over and over, artillery only. `stop`: pick for yourself again. A building or a spot they could never hit is
   refused (`world.inReach`); a unit may come in range, so it isn't. `building.fireAt` holds it, and it's in the checksum.
+- **Turrets hold their fire** when told to (`holdFire`, `on` true or false; `building.holdFire`; added 2026-12-28). That drops what they were
+  told to shoot, and from then on they shoot nothing by their own choice. An order is still followed, and once it's done or stopped they're
+  quiet again. A plain gun loads the one shot and then draws no Power. The opponent never uses it.
 - **Big guns** (`weapon.siege`) shoot at buildings by choice: a unit counts as twice as far off, and more when it moves. They can't
   hit anything nearer than 500. A Longreach shell takes 1,200 Power; without it, it waits. The Downpour draws 170 a second
   at full spin. Shells fly over hills, and take about 5 s to arrive at
@@ -50,6 +53,8 @@ The Heavy Motor Yard also makes Highballs and Drumrolls, which came with the sta
 - With a turret selected, a right-click on an enemy gives it a target, and **X** takes it back. With a Longreach or a Downpour, a
   right-click on the ground or the minimap shells that spot. A line shows what it's been told; the minimap shows a ring for how far it reaches, also
   while placing one.
+- The panel of turrets has two buttons: **Stop shelling** (Drop target, for those that can't shell a spot), the same as X, and **Hold fire**, or **Y**.
+  Whoever holds fire has a pause sign at its corner, so it isn't forgotten. With several selected, Y makes them all hold unless they all do already.
 - The Limelight's beam, shells with a trail of smoke, and a bang from a big gun that's heard wherever you're looking.
 
 ## The opponent

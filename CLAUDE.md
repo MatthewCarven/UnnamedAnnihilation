@@ -31,7 +31,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
       over, the world itself): `entities`, `buildings` (remembered ones too, as they were), `blips`, `byId`, `wrecks`. The screen, the sounds and the opponent read that and
       never the world itself, or the fog leaks; so does anything in the sim that answers a player, such as `canPlace`.
     - Tech level 2 is `tier: 2` in `BUILDING_DEFS`, and the Crucible `tier: 3`; only the two Advanced Builders have those in `builds`. `lot` is the tab they're in on the panel.
-      Costs, incomes and stores are all `{ alloy, power, isotope }`. Giants are the movement class `walker` (over Barricades, up steeper slopes, a field of their own). Turrets take `attack`, `bombard` and `stop` (`b.fireAt`).
+      Costs, incomes and stores are all `{ alloy, power, isotope }`. Giants are the movement class `walker` (over Barricades, up steeper slopes, a field of their own). Turrets take `attack`, `bombard` and `stop` (`b.fireAt`), and `holdFire` with `on` (`b.holdFire`): nothing by their own choice.
     - Nothing outside the sim changes units: the UI calls `world.submit(cmd)`,
       applied at the next tick and kept in `world.commandLog` for replays.
   - `src/ai/`: the computer opponent, by the sim's rules (deterministic, no DOM). `new Opponent(world, team, 'easy' | 'normal' | 'hard')`,

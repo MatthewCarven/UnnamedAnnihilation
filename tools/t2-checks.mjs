@@ -194,7 +194,51 @@ function orderChecks(check) {
     run(w, 200, flush);
     check(lost(far) > 0 && lost(near) >= was && b.fireAt?.target === far.id, 'orders: a site forgot what it was told');
   }
-  console.log('orders turrets shoot what they are told while they can, whatever else is about; what is out of reach is refused; stop, or its death, ends it');
+  // Holding fire: nothing by its own choice, but what it's told; then quiet again.
+  for (const type of ['pulseTower', 'spinnerPost', 'limelight', 'turnstile']) {
+    const { w, b, near, far } = scene(type), hold = (on, team = 0) => w.submit({ type: 'holdFire', team, ids: [b.id], on });
+    run(w, 200, flush);
+    const began = lost(near);
+    hold(true, 1);
+    run(w, 1);
+    check(began > 0 && !b.holdFire, `hold: ${type} did ${began} before it was told anything, or took the enemy's word for it`);
+    w.submit({ type: 'attack', team: 0, ids: [b.id], target: near.id });
+    run(w, 1);
+    hold(true);
+    run(w, 60, flush); // for what's in the air
+    const quiet = lost(near), power = w.econ[0].gunOut;
+    run(w, 300, flush);
+    check(b.holdFire && b.fireAt === null && b.target === 0 && lost(near) === quiet && lost(far) === 0 && w.econ[0].gunOut === 0, `hold: ${type} went on: ${lost(near) - quiet}, drawing ${power}, then ${w.econ[0].gunOut}`);
+    w.submit({ type: 'attack', team: 0, ids: [b.id], target: far.id });
+    run(w, 260, flush);
+    check(lost(far) > 0 && lost(near) === quiet, `hold: ${type} told to shoot one did ${lost(far)} to it, and ${lost(near) - quiet} to another`);
+    far.dmgIn = 2 * FOREVER;
+    run(w, 200, flush);
+    check(b.fireAt === null && b.target === 0 && lost(near) === quiet, `hold: ${type} went on to the next once that was dead`);
+    hold(false);
+    run(w, 200, flush);
+    check(!b.holdFire && lost(near) > quiet, `hold: ${type} wouldn't start again`);
+  }
+  {
+    const w = arena(WIDE), b = w.spawnBuilding('longreach', 0, 20, 20), foe = dummy(w, 'slab', 1, b.x + 900, b.y);
+    let shots = 0;
+    const go = (n) => { shots = 0; run(w, n, () => { flush(w); shots += events(w, 'shot').length; }); return shots; };
+    w.submit({ type: 'bombard', team: 0, ids: [b.id], x: b.x + 1200, y: b.y });
+    const shelling = go(600);
+    w.submit({ type: 'holdFire', team: 0, ids: [b.id], on: true });
+    const held = go(600), power = w.econ[0].gunOut;
+    w.submit({ type: 'bombard', team: 0, ids: [b.id], x: b.x + 1200, y: b.y });
+    const again = go(600);
+    w.submit({ type: 'stop', team: 0, ids: [b.id] });
+    const stopped = go(600);
+    check(shelling > 1 && held === 0 && power === 0 && again > 1 && stopped === 0 && b.holdFire, `hold: a Longreach shelling a spot fired ${shelling}, held ${held}, told again ${again}, stopped ${stopped}`);
+    const sum = w.checksum();
+    b.holdFire = false;
+    check(w.checksum() !== sum, "checksum: doesn't notice who is holding fire");
+    check(!w.submit({ type: 'holdFire', team: 0, ids: [b.id] }) && !w.submit({ type: 'holdFire', team: 0, ids: [b.id], on: 1 }), 'hold: takes an order that says neither yes nor no');
+    void foe;
+  }
+  console.log('orders turrets shoot what they are told while they can, whatever else is about; what is out of reach is refused; stop, or its death, ends it; holding fire, they shoot that and nothing else');
 }
 
 // --- Longreach and Downpour. ---
@@ -326,6 +370,7 @@ function playOn(w, team, rng) {
   if (roll < 0.3) submit({ type: 'attack', ids: [b.id], target: foe.id });
   else if (roll < 0.6) submit({ type: 'bombard', ids: [b.id], x: foe.x, y: foe.y });
   else if (roll < 0.7) submit({ type: 'stop', ids: [b.id] });
+  else if (roll < 0.76) submit({ type: 'holdFire', ids: [b.id], on: roll < 0.73 });
 }
 
 function gameChecks(check) {

@@ -12,7 +12,7 @@
 import { TICK_RATE, TILE } from '../sim/constants.js';
 import { BUILDING_DEFS, NEIGHBOUR_RULES, SALVAGE, SYNTH_LEAVES, UNIT_DEFS } from '../sim/defs.js';
 import { held, loaded, reclaimPace, ruleText } from '../render/bases.js';
-import { comingUp, fireAtOf, queueOf } from './coming.js';
+import { comingUp, fireAtOf, queueOf, quietIn } from './coming.js';
 import { resourceIcon, typePicture } from './icons.js';
 import { TopBar, rate, setText, whole } from './topbar.js';
 import { plannedBuilds } from './placing.js';
@@ -136,9 +136,9 @@ export class Panel {
   /**
    * onBuild(type): pick a building to place. onMake(type, count): add to a factory's
    * queue, or take off. onScrap(): the Scrap button, pressed once. onSweep(kind): the
-   * Reclaim or Salvage button.
+   * Reclaim or Salvage button. onStop(), onHoldFire(): the two for turrets.
    */
-  constructor(root, { color, onBuild, onMake, onScrap, onSweep }) {
+  constructor(root, { color, onBuild, onMake, onScrap, onSweep, onStop, onHoldFire }) {
     this.root = root;
     this.color = color;
     this.onBuild = onBuild;
@@ -171,6 +171,19 @@ export class Panel {
       button.addEventListener('pointerdown', (e) => { if (e.button === 0 && !button.classList.contains('off')) onSweep(kind); });
       return { kind, button, who };
     });
+    this.gunRow = el('div', 'tools for-turrets', root);
+    const [stop, quiet] = [['stop', 'Stop shelling', 'X', onStop], ['quiet', 'Hold fire', 'Y', onHoldFire]].map(([kind, name, key, does]) => {
+      const button = el('button', `tool ${kind}`, this.gunRow);
+      button.type = 'button';
+      button.tabIndex = -1;
+      const says = el('span', 'name', button, name);
+      el('kbd', '', button, key);
+      button.addEventListener('pointerdown', (e) => { if (e.button === 0 && !button.classList.contains('off')) does(); });
+      return { button, says };
+    });
+    stop.button.title = 'Drops the target or the spot you gave it';
+    quiet.button.title = 'Shoots nothing by itself, only what you right-click';
+    this.gunTools = { stop, quiet };
     this.tabRow = el('div', 'tabs', root);
     this.tabs = [1, 2, 3].map((tier) => {
       const button = el('button', 'tab', this.tabRow);
@@ -273,6 +286,7 @@ export class Panel {
     else if (mode === 'fight') this.showFighters(world, units, econ);
     else this.showBuildings(world, buildings, makers, econ, mode);
     this.showTools(units, tool);
+    this.showGunTools(world, mode === 'info' ? buildings.filter((b) => BUILDING_DEFS[b.type].weapon) : []);
     this.showScrap(buildings.length, asked, refund);
     this.about.hidden = !this.wide;
     this.hint.hidden = false;
@@ -309,6 +323,17 @@ export class Panel {
       button.classList.toggle('off', !n);
       button.classList.toggle('on', tool === kind);
     }
+  }
+
+  /** For turrets: a button to drop what they were told to shoot, and one to have them shoot nothing else. */
+  showGunTools(world, guns) {
+    this.gunRow.hidden = !guns.length;
+    if (!guns.length) return;
+    const coming = comingUp(world, guns[0].team), { stop, quiet } = this.gunTools;
+    const told = guns.map((b) => fireAtOf(coming, b)).filter(Boolean), held = guns.filter((b) => quietIn(coming, b)).length;
+    setText(stop.says, told.some((o) => o.target) ? 'Drop target' : guns.some((b) => BUILDING_DEFS[b.type].weapon.arc) ? 'Stop shelling' : 'Drop target');
+    stop.button.classList.toggle('off', !told.length);
+    quiet.button.classList.toggle('on', held === guns.length);
   }
 
   makeRows(types, shape, mode, world, pace) {
@@ -477,14 +502,14 @@ export class Panel {
   showBuildings(world, buildings, makers, econ, mode) {
     const lone = buildings.length === 1 ? buildings[0] : null;
     const unfinished = buildings.filter((b) => b.built < 1).length, coming = comingUp(world, buildings[0].team); // what's been clicked counts at once, paused or not
-    const guns = buildings.filter((b) => BUILDING_DEFS[b.type].weapon), told = guns.filter((b) => fireAtOf(coming, b)).length;
+    const guns = buildings.filter((b) => BUILDING_DEFS[b.type].weapon), told = guns.filter((b) => fireAtOf(coming, b)).length, held = guns.filter((b) => quietIn(coming, b)).length;
     if (lone && unfinished) {
       setText(this.state, `Under construction, ${Math.floor(lone.built * 100)}%`);
       this.setMeter(lone.built);
     } else if (mode === 'make') {
       this.showMaking(lone, makers);
     } else if (lone && BUILDING_DEFS[lone.type].weapon) {
-      this.showGun(world, lone, fireAtOf(coming, lone));
+      this.showGun(world, lone, fireAtOf(coming, lone), held > 0);
     } else if (lone && BUILDING_DEFS[lone.type].upkeep) {
       const off = econ.blackout > 0;
       setText(this.state, off ? 'Off: no Power for it' : BUILDING_DEFS[lone.type].role === 'jammer' ? 'Jamming' : `Sweeping: ${world.blips?.length ? `${world.blips.length} ${plural(world.blips.length, 'mark')} on your radar` : 'nobody out there'}`);
@@ -493,7 +518,7 @@ export class Panel {
       setText(this.state, isotopeState(world, lone, econ));
       this.setMeter(-1);
     } else {
-      setText(this.state, unfinished ? `${unfinished} not finished` : told ? `${told} following your orders` : lone ? (BUILDING_DEFS[lone.type].role === 'wall' ? 'Standing' : 'Working') : '');
+      setText(this.state, unfinished ? `${unfinished} not finished` : told ? `${told} following your orders` : held ? `${held === guns.length ? 'All' : held} holding fire` : lone ? (BUILDING_DEFS[lone.type].role === 'wall' ? 'Standing' : 'Working') : '');
       this.setMeter(-1);
     }
     this.setFacts(lone && !unfinished ? this.factsAbout(world, lone, econ) : []);
@@ -518,7 +543,6 @@ export class Panel {
     else if (mode === 'make') hint = 'Click: one more. Shift: five. Right-click: one less. Right-click the map: rally point';
     else if (guns.length === buildings.length) {
       hint = guns.some((b) => BUILDING_DEFS[b.type].weapon.arc) ? 'Right-click an enemy, or anywhere in range, to shell it' : 'Right-click an enemy to have it shot first';
-      if (told) hint += `. X: back to choosing for ${lone ? 'itself' : 'themselves'}`;
     }
     setText(this.hint, hint);
     this.hint.classList.toggle('how', mode === 'make'); // the first thing to go in a short window
@@ -553,11 +577,12 @@ export class Panel {
   }
 
   /** What a turret is up to. The bar is how nearly it's loaded, or for a rotary how hot. */
-  showGun(world, b, order) {
+  showGun(world, b, order, quiet) {
     const w = BUILDING_DEFS[b.type].weapon, foe = b.target ? world.byId.get(b.target) : null;
     const full = loaded(b, w), wanted = order?.target ? world.byId.get(order.target) : null;
     let state = foe ? `Shooting at: ${nameOf(foe.type)}` : full < 1 ? `Loading, ${percent(full)}` : 'Watching';
     if (!foe && b.target) state = 'Shooting at a mark on the radar';
+    if (quiet && !order) state = full < 1 && !w.rotary ? `Holding fire. Loading, ${percent(full)}` : 'Holding fire';
     if (wanted) state = foe === wanted ? `${state}, as told` : `Waiting to shoot: ${nameOf(wanted.type)}`;
     else if (order && !order.target) state = 'Shelling the spot you picked';
     if (b.vent > 0) state = 'Too hot: letting it cool';

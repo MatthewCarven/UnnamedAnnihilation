@@ -16,7 +16,7 @@ import { JAM_COLOR, RADAR_COLOR, reclaimPace, soundness } from './render/bases.j
 import { Minimap } from './render/minimap.js';
 import { bakeTerrain } from './render/terrain.js';
 import { Alerts, SHOW_MS } from './ui/alerts.js';
-import { comingUp, fireAtOf, queueOf } from './ui/coming.js';
+import { comingUp, fireAtOf, queueOf, quietIn } from './ui/coming.js';
 import { controlsPage } from './ui/controls.js';
 import { Demo } from './ui/demo.js';
 import { Ending } from './ui/ending.js';
@@ -58,7 +58,7 @@ const topbar = new TopBar($('econ'), (what) => {
   sound.cue(what === 'guns' || what === 'watch' ? 'falter' : 'warn');
   say(SHORT[what], 3500);
 });
-const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap, onSweep: armSweep });
+const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap, onSweep: armSweep, onStop: issueStop, onHoldFire: toggleHoldFire });
 const hud = new Hud({ bar: $('bar'), finders: $('finders'), notices: $('notices') }, TEAM_COLORS[PLAYER_TEAM], {
   menu: openMenu, pause: togglePause, speed: nextSpeed,
   prime: () => find('prime'), idle: () => find('idle'), army: () => find('army'), goThere: () => find('trouble'),
@@ -337,6 +337,7 @@ function onKey(e) {
   } else if (e.code === 'Delete') askScrap();
   else if (e.code === 'KeyF') armAttackMove();
   else if (e.code === 'KeyX') issueStop();
+  else if (e.code === 'KeyY') toggleHoldFire();
   else if (e.code === 'KeyC') armSurge();
   else if (e.code === 'KeyR') armSweep('reclaim');
   else if (e.code === 'KeyV') armSweep('salvage');
@@ -365,7 +366,7 @@ function issue(type, queue, { look = type, wreck = null, ...extra }, ids = idsOf
   if (!inCharge() || !ids.length) return false;
   if (wreck) extra.target = wreck.id;
   const ok = world.submit({ type, team: PLAYER_TEAM, ids, queue: !!queue, ...extra });
-  if (ok && type !== 'stop') {
+  if (ok && type !== 'stop' && type !== 'holdFire') {
     const on = wreck ?? foundAs(extra.target);
     tips.note(type);
     markers.push({ x: on ? on.x : extra.x, y: on ? on.y : extra.y, r: extra.r, t: performance.now(), queue: !!queue, kind: look, id: on && !wreck ? on.id : 0 });
@@ -377,7 +378,24 @@ const foundAs = (id) => (id ? known().byId.get(id) ?? known().blips?.find((b) =>
 const issueMove = (x, y, queue) => issue('move', queue, { x, y });
 function issueStop() {
   if (issue('stop', false, {})) say('Stopped, and holding here until their next order');
-  else if (issue('stop', false, {}, idsOf(turrets()))) say('Picking targets for themselves');
+  else if (issue('stop', false, {}, idsOf(turrets()))) {
+    const coming = comingUp(world, PLAYER_TEAM);
+    say(turrets().every((b) => quietIn(coming, b)) ? 'Holding fire' : 'Picking targets for themselves');
+    panel.refresh();
+  }
+}
+
+/** The selected turrets shoot nothing by themselves from now on; or, if none of them do as it is, they go back to it. */
+function toggleHoldFire() {
+  const guns = turrets(), coming = comingUp(world, PLAYER_TEAM);
+  if (!guns.length) {
+    say('Select a turret or a big gun to have it hold its fire', 2500);
+    return;
+  }
+  const on = !guns.every((b) => quietIn(coming, b));
+  if (!issue('holdFire', false, { on }, idsOf(guns))) return;
+  say(on ? 'Holding fire. Right-click to have something shot' : 'Picking targets for themselves', 2500);
+  panel.refresh();
 }
 
 /** The selected buildings with a gun. */

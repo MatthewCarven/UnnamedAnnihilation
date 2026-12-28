@@ -343,3 +343,14 @@
 - Side A won 39 of 60 between two Hards at one point, with the old code too. Over the games since then it was even: chance.
 - Browser: the Crucible, both giants walking and firing, vents and who holds them, the third tab, the third box at the top at 1024×768. Two texts lay over each other in the build panel;
   fixed. Hard against somebody who stands still, to 21 minutes, on a medium map. No console errors. Not heard, and not seen at real speed.
+
+## 2026-12-28 — Stop shelling and Hold fire
+
+- Matthew asked how to stop a Longreach once it had been given a spot. X did it, but nothing on the screen said so, and there was no way to keep a gun quiet altogether.
+- Now the panel of turrets has two buttons, Stop shelling (X) and Hold fire (Y), and a gun that holds its fire has a pause sign at its corner. It still shoots what
+  you right-click, then goes quiet again. The rules are in `docs/m5-step1.md`. The opponent doesn't use it, so it's no harder.
+- Checks: all nine parts and `ai` pass; `t2` has new ones for holding fire, and its random games use it.
+- Slips: a line taken out by a number that had moved broke `panel.js` for about a minute on the dev server; and a class named `guns` was already the top bar's, which put the
+  buttons outside the panel. Both seen in the browser and fixed.
+- Browser: both buttons and Y, one gun and three, running and paused. No console errors after the fix.
+- The notes at the top of the Controls page are in three even columns now; the page fits a 1024×768 window without scrolling.

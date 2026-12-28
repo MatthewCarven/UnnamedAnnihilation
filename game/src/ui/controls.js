@@ -15,7 +15,8 @@ const KEYS = [
   ['Orders', [
     ['Right-click', 'Go there. On an enemy, or a mark on the radar: attack. On your own: help build it or repair it. On a wreck: take its Alloy'],
     ['F, then click', 'Go there, and fight whatever is on the way'],
-    ['X', 'Stop, and stay put. Turrets go back to choosing their own targets'],
+    ['X', 'Stop, and stay put. Turrets drop the target or the spot you gave them'],
+    ['Y', 'Turrets hold their fire: they shoot only what you right-click. Again: they pick for themselves'],
     ['C, then click', "Surge Shot, your Prime's one huge shot"],
     ['Shift', 'With any order: do it after the others'],
     ['Right-click, with a turret', 'Shoot that one first. A Longreach or a Downpour: shell that spot, on the minimap too'],

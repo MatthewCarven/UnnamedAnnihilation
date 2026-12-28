@@ -257,6 +257,7 @@ export class Plots {
       b.cool = def.weapon.rotary ? 0 : def.weapon.reloadT;
       b.spin = b.heat = b.vent = b.fired = 0;
       b.fireAt = null; // what it has been told to shoot: { target, x, y, z }, target 0 for a spot on the ground
+      b.holdFire = false; // told to shoot nothing but that
     }
     if (def.exit) {
       // Just past the strip, unless that is off the map.

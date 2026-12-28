@@ -21,29 +21,30 @@ function orderOf(world, cmd) {
 
 /**
  * { orders: Map of unit id -> its orders to be, queues: Map of factory id -> its queue to be, guns: Map of
- * turret id -> what it will have been told to shoot }, of those that will change. Null if nothing is waiting.
+ * turret id -> what it will have been told to shoot, quiet: Map of turret id -> whether it will be holding its fire }, of those that will change. Null if nothing is waiting.
  */
 export function comingUp(world, team) {
   if (!world.pending.length) return null;
-  const orders = new Map(), queues = new Map(), guns = new Map();
+  const orders = new Map(), queues = new Map(), guns = new Map(), quiet = new Map();
   for (const { cmd } of world.pending) {
     if (cmd.team !== team) continue;
-    const next = ['stop', 'produce', 'rally', 'scrap', 'resign'].includes(cmd.type) ? null : orderOf(world, cmd);
+    const next = ['stop', 'holdFire', 'produce', 'rally', 'scrap', 'resign'].includes(cmd.type) ? null : orderOf(world, cmd);
     for (const id of cmd.ids) {
       const o = world.byId.get(id);
       if (o?.team !== team) continue;
       if (cmd.type === 'produce' && o.queue) queues.set(id, queueWith(queues.get(id) ?? o.queue, cmd));
       if (o.fireAt !== undefined) {
-        if (cmd.type === 'stop') guns.set(id, null);
+        if (cmd.type === 'stop' || (cmd.type === 'holdFire' && cmd.on)) guns.set(id, null);
         else if ((cmd.type === 'attack' || cmd.type === 'bombard') && next && world.inReach(o, cmd.target ?? 0, cmd.x, cmd.y)) guns.set(id, next);
       }
-      if (o.kind !== 'unit') continue;
+      if (cmd.type === 'holdFire' && o.holdFire !== undefined) quiet.set(id, cmd.on);
+      if (o.kind !== 'unit' || cmd.type === 'holdFire') continue;
       const has = orders.get(id) ?? (idle(o) ? [] : o.orders);
       if (cmd.type === 'stop') orders.set(id, []);
       else if (next) orders.set(id, cmd.queue ? [...has, next] : cmd.type === 'surge' ? [next, ...has] : [next]);
     }
   }
-  return { orders, queues, guns };
+  return { orders, queues, guns, quiet };
 }
 
 function queueWith(queue, { unit, count }) {
@@ -56,7 +57,8 @@ function queueWith(queue, { unit, count }) {
   return out;
 }
 
-/** A unit's orders, a factory's queue, and what a turret has been told to shoot ({ target, x, y } or null), counting what's on its way. */
+/** A unit's orders, a factory's queue, what a turret has been told to shoot ({ target, x, y } or null) and whether it holds its fire, counting what's on its way. */
 export const ordersOf = (coming, u) => coming?.orders.get(u.id) ?? u.orders;
 export const queueOf = (coming, b) => coming?.queues.get(b.id) ?? b.queue;
 export const fireAtOf = (coming, b) => (coming?.guns.has(b.id) ? coming.guns.get(b.id) : b.fireAt);
+export const quietIn = (coming, b) => coming?.quiet.get(b.id) ?? b.holdFire;

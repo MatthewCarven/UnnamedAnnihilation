@@ -24,7 +24,8 @@
 // for turrets (`ids` are the turrets), which otherwise pick for themselves:
 //   { type: 'attack', team, ids, target }           this one first, whenever it can be hit
 //   { type: 'bombard', team, ids, x, y }            shell a spot on the ground, over and over: artillery only
-//   { type: 'stop', team, ids }                     pick for yourselves again
+//   { type: 'stop', team, ids }                     drop that, and pick for yourselves again
+//   { type: 'holdFire', team, ids, on }             drop that, and shoot nothing you aren't told to; or no longer so
 // and for any building:
 //   { type: 'scrap', team, ids }                    take it down for some of its Alloy
 // and for a whole side:
@@ -333,8 +334,15 @@ export class World {
     }
   }
 
-  /** What a turret is to shoot at, if it ever could; or that it's to pick for itself again. */
+  /** What a turret is to shoot at, if it ever could; or that it's to pick for itself again, or to shoot nothing by its own choice. */
   applyToGuns(cmd, guns) {
+    if (cmd.type === 'holdFire') {
+      for (const b of guns) {
+        b.holdFire = cmd.on;
+        if (cmd.on) b.fireAt = null;
+      }
+      return;
+    }
     const { type, target = 0 } = cmd, foe = type === 'attack' ? this.byId.get(target) : null;
     if (type === 'attack' ? !foe || foe.team === cmd.team || !this.sight.found(cmd.team, foe) : type !== 'bombard' && type !== 'stop') return;
     for (const b of guns) {
@@ -638,7 +646,7 @@ export class World {
       put(b.rally.x);
       put(b.rally.y);
       if (b.turret === undefined) continue;
-      words.push(b.turret, b.target, b.scanAt, b.vent, b.fireAt ? b.fireAt.target : -1);
+      words.push(b.turret, b.target, b.scanAt, b.vent, b.fireAt ? b.fireAt.target : -1, b.holdFire ? 1 : 0);
       put(b.cool);
       put(b.spin);
       put(b.heat);
@@ -706,6 +714,8 @@ function cleanCommand(cmd) {
     case 'stop':
     case 'scrap':
       return Object.freeze({ type, team, ids });
+    case 'holdFire':
+      return typeof cmd.on === 'boolean' ? Object.freeze({ type, team, ids, on: cmd.on }) : null;
     case 'surge':
       return atPoint
         ? Object.freeze({ type, team, ids, x: cmd.x, y: cmd.y, target: isId(cmd.target) ? cmd.target : 0, queue })

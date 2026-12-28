@@ -201,6 +201,7 @@ export class Combat {
     if (turret) {
       t = this.toldTo(u, wp);
       if (!t && u.fireAt && !u.fireAt.target) spot = u.fireAt;
+      else if (!t && u.holdFire) u.target = 0;
       else t ??= this.autoTarget(u, wp, null);
     }
     let aimed = false;

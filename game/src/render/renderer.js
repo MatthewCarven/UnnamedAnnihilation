@@ -553,7 +553,7 @@ export class Renderer {
    * Bars over units: health when hurt or selected; under it heat on rotaries
    * (with a tick for how far they've spun up), and the Prime's Surge Shot. Round a
    * unit stripping a wreck, how far it has got. Signs for the player's own: guns
-   * going short of Power, and units told to hold.
+   * going short of Power or holding their fire, and units told to hold.
    */
   drawBars(world, v, alpha, now, selected, team) {
     const ctx = this.ctx, px = 1 / v.z, d = this.dpr * px;
@@ -567,11 +567,12 @@ export class Renderer {
       bar(x.vent > 0 ? (Math.floor(now / 160) % 2 ? '#ff4a36' : '#ffd9d0') : x.heat > 0.75 ? '#ff7a3a' : '#d99a4a', x0, top, w, x.heat, 2 * d);
       if (x.spin > 0.01) (bars['#9fe8ff'] ??= []).push(x0 + w * x.spin - d, top - d, 2 * d, 4 * d);
     };
-    const flat = [], held = [], strips = []; // where to put the signs
+    const flat = [], quiet = [], held = [], strips = []; // where to put the signs
     bases.buildingBars(world, v, d, selected, bar, heatBar);
     const off = team !== undefined && world.econ[team].blackout > 0; // no Power for radars and jammers
     for (const b of world.buildings) {
       const { weapon: gun, upkeep } = BUILDING_DEFS[b.type];
+      if (b.team === team && b.holdFire) quiet.push(b.x - (b.w * TILE) / 2 + 3 * d, b.y - (b.h * TILE) / 2 + 3 * d);
       if (b.team === team && ((gun && bases.starved(world, b, gun)) || (off && upkeep && b.built >= 1))) flat.push(b.x + (b.w * TILE) / 2 - 3 * d, b.y - (b.h * TILE) / 2 + 3 * d); // its own corner: above it may be a neighbour
     }
     for (const u of world.entities) {
@@ -607,6 +608,7 @@ export class Renderer {
     for (const colour in bars) fill(bars[colour], colour);
     this.drawStrips(strips, d);
     this.drawHeld(held, d);
+    this.drawQuiet(quiet, d);
     if (Math.floor(now / 300) % 3) this.drawFlat(flat, d); // on two beats, off one
   }
 
@@ -648,6 +650,26 @@ export class Renderer {
       ctx.strokeStyle = colour;
       ctx.stroke();
     }
+  }
+
+  /** Turrets told to hold their fire: two bars on a dark disc, as on a pause button. `d` is a CSS pixel. */
+  drawQuiet(list, d) {
+    if (!list.length) return;
+    const ctx = this.ctx;
+    ctx.beginPath();
+    for (let i = 0; i < list.length; i += 2) {
+      ctx.moveTo(list[i] + 8 * d, list[i + 1]);
+      ctx.arc(list[i], list[i + 1], 8 * d, 0, TAU);
+    }
+    ctx.fillStyle = 'rgba(8,10,14,0.85)';
+    ctx.fill();
+    ctx.lineWidth = 1.4 * d;
+    ctx.strokeStyle = HOLD_COLOR;
+    ctx.stroke();
+    ctx.beginPath();
+    for (let i = 0; i < list.length; i += 2) for (const s of [-3.1, 0.9]) ctx.rect(list[i] + s * d, list[i + 1] - 3.6 * d, 2.2 * d, 7.2 * d);
+    ctx.fillStyle = HOLD_COLOR;
+    ctx.fill();
   }
 
   /** Guns short of Power: a spark on a dark disc, struck through. `d` is a CSS pixel. */
