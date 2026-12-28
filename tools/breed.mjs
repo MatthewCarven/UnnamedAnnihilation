@@ -73,6 +73,7 @@ const RENEW_EVERY = 400;    // games between two new openings
 const TRIED = 40;           // no opening is dropped before so many games
 const KEEN = 0.2;           // how much more often a better opening is taken: smaller is keener
 const FLOOR = 0.04;         // but none less often than this
+const DECIDED = 65;         // whoever has this much of a hundred of all there is, in Alloy, has won: true in all of 213 games. Not in `test`, where they're played out
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** A gene's value so many steps from where it began, and back. */
@@ -108,7 +109,7 @@ function opponent(world, team, who) {
 
 const costOf = (o) => (UNIT_DEFS[o.type] ?? BUILDING_DEFS[o.type]).cost.alloy;
 
-function play({ seed, size, who, minutes }) {
+function play({ seed, size, who, minutes, call = false }) {
   const w = arenaFor({ seed, size }), foes = who.map((n, team) => opponent(w, team, n)), known = new Set(), shares = [];
   const made = [{}, {}], early = [{}, {}], when = [{}, {}];
   const has = () => {
@@ -117,7 +118,8 @@ function play({ seed, size, who, minutes }) {
     for (const b of w.buildings) sum[b.team] += costOf(b) * b.built;
     return sum;
   };
-  while (!w.over && w.tick < minutes * MINUTE) {
+  let lost = -1; // the side that is as good as beaten
+  while (!w.over && lost < 0 && w.tick < minutes * MINUTE) {
     for (const f of foes) f.think();
     w.step();
     if (w.tick % TICK_RATE) continue;
@@ -130,11 +132,13 @@ function play({ seed, size, who, minutes }) {
     }
     if (w.tick % MINUTE === 0) {
       const [a, b] = has();
-      shares.push(Math.round((100 * a) / Math.max(1, a + b)));
+      const share = Math.round((100 * a) / Math.max(1, a + b));
+      shares.push(share);
+      if (call && Math.max(share, 100 - share) >= DECIDED) lost = share < 50 ? 0 : 1;
     }
   }
   const [a, b] = has();
-  return { y: w.over ? (w.over.winner < 0 ? 0.5 : w.over.winner === 0 ? 1 : 0) : Number((a / Math.max(1, a + b)).toFixed(2)), over: !!w.over, tick: w.tick, shares, made, early, first: when };
+  return { y: w.over ? (w.over.winner < 0 ? 0.5 : w.over.winner === 0 ? 1 : 0) : lost >= 0 ? lost : Number((a / Math.max(1, a + b)).toFixed(2)), over: !!w.over || lost >= 0, tick: w.tick, shares, made, early, first: when };
 }
 
 if (!isMainThread) parentPort.on('message', ({ job, tag }) => parentPort.postMessage({ tag, result: play(job) }));
@@ -366,7 +370,7 @@ async function run({ out, games: most, jobs, sizes, minutes, from }) {
     const seed = 1000000 + k, rng = new Rng(hash2i(k, 77, 4242)), kind = ['middle', 'hard'][k % 10] ?? 'kids', flip = rng.next() < 0.5;
     const one = kind === 'middle' ? middle(stock) : child(stock, rng), other = kind === 'kids' ? child(stock, rng) : null, kids = flip ? [other, one] : [one, other];
     const size = sizes[k % sizes.length];
-    return { tag: { k: k++, seed, size, kind, kids }, job: { seed, size, minutes, who: kids.map((kid) => kid && numbersOf(kid)) } };
+    return { tag: { k: k++, seed, size, kind, kids }, job: { seed, size, minutes, call: true, who: kids.map((kid) => kid && numbersOf(kid)) } };
   }, (tag, result) => {
     const line = { is: 'game', ...tag, ...result };
     write(line);
