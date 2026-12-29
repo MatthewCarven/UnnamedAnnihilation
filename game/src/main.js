@@ -21,7 +21,7 @@ import { COVER_COLOR, DOME_COLOR, JAM_COLOR, RADAR_COLOR, reclaimPace, soundness
 import { Minimap } from './render/minimap.js';
 import { bakeTerrain } from './render/terrain.js';
 import { Alerts, SHOW_MS } from './ui/alerts.js';
-import { comingUp, fireAtOf, queueOf, quietIn } from './ui/coming.js';
+import { comingUp, fireAtOf, offIn, queueOf, quietIn } from './ui/coming.js';
 import { controlsPage } from './ui/controls.js';
 import { Demo } from './ui/demo.js';
 import { Ending } from './ui/ending.js';
@@ -62,9 +62,9 @@ const SHORT = {
 };
 const topbar = new TopBar($('econ'), (what) => {
   sound.cue(what === 'guns' || what === 'watch' ? 'falter' : 'warn');
-  say(SHORT[what], 3500);
+  say(what === 'isotope' && synths().some((b) => b.off) ? "No Isotope for what you're making, and your Synthesizers are switched off" : SHORT[what], 3500);
 });
-const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap, onSweep: armSweep, onStop: issueStop, onHoldFire: toggleHoldFire, onLaunch: armLaunch });
+const panel = new Panel($('panel'), { color: TEAM_COLORS[PLAYER_TEAM], onBuild: armBuild, onMake: make, onScrap: askScrap, onSweep: armSweep, onStop: issueStop, onHoldFire: toggleHoldFire, onSwitch: toggleSynths, onLaunch: armLaunch });
 const hud = new Hud({ bar: $('bar'), finders: $('finders'), notices: $('notices') }, TEAM_COLORS[PLAYER_TEAM], {
   menu: openMenu, pause: togglePause, speed: nextSpeed,
   prime: () => find('prime'), idle: () => find('idle'), army: () => find('army'), goThere: () => find('trouble'), toLanding: () => lookAt(camera, threat().m.to),
@@ -443,7 +443,10 @@ function onKey(e) {
   } else if (e.code === 'Delete') askScrap();
   else if (e.code === 'KeyF') armAttackMove();
   else if (e.code === 'KeyX') issueStop();
-  else if (e.code === 'KeyY') toggleHoldFire();
+  else if (e.code === 'KeyY') {
+    if (turrets().length || !synths().length) toggleHoldFire();
+    else toggleSynths();
+  }
   else if (e.code === 'KeyC') armSurge();
   else if (e.code === 'KeyL') armLaunch();
   else if (e.code === 'KeyR') armSweep('reclaim');
@@ -473,7 +476,7 @@ function issue(type, queue, { look = type, wreck = null, ...extra }, ids = idsOf
   if (!inCharge() || !ids.length) return false;
   if (wreck) extra.target = wreck.id;
   const ok = world.submit({ type, team: PLAYER_TEAM, ids, queue: !!queue, ...extra });
-  if (ok && type !== 'stop' && type !== 'holdFire') {
+  if (ok && type !== 'stop' && type !== 'holdFire' && type !== 'switch') {
     const on = wreck ?? foundAs(extra.target);
     tips.note(type);
     markers.push({ x: on ? on.x : extra.x, y: on ? on.y : extra.y, r: extra.r, t: performance.now(), queue: !!queue, kind: look, id: on && !wreck ? on.id : 0 });
@@ -504,6 +507,19 @@ function toggleHoldFire() {
   say(on ? 'Holding fire. Right-click to have something shot' : 'Picking targets for themselves', 2500);
   panel.refresh();
 }
+
+/** The selected Synthesizers go off; or on again, if they all are off. With none selected it's all there are, so that it's one key in a fight. */
+function toggleSynths() {
+  const all = synths(), some = selection.buildings(world).filter((b) => BUILDING_DEFS[b.type].turns), list = some.length ? some : all, coming = comingUp(world, PLAYER_TEAM);
+  const on = list.every((b) => offIn(coming, b)), n = list.length;
+  if (!issue('switch', false, { on }, idsOf(list))) return;
+  const which = n === 1 ? 'Synthesizer' : n === all.length ? `All ${n} Synthesizers` : `${n} Synthesizers`;
+  say(on ? `${which} on again` : `${which} off: no Power goes into Isotope`, 2500);
+  panel.refresh();
+}
+
+/** All the player's Synthesizers. */
+const synths = () => world?.buildings.filter((b) => b.team === PLAYER_TEAM && BUILDING_DEFS[b.type].turns) ?? [];
 
 /** The selected buildings with a gun. */
 const turrets = () => selection.buildings(world).filter((b) => BUILDING_DEFS[b.type].weapon);

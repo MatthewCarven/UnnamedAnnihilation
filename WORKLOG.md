@@ -481,3 +481,10 @@
 - `tools/stamp.mjs` stamps the version of the rules, for saves to know theirs from another.
 - Checks: `save`, a new part of `headless.mjs`. Odd values, every class, three games between opponents saved four times each and gone on with from the save, every unit and building at once with missiles in the air, and saves that are broken or of another version. All twelve parts pass.
 - Tried in the browser: saving from the menu and with Ctrl+S, loading from the menu, the start page and the result, deleting, a broken save, one of another version, a browser that keeps nothing, and 375 wide. The next 75 seconds after loading came out the same as the first time.
+
+## 2026-12-29 — A switch on the Synthesizers
+
+- Matthew asked for one: "I'm gonna build a ton of them but need to switch them off when the guns start firing or before". They never take what a gun wants, but they do keep the store at half, and a full one lasts longer in a fight.
+- A button on the panel for those selected, and Y for all there are, unless there's a turret among what's selected: that's still Hold fire. Those that are off have the same sign as a turret holding its fire. The opponent doesn't use it, and plays as before.
+- Saves from the version before load and go on the same, and have the switch: `off` is missing there, which means on, and the checksum counts it only when it's set.
+- Checks: `switchChecks` in `rift`, switches going on and off in its whole games and their replays, and in `save`.

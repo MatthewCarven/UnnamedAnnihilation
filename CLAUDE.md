@@ -32,7 +32,8 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
       never the world itself, or the fog leaks; so does anything in the sim that answers a player, such as `canPlace`.
     - Tech level 2 is `tier: 2` in `BUILDING_DEFS`, and the Crucible `tier: 3`; only the two Advanced Builders have those in `builds`. `lot` is the tab they're in on the panel.
       What makes missiles has `loads`, not `builds`: `makesOf(type)` covers both.
-      Costs, incomes and stores are all `{ alloy, power, isotope }`. Giants are the movement class `walker` (over Barricades, up steeper slopes, a field of their own), the Groundswell `crawler`. Turrets take `attack`, `bombard` and `stop` (`b.fireAt`), and `holdFire` with `on` (`b.holdFire`): nothing by their own choice.
+      Costs, incomes and stores are all `{ alloy, power, isotope }`. Giants are the movement class `walker` (over Barricades, up steeper slopes, a field of their own), the Groundswell `crawler`. Turrets take `attack`, `bombard` and `stop` (`b.fireAt`), and `holdFire` with `on` (`b.holdFire`): nothing by their own choice. Synthesizers take `switch` with `on` (`b.off`).
+    - A new field on a unit or a building is missing in older saves: let `undefined` mean the usual, and put it in `checksum()` only when it's something else, or those saves (and replays) no longer add up and are refused.
     - Nothing outside the sim changes units: the UI calls `world.submit(cmd)`,
       applied at the next tick and kept in `world.commandLog` for replays.
   - `src/ai/`: the computer opponent, by the sim's rules (deterministic, no DOM). `new Opponent(world, team, 'easy' | 'normal' | 'hard' | 'spin')`,

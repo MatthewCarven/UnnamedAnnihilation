@@ -483,6 +483,7 @@ html, body {
 #panel .tool.stop { border-left-color: #ff9a62; }
 #panel .tool.quiet { border-left-color: #9fd0ff; }
 #panel .tool.launch { flex: 1 1 auto; border-left-color: #ff9d3c; }
+#panel .tool.switch { border-left-color: #cdb6ff; }
 #panel .tool:hover { background: rgba(62, 84, 114, 0.75); }
 #panel .tool:active { background: rgba(80, 108, 146, 0.85); }
 #panel .tool.on { background: rgba(30, 92, 58, 0.75); border-color: #7dff9a; }

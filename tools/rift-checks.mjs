@@ -189,6 +189,7 @@ function makerChecks(check) {
   e.isotope = START_ROOM.isotope - 0.1;
   run(w, 30);
   check(e.isotope === START_ROOM.isotope && close(e.power, 1500 - 0.1 / worth, 1e-6), `synth: with room for 0.1 it took ${1500 - e.power}`);
+  switchChecks(check);
   // A Vault: room for all three, and the neighbour's bonus of a Silo.
   const v = arena(madeMap(64, () => 60, { deposits: [spot(20, 20, { richness: 1 })] })), f = v.econ[0], dig = v.spawnBuilding('extractor', 0, 19, 19);
   run(v, 1);
@@ -201,6 +202,45 @@ function makerChecks(check) {
   run(v, 1);
   check(f.isotope === START_ROOM.isotope && f.isotopeMax === START_ROOM.isotope, `vault: ${f.isotope} left of it all`);
   console.log(`make   a Synthesizer: ${SYNTH.turns.power} Power into ${SYNTH.turns.isotope} Isotope a second, from what's above ${floor} of ${START_ROOM.power}, slowing nobody (${alone.toFixed(2)} Slabs, with three beside it or none); a Vault holds ${stores.alloy}, ${stores.power} and ${stores.isotope}`);
+}
+
+/** Synthesizers switched off, some or all, and on again; and only by whoever they belong to. */
+function switchChecks(check) {
+  const w = arena(WIDE), e = w.econ[0], [a, b, c] = [10, 20, 30].map((x) => w.spawnBuilding('synthesizer', 0, x, 10)), yard = w.spawnBuilding('botYard', 0, 40, 40);
+  const flip = (ids, on, team = 0) => w.submit({ type: 'switch', team, ids, on });
+  const second = () => { // Power taken and Isotope made in one
+    Object.assign(e, { power: e.powerMax, isotope: 0 });
+    run(w, 20);
+    return [e.powerMax - e.power, e.isotope];
+  };
+  const { power, isotope } = SYNTH.turns, all = [a, b, c].map((x) => x.id), took = (n) => { const [p, i] = second(); return close(p, n * power, 1e-6) && close(i, n * isotope, 1e-6) && close(e.synthMost, n * power); };
+  check(took(3), 'switch: three took something else than three do');
+  const before = w.checksum();
+  flip(all, false, 1);
+  w.step();
+  check(!a.off && !b.off && !c.off, 'switch: the enemy could switch them off');
+  flip([a.id, yard.id], false);
+  w.step();
+  check(a.off && !b.off && yard.off === undefined && took(2), 'switch: with one of three off, not two at work');
+  flip(all, false);
+  w.step();
+  check(took(0) && e.synthOut === 0 && e.powerOut === 0 && e.isotopeIn === 0, `switch: all off, and ${JSON.stringify(second())} went through them`);
+  flip(all, true);
+  w.step();
+  check(took(3) && w.checksum() !== before, 'switch: they won\'t go on again');
+  check(!w.submit({ type: 'switch', team: 0, ids: all }) && !w.submit({ type: 'switch', team: 0, ids: all, on: 1 }), 'switch: takes an order that says neither on nor off');
+  // The store fills up with them off, and stops at half with them on.
+  const fill = (on) => {
+    const v = arena(WIDE), f = v.econ[0], s = [10, 20, 30].map((x) => v.spawnBuilding('synthesizer', 0, x, 10).id);
+    for (let k = 0; k < 4; k++) v.spawnBuilding('solar', 0, 10 + 3 * k, 20);
+    v.submit({ type: 'switch', team: 0, ids: s, on });
+    f.power = SYNTH_LEAVES * f.powerMax;
+    run(v, 2400);
+    return f.power / v.econ[0].powerMax;
+  };
+  const [full, half] = [fill(false), fill(true)];
+  check(full === 1 && half < SYNTH_LEAVES + 0.02, `switch: the store at ${full} with them off, ${half} with them on`);
+  console.log(`switch Synthesizers go off and on one by one or together; after two minutes the store is ${Math.round(full * 100)}% full with them off, ${Math.round(half * 100)}% with them on`);
 }
 
 // --- The Crucible. ---
@@ -373,6 +413,7 @@ function playOn(w, team, rng) {
       break;
     }
   }
+  if (w.tick % 400 === 0) submit({ type: 'switch', ids: own.filter((b) => b.type === 'synthesizer').map((b) => b.id), on: (w.tick / 400) % 3 !== team });
   for (const b of own) if (b.type === 'crucible' && b.built >= 1 && b.queue.length < 2) submit({ type: 'produce', ids: [b.id], unit: rng.pick(GIANTS), count: 1 });
 }
 
@@ -407,6 +448,7 @@ function gameChecks(check) {
         seen[what] = (seen[what] ?? 0) + 1;
       }
       for (const e of w.econ) if (!(e.isotope >= 0 && e.isotope <= e.isotopeMax && e.isotopeShare >= 0 && e.isotopeShare <= 1 && e.isotopeIn >= 0 && e.synthOut <= e.synthMost + 1e-9)) bad(`odd figures: ${JSON.stringify(e)}`);
+      if (w.buildings.some((b) => b.off)) seen.off = (seen.off ?? 0) + 1;
       for (const r of w.rifts.list) if (r.progress < 0 || r.progress >= TAKES || (r.by < 0) !== (r.progress === 0) || (r.by >= 0 && r.by === r.holder)) bad(`a vent is odd: ${JSON.stringify(r)}`);
       for (const u of w.entities) if (!w.grids[UNIT_DEFS[u.type].cls].okAt(u.x, u.y)) bad(`${u.type} #${u.id} is somewhere it can't be`);
       if (w.tick % 500 === 0 && gridTrouble(w)) bad('the grids disagree with the buildings');
@@ -422,7 +464,7 @@ function gameChecks(check) {
     check(off < 0, `${tag} the replay went another way by tick ${off}`);
     const made = [...GIANTS, 'groundswell'].reduce((n, t) => n + (seen[`made ${t}`] ?? 0), 0);
     taps += seen['built isotopeTap'] ?? 0;
-    check(seen.taken >= 3 && made >= 2, `${tag} not much Isotope in it: ${JSON.stringify(seen)}`);
+    check(seen.taken >= 3 && made >= 2 && seen.off > 0, `${tag} not much Isotope in it: ${JSON.stringify(seen)}`);
     tally.push(`${seen.taken} vents taken, ${seen['built isotopeTap'] ?? 0} Taps, ${made} giants, final ${sums.at(-1).toString(16)}`);
   }
   // Who holds a vent, and how far somebody has got with it, are in the checksum. So is the Isotope.

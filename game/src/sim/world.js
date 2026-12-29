@@ -28,6 +28,8 @@
 //   { type: 'bombard', team, ids, x, y }            shell a spot on the ground, over and over: artillery only
 //   { type: 'stop', team, ids }                     drop that, and pick for yourselves again
 //   { type: 'holdFire', team, ids, on }             drop that, and shoot nothing you aren't told to; or no longer so
+// for Synthesizers:
+//   { type: 'switch', team, ids, on }               off: take no Power and make nothing, until switched on again
 // and for any building:
 //   { type: 'scrap', team, ids }                    take it down for some of its Alloy
 // and for a whole side:
@@ -290,6 +292,7 @@ export class World {
       else if (BUILDING_DEFS[o.type].builds) factories.push(o);
       else if (BUILDING_DEFS[o.type].loads) silos.push(o);
       else if (BUILDING_DEFS[o.type].weapon) guns.push(o);
+      else if (BUILDING_DEFS[o.type].turns && cmd.type === 'switch') o.off = !cmd.on;
     }
     if (cmd.type === 'produce') for (const b of [...factories, ...silos]) this.applyProduce(cmd, b);
     if (cmd.type === 'launch' && this.combat) {
@@ -663,6 +666,7 @@ export class World {
       for (const l of b.links) words.push(l.id, NEIGHBOUR_RULES.findIndex((r) => r.key === l.rule));
       for (const type of b.queue) words.push(UNIT_TYPES.indexOf(type));
       if (b.stock !== undefined) words.push(b.stock);
+      if (b.off) words.push(1); // only then, or the sums in older saves and replays would no longer be right
       put(b.hp);
       put(b.built);
       put(b.progress);
@@ -743,6 +747,7 @@ function cleanCommand(cmd) {
     case 'scrap':
       return Object.freeze({ type, team, ids });
     case 'holdFire':
+    case 'switch':
       return typeof cmd.on === 'boolean' ? Object.freeze({ type, team, ids, on: cmd.on }) : null;
     case 'surge':
       return atPoint

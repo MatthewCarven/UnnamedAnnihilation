@@ -12,7 +12,7 @@
 import { TICK_RATE, TILE } from '../sim/constants.js';
 import { BUILDING_DEFS, MADE, MISSILE_DEFS, NEIGHBOUR_RULES, SALVAGE, SYNTH_LEAVES, UNIT_DEFS, makesOf } from '../sim/defs.js';
 import { held, loaded, reclaimPace, ruleText } from '../render/bases.js';
-import { comingUp, fireAtOf, queueOf, quietIn } from './coming.js';
+import { comingUp, fireAtOf, offIn, queueOf, quietIn } from './coming.js';
 import { resourceIcon, typePicture } from './icons.js';
 import { TopBar, rate, setText, whole } from './topbar.js';
 import { plannedBuilds } from './placing.js';
@@ -151,9 +151,9 @@ export class Panel {
   /**
    * onBuild(type): pick a building to place. onMake(type, count): add to a factory's
    * queue, or take off. onScrap(): the Scrap button, pressed once. onSweep(kind): the
-   * Reclaim or Salvage button. onStop(), onHoldFire(): the two for turrets. onLaunch(): the one for silos.
+   * Reclaim or Salvage button. onStop(), onHoldFire(): the two for turrets. onSwitch(): the one for Synthesizers. onLaunch(): the one for silos.
    */
-  constructor(root, { color, onBuild, onMake, onScrap, onSweep, onStop, onHoldFire, onLaunch }) {
+  constructor(root, { color, onBuild, onMake, onScrap, onSweep, onStop, onHoldFire, onSwitch, onLaunch }) {
     this.root = root;
     this.color = color;
     this.onBuild = onBuild;
@@ -199,6 +199,14 @@ export class Panel {
     stop.button.title = 'Drops the target or the spot you gave it';
     quiet.button.title = 'Shoots nothing by itself, only what you right-click';
     this.gunTools = { stop, quiet };
+    this.synthRow = el('div', 'tools for-synths', root);
+    this.switch = el('button', 'tool switch', this.synthRow);
+    this.switch.type = 'button';
+    this.switch.tabIndex = -1;
+    this.switchName = el('span', 'name', this.switch, 'Switch off');
+    this.switchSays = el('span', 'who', this.switch);
+    this.switchKey = el('kbd', '', this.switch, 'Y');
+    this.switch.addEventListener('pointerdown', (e) => { if (e.button === 0) onSwitch(); });
     this.siloRow = el('div', 'tools for-silos', root);
     this.launch = el('button', 'tool launch', this.siloRow);
     this.launch.type = 'button';
@@ -312,6 +320,7 @@ export class Panel {
     else this.showBuildings(world, buildings, makers, econ, mode);
     this.showTools(units, tool);
     this.showGunTools(world, mode === 'info' ? buildings.filter((b) => BUILDING_DEFS[b.type].weapon) : []);
+    this.showSwitch(world, mode === 'info' ? buildings.filter((b) => BUILDING_DEFS[b.type].turns) : [], buildings);
     this.siloRow.hidden = !silos.length;
     setText(this.launchSays, launch.ready ? `${launch.ready} ready` : 'none ready');
     this.launch.classList.toggle('off', !launch.ready);
@@ -363,6 +372,18 @@ export class Panel {
     setText(stop.says, told.some((o) => o.target) ? 'Drop target' : guns.some((b) => BUILDING_DEFS[b.type].weapon.arc) ? 'Stop shelling' : 'Drop target');
     stop.button.classList.toggle('off', !told.length);
     quiet.button.classList.toggle('on', held === guns.length);
+  }
+
+  /** For Synthesizers: a button to switch them off, or on again once they all are. Y is for the turrets, if there are any among them. */
+  showSwitch(world, synths, all) {
+    this.synthRow.hidden = !synths.length;
+    if (!synths.length) return;
+    const coming = comingUp(world, synths[0].team), n = synths.length, off = synths.filter((b) => offIn(coming, b)).length;
+    setText(this.switchName, `Switch ${off === n ? 'on' : 'off'}${n > 1 ? ` all ${n}` : ''}`);
+    setText(this.switchSays, off && off < n ? `${off} off now` : '');
+    this.switch.classList.toggle('on', off === n);
+    this.switch.title = off === n ? 'Makes Isotope again, of the Power you have over' : 'Takes no Power, and makes no Isotope, until you switch it on again';
+    this.switchKey.hidden = all.some((b) => BUILDING_DEFS[b.type].weapon);
   }
 
   makeRows(types, shape, mode, world, pace) {
@@ -533,6 +554,7 @@ export class Panel {
     const lone = buildings.length === 1 ? buildings[0] : null;
     const unfinished = buildings.filter((b) => b.built < 1).length, coming = comingUp(world, buildings[0].team); // what's been clicked counts at once, paused or not
     const guns = buildings.filter((b) => BUILDING_DEFS[b.type].weapon), told = guns.filter((b) => fireAtOf(coming, b)).length, held = guns.filter((b) => quietIn(coming, b)).length;
+    const off = buildings.filter((b) => offIn(coming, b)).length;
     if (lone && unfinished) {
       setText(this.state, `Under construction, ${Math.floor(lone.built * 100)}%`);
       this.setMeter(lone.built);
@@ -553,10 +575,10 @@ export class Panel {
       setText(this.state, off ? 'Off: no Power for it' : BUILDING_DEFS[lone.type].role === 'jammer' ? 'Jamming' : `Sweeping: ${world.blips?.length ? `${world.blips.length} ${plural(world.blips.length, 'mark')} on your radar` : 'nobody out there'}`);
       this.setMeter(-1);
     } else if (lone && (BUILDING_DEFS[lone.type].role === 'tap' || BUILDING_DEFS[lone.type].turns)) {
-      setText(this.state, isotopeState(world, lone, econ));
+      setText(this.state, isotopeState(world, lone, econ, off > 0));
       this.setMeter(-1);
     } else {
-      setText(this.state, unfinished ? `${unfinished} not finished` : told ? `${told} following your orders` : held ? `${held === guns.length ? 'All' : held} holding fire` : lone ? (BUILDING_DEFS[lone.type].role === 'wall' ? 'Standing' : 'Working') : '');
+      setText(this.state, unfinished ? `${unfinished} not finished` : told ? `${told} following your orders` : held ? `${held === guns.length ? 'All' : held} holding fire` : off ? `${off === buildings.length ? 'All' : off} switched off` : lone ? (BUILDING_DEFS[lone.type].role === 'wall' ? 'Standing' : 'Working') : '');
       this.setMeter(-1);
     }
     this.setFacts(lone && !unfinished ? this.factsAbout(world, lone, econ) : []);
@@ -577,7 +599,7 @@ export class Panel {
     this.showHelpers(world, makers);
     let hint = '';
     if (lone && unfinished) hint = 'With a builder selected, right-click it to carry on';
-    else if (lone?.queue.length && econ.isotope < 1 && MADE[lone.queue[0]].cost.isotope) hint = econ.isotopeIn ? 'It goes at the pace your Isotope comes in' : 'No Isotope: hold a Rift vent, or build a Synthesizer';
+    else if (lone?.queue.length && econ.isotope < 1 && MADE[lone.queue[0]].cost.isotope) hint = econ.isotopeIn ? 'It goes at the pace your Isotope comes in' : world.buildings.some((b) => b.team === lone.team && b.off) ? 'No Isotope: your Synthesizers are switched off' : 'No Isotope: hold a Rift vent, or build a Synthesizer';
     else if (mode === 'make' && !makers.some((b) => BUILDING_DEFS[b.type].builds)) hint = 'Click: one more. Right-click: one less. It keeps them until you launch them';
     else if (mode === 'make') hint = 'Click: one more. Shift: five. Right-click: one less. Right-click the map: rally point';
     else if (guns.length === buildings.length) {
@@ -654,7 +676,7 @@ export class Panel {
     if (def.role === 'tap') facts.push(`Brings up ${rate(def.makes.isotope)} Isotope a second`, 'Only while you hold the vent, and nobody else is there');
     if (def.turns) {
       facts.push(`Turns ${rate(def.turns.power)} Power into ${rate(def.turns.isotope)} Isotope a second`, `Takes only what's left over, down to ${percent(SYNTH_LEAVES)} of your store`);
-      if (econ.synthOut > 0 && econ.synthOut < econ.synthMost * 0.99) facts.push(`! Not enough Power left over: at ${percent(econ.synthOut / econ.synthMost)} speed`);
+      if (!b.off && econ.synthOut > 0 && econ.synthOut < econ.synthMost * 0.99) facts.push(`! Not enough Power left over: at ${percent(econ.synthOut / econ.synthMost)} speed`);
     }
     if (def.stores.isotope) facts.push(`Room for ${stored(def)}`);
     if (def.shield) {
@@ -720,8 +742,9 @@ export class Panel {
 }
 
 /** What an Isotope Tap or a Synthesizer is up to. */
-function isotopeState(world, b, econ) {
+function isotopeState(world, b, econ, off) {
   if (BUILDING_DEFS[b.type].turns) {
+    if (off) return 'Switched off';
     if (econ.synthOut > 0) return 'Working';
     return econ.isotope >= econ.isotopeMax - 0.5 ? 'Waiting: no room for more Isotope' : 'Waiting for Power to spare';
   }

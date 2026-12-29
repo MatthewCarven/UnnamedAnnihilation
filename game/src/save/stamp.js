@@ -1,2 +1,2 @@
 // Made by tools/stamp.mjs: the version of the rules, for saves to tell theirs from another.
-export const STAMP = '747f9175';
+export const STAMP = '7d162058';

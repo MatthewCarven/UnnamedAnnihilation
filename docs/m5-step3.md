@@ -16,7 +16,7 @@ the Steeplejack and its rotary version, the Carousel. The rest of tech level 3 i
 - **Everybody knows who holds which vent**, fog or not. How far somebody has got with taking one shows only where you can see it, or if it's yours.
 - **What it pays:** 0.5 Isotope a second to whoever holds it, from the start of the game; 2 a second more with a finished Isotope Tap of theirs on it.
 - **An Isotope Tap** can only be begun on a vent you hold. One on a vent you have lost stands idle.
-- **A Synthesizer** turns 90 Power a second into 0.5 Isotope. It takes only what everybody else leaves, waits while the
+- **A Synthesizer** (it can be switched off since 2026-12-29) turns 90 Power a second into 0.5 Isotope. It takes only what everybody else leaves, waits while the
   Power store is under half full, and stops when there's no room for more Isotope.
 - **A Vault** stores all three. For the neighbour bonus it counts as an Alloy Silo.
 - **The Crucible** makes Steeplejacks and Carousels. They cost Isotope, bit by bit like everything else, so without any they stand still. Repairs take none.

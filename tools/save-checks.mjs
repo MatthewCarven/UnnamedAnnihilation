@@ -152,11 +152,13 @@ function crowdChecks(check) {
       const { world: w } = game;
       for (const [what, there] of Object.entries({ shots: w.shots.length, missiles: w.missiles.list.length, wrecks: w.wrecks.length, domes: w.buildings.some((b) => b.domed), giants: w.entities.some((u) => UNIT_DEFS[u.type].cls === 'walker') })) if (there) seen.add(what);
       w.submit({ type: 'stop', team: 0, ids: w.entities.filter((u) => u.team === 0).slice(0, 5).map((u) => u.id) }); // waits for the next tick, in the save too
+      if (w.buildings.some((b) => b.off)) seen.add('a Synthesizer off');
+      w.submit({ type: 'switch', team: 0, ids: w.buildings.filter((b) => b.team === 0 && b.type === 'synthesizer').map((b) => b.id), on: saves % 2 === 1 });
       game = saveAndCompare(check, `crowd ${seed}, saved at ${w.tick}`, game, 400, gift).copy;
       saves++;
     }
   }
-  check(seen.size === 5, `crowd: never there when it was saved: ${['shots', 'missiles', 'wrecks', 'domes', 'giants'].filter((x) => !seen.has(x)).join(', ')}`);
+  check(seen.size === 6, `crowd: never there when it was saved: ${['shots', 'missiles', 'wrecks', 'domes', 'giants', 'a Synthesizer off'].filter((x) => !seen.has(x)).join(', ')}`);
   console.log(`crowd  every unit and building there is, saved ${saves} times with ${[...seen].join(', ')}: the copies play on the same`);
 }
 

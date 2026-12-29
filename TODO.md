@@ -82,6 +82,7 @@
 - [ ] An attack that stops 780 away and shells still wipes out 25 idle defenders who have no artillery or Prime (all 12 maps, 2 to 8 attackers left of 18). That may be fair, but see how it feels
 - [ ] Idle builders could mend what's damaged near them. (E finds the next idle one since M4 step 1)
 - [x] A turret can be told what to shoot (M5 step 1), and to hold its fire (2026-12-28)
+- [x] Synthesizers can be switched off (Matthew's idea; 2026-12-29): a button, and Y for all of them at once
 - [ ] A builder only mends while standing still, so a patient that keeps moving is mended in bits
 - [ ] In a deep stall the last sliver of a building or repair takes long to finish
 

@@ -77,7 +77,7 @@ export class Economy {
       if (!finished(b)) continue;
       const e = this.teams[b.team], { makes, role, upkeep, turns } = BUILDING_DEFS[b.type];
       e.watchOut += upkeep;
-      if (turns) e.synthMost += turns.power;
+      if (turns && !b.off) e.synthMost += turns.power;
       e.alloyIn += makes.alloy * (role === 'extractor' ? b.richness : 1) * (1 + (b.bonus.extractorAlloy ?? 0));
       e.powerIn += this.powerOf(b);
     }

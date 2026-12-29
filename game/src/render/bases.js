@@ -209,7 +209,7 @@ export function drawBuildings(ctx, world, v, alpha, now, { icons, dpr, fx, selec
         a.radius = UNIT_DEFS[making]?.radius ?? 0; // or it's a missile
         a.stock = b.stock ?? 0;
         a.progress = b.progress ?? 0;
-        a.work = def.builds?.length || def.loads ? !!b.working : def.role === 'tap' ? paying(world, b) : def.turns ? econ?.synthOut > 0 : true;
+        a.work = def.builds?.length || def.loads ? !!b.working : def.role === 'tap' ? paying(world, b) : def.turns ? !b.off && econ?.synthOut > 0 : true;
         a.fills = def.stores.isotope ? [a.fill, share(econ?.power, econ?.powerMax), share(econ?.isotope, econ?.isotopeMax)] : null;
         a.turn = def.wind ? fx.rotor(b.id, alpha) : 0;
         a.charge = def.shield ? b.shield / def.shield.strength : loaded(b, def.weapon);

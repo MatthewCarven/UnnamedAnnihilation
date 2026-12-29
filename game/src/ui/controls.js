@@ -18,6 +18,7 @@ const KEYS = [
     ['X', 'Stop, and stay put. Turrets drop the target or the spot you gave them'],
     ['L', 'Launch a Sunfall, once a silo has one ready: then click where, on the map or the minimap'],
     ['Y', 'Turrets hold their fire: they shoot only what you right-click. Again: they pick for themselves'],
+    ['Y, with no turret', 'Synthesizers off, or on again: the ones selected, or else all you have'],
     ['C, then click', "Surge Shot, your Prime's one huge shot"],
     ['Shift', 'With any order: do it after the others'],
     ['Right-click, with a turret', 'Shoot that one first. A gun that lobs shells: shell that spot, on the minimap too'],

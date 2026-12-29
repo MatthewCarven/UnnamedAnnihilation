@@ -563,7 +563,7 @@ export class Renderer {
    * Bars over units: health when hurt or selected; under it heat on rotaries
    * (with a tick for how far they've spun up), and the Prime's Surge Shot. Round a
    * unit stripping a wreck, how far it has got. Signs for the player's own: guns
-   * going short of Power or holding their fire, and units told to hold.
+   * going short of Power or holding their fire, Synthesizers switched off, and units told to hold.
    */
   drawBars(world, v, alpha, now, selected, team) {
     const ctx = this.ctx, px = 1 / v.z, d = this.dpr * px;
@@ -582,7 +582,7 @@ export class Renderer {
     const off = team !== undefined && world.econ[team].blackout > 0; // no Power for radars and jammers
     for (const b of world.buildings) {
       const { weapon: gun, upkeep } = BUILDING_DEFS[b.type];
-      if (b.team === team && b.holdFire) quiet.push(b.x - (b.w * TILE) / 2 + 3 * d, b.y - (b.h * TILE) / 2 + 3 * d);
+      if (b.team === team && (b.holdFire || b.off)) quiet.push(b.x - (b.w * TILE) / 2 + 3 * d, b.y - (b.h * TILE) / 2 + 3 * d);
       if (b.team === team && ((gun && bases.starved(world, b, gun)) || (off && upkeep && b.built >= 1))) flat.push(b.x + (b.w * TILE) / 2 - 3 * d, b.y - (b.h * TILE) / 2 + 3 * d); // its own corner: above it may be a neighbour
     }
     for (const u of world.entities) {

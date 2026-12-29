@@ -259,6 +259,7 @@ export class Plots {
       b.fireAt = null; // what it has been told to shoot: { target, x, y, z }, target 0 for a spot on the ground
       b.holdFire = false; // told to shoot nothing but that
     }
+    if (def.turns) b.off = false; // switched off by the player (Synthesizers; missing in saves from before there was a switch)
     if (def.loads) b.stock = 0; // missiles it has ready (missiles.js)
     if (def.shield) {
       b.shield = 0;       // the strength of its dome: it has to fill up before there is one
