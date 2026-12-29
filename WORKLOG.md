@@ -488,3 +488,15 @@
 - A button on the panel for those selected, and Y for all there are, unless there's a turret among what's selected: that's still Hold fire. Those that are off have the same sign as a turret holding its fire. The opponent doesn't use it, and plays as before.
 - Saves from the version before load and go on the same, and have the switch: `off` is missing there, which means on, and the checksum counts it only when it's set.
 - Checks: `switchChecks` in `rift`, switches going on and off in its whole games and their replays, and in `save`.
+
+## 2026-12-29 — Matthew's second game against Full Spin, as far as minute 38
+
+Large map 806928790, with the ten minutes of peace. Saved at 21:36 and 37:55, both kept in `breeding/games/`; both come out of `tools/story.mjs` the same as they were. Not over yet, but as good as won.
+
+- Lost: Matthew 66 units and no building, Full Spin 698 units and 49 buildings. Alloy brought in: 196,000 and 87,000.
+- Minute 10: Matthew had 16 Deep Extractors, four Fusion Plants, ten turrets, a Downpour and not one fighter; Full Spin had 91 fighters. By minute 12 it had 38.
+- What decided it was the vents. Matthew took them at 15:36, 18:43 and 21:13 and put a Tap and a block of Downpours round a Long Radar on them. From then on Full Spin got no Isotope at all. Its only two giants, Steeplejacks, died at 26:15 and 26:25.
+- It went on sending three to six units to the vents and three Gadflies to the same outlying camp, over and over: 73 parties in all. In the log their defence is 0, which looks as if they don't weigh what's there.
+- For its next big attack it wanted 68,244 worth of fighters. It had 2,200.
+- It never had more than two turrets. Carousels went for its base from 33:24 on: nearly all of the 49 buildings have gone since, for two of the four.
+- In the end Matthew was short of Alloy and of nothing else: 100 a second since minute 14, with 3,157 Isotope over.

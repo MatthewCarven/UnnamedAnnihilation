@@ -45,6 +45,7 @@
   - [ ] A stand-in that plays like that: 15 Extractors by minute four, two Fusion Plants by 6:18, no fighters until then, Downpours with radar behind a ring of turrets. Then see how often Full Spin beats it
   - [ ] Things to try by hand first, as breeding only finds numbers: big guns of its own against somebody who digs in (`siege` is 0), not everybody down one road into two Downpours, more raids (five Gadflies did more than all its attacks), and an early attack on somebody without an army
   - [ ] Breed against the stand-in and Hard together, on ordinary maps and rich ones. As a level above Full Spin, which stays as it is. It can't have the ten minutes, if an early attack is to be part of it
+  - [ ] From the second game (`WORKLOG.md`): the parties it sends to vents and on raids don't seem to look at what's waiting there, and it never got a vent back; its next big attack asks for more than it could ever have; it builds no guns, so little stops a giant or two at its door
   - [ ] More of Matthew's games, on ordinary maps too, or it learns to beat one base
 - [x] **Save a game and take it up again** (Matthew's idea; done 2026-12-29): the page of saved games from the start page, the menu and the result, Ctrl+S for a quick save, and Download replay. How it works is in `DESIGN.md`
   - [ ] Matthew: save and load in a real game. Is standing still after loading right? Is one quick save enough?
