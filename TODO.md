@@ -50,6 +50,14 @@
   - [ ] Matthew: save and load in a real game. Is standing still after loading right? Is one quick save enough?
   - [ ] Perhaps: saving by itself every few minutes, and going on with a game after the page was reloaded (now it begins the same map anew)
   - [ ] Perhaps: a save as a file, to take to another computer
+- [ ] **Survival mode** (Matthew said to add it, 2026-12-29: "i like to get into a position where i can just sit back and watch the defenses"). Dig in, and bigger and bigger waves come until your Prime falls. Not begun; what follows is a first idea, to be talked over
+  - [ ] Quiet at first, to build in (ten minutes suits Full Spin), then a wave every few minutes. A clock on the screen says when the next one comes and from where
+  - [ ] Each wave is worth more than the last, and has something new in it: scouts, tanks, artillery, siege guns, giants, Sunfalls
+  - [ ] The enemy has no base, or one that can't be reached: units come in at the far edge of the map. In the sim, by its rules (deterministic, the same for the same map number), so that saves and replays go on working
+  - [ ] The score is how long you held and how many waves; the best for each map size is kept in the browser. A world without an enemy Prime doesn't end by winning: `ending.js` ends it only when yours falls
+  - [ ] Wrecks pile up in front of the guns: is reclaiming them too good an income, and do 1,000 of them cost too much time?
+  - [ ] What to choose on the start page: a sixth button under Against won't fit in a narrow window. Perhaps a row of its own
+  - [ ] Matthew decides: only waves, or an opponent with a base as well? Can it be won, say after 20 waves, or does it always end with your Prime?
 - [ ] M7 Polish and release
 
 
