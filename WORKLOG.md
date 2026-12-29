@@ -457,8 +457,8 @@
 - Are the ten minutes quiet? Yes, but for scouts shooting at what they pass, and for skirmishes out on the map. Numbers in `docs/bred.md`.
 - `end` checks that the promise and the setting agree. `ai` wanted a harder level to attack no more than a minute later than an easier one, which is no longer so on purpose: for Full Spin it checks the ten minutes instead.
 - Matthew asked when it builds fusion: it doesn't, in 16 games of up to 20 minutes. Matthew had one under way at 3:30 and a second at 5:21.
-- Checks: all eleven parts pass. `ai` passes but for one of its time limits, with a game running on the same computer: a think on Hard took 0.152 and 0.153 ms where 0.15 are allowed, and 0.146 when that part ran by itself. Nothing of Hard's has changed. To be run
-  again on a quiet computer.
+- Checks: all eleven parts pass. `ai` passes but for one of its time limits, with a game running on the same computer: a think on Hard took 0.152 and 0.153 ms where 0.15 are allowed, and 0.146 when that part ran by itself. Nothing of Hard's has changed.
+  Later, with the computer quiet, 0.119 ms: passed.
 
 ## 2026-12-29 — A person's game, played back
 
