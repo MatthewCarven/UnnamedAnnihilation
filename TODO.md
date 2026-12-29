@@ -41,6 +41,11 @@
   - [x] Step 3 (2026-12-28), **an opponent that uses and answers all of it** (`docs/m6-step3.md`): it walks out from under Sunfalls, launches its own, and builds Skybreakers, Groundswells, Bell Jars and Parasols. No harder for it; Easy does none of it
 - [x] **Breed a better Hard** (Matthew, 2026-12-24; done 2026-12-29): `tools/breed.mjs`, and a level of its own above Hard, Full Spin. It beats Hard 117 to 3 on small maps and 116 to 4 on medium ones (`docs/bred.md`). Merged 2026-12-29
 - [ ] Matthew: play Full Spin. It has only met other computers. It has no turrets and no radar, so there may be an easy way round it. Its first attack comes from minute ten on now, and the player gets two extra builders: is that a gentle enough start? If not, a small finished base for the player alone is the next thing to try (`docs/bred.md`)
+- [ ] **An opponent that can break a dug-in player** (Matthew, 2026-12-29: "we will breed them later"; not before Matthew says so). From Matthew's own game: what's in it is in `WORKLOG.md`, how to read one in `tools/story.mjs`
+  - [ ] A stand-in that plays like that: 15 Extractors by minute four, two Fusion Plants by 6:18, no fighters until then, Downpours with radar behind a ring of turrets. Then see how often Full Spin beats it
+  - [ ] Things to try by hand first, as breeding only finds numbers: big guns of its own against somebody who digs in (`siege` is 0), not everybody down one road into two Downpours, more raids (five Gadflies did more than all its attacks), and an early attack on somebody without an army
+  - [ ] Breed against the stand-in and Hard together, on ordinary maps and rich ones. As a level above Full Spin, which stays as it is. It can't have the ten minutes, if an early attack is to be part of it
+  - [ ] More of Matthew's games, on ordinary maps too, or it learns to beat one base
 - [ ] M7 Polish and release
 
 

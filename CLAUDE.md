@@ -82,6 +82,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
 - Breeding numbers for the opponent: `node tools/breed.mjs run | read | numbers | test` (at its top, with how it works). `run` goes on where it was after being stopped, and changes some 60 numbers at once;
   `read` says what each is worth; `test --who spin --foe hard --seeds 9001-9060` plays every map twice, once from either side, as some maps favour one side whoever plays it. Its files go in `breeding/`, which git leaves alone.
   Results count only for the rules and map sizes they were played with. Try whatever wins on all sizes, and see how it does in long games by themselves: half the breeding's are over by minute 13.
+- A game somebody played, told minute by minute: `node tools/story.mjs breeding/games/a.json` (at its top, with the line for the console that saves one).
 - See terrain without a browser: `node tools/map-preview.mjs <seed> <size> <outdir>`,
   then read the PNGs.
 - In the pane, `window.UA` exposes `start({ seed, size, foe, start })`, `toStart()`, `game`, `foe` (the opponent), `pause(on)`, `speed(n)`,

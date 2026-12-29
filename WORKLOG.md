@@ -459,3 +459,14 @@
 - Matthew asked when it builds fusion: it doesn't, in 16 games of up to 20 minutes. Matthew had one under way at 3:30 and a second at 5:21.
 - Checks: all eleven parts pass. `ai` passes but for one of its time limits, with a game running on the same computer: a think on Hard took 0.152 and 0.153 ms where 0.15 are allowed, and 0.146 when that part ran by itself. Nothing of Hard's has changed. To be run
   again on a quiet computer.
+
+## 2026-12-29 — A person's game, played back
+
+- Matthew offered a game against Full Spin to learn from. Every order of both sides is in `world.commandLog`, so a line in the page's console saves the whole game (85 KB for twelve minutes), and it plays back to the last checksum. `tools/story.mjs` tells it minute by
+  minute, with the opponent thinking along. The game itself is kept in `breeding/games/`, on this computer only.
+- It's on a large map picked for its deposits: 13 within 2,500 of the start, where 40 others have 7 (median), and only two as many. Played with the first attack at 7:00, and saved at 12:11, before it was over.
+- Matthew dug in. 15 Extractors at 4:00 (Full Spin 10), Fusion Plants at 5:13 and 6:18, no fighters before 6:00, Downpours at 7:20, 8:44 and 11:12, 14 Pulse Towers, Deep Extractors, a Long-range Radar. In all 24,400 Alloy came in, and 22,200 for Full Spin.
+- What Full Spin made of it: at 7:00 it sent 6, 4 and 10 units after each other, and all had turned back by 7:51 without having done anything. One raid of five Gadflies took eight Extractors in a minute and a half. From minute nine at the latest until 11:39 its army, by
+  then the bigger one, stayed at home, as it does while tech level 2 is young (`settling`). Then all 73 at once, for the Prime.
+- Played on from there without another order from the player: 74 of its fighters are gone by 13:30, for one turret, three other buildings and three units. Two or three Downpours with radar and turrets in front are more than it has an answer to: it never builds a big gun of its own.
+- Its best moment was minute six: 18 fighters against none, and nine turrets, some of them at an outpost. It wasn't allowed to go yet.
