@@ -88,14 +88,15 @@ export const SKILL = Object.freeze({
   },
   // Nobody chose these: they're what won, out of some thousands of games between opponents with all sorts of numbers (tools/breed.mjs, docs/bred.md).
   // It looks oftener than Hard, puts up no turrets and no radar, spends less on factories and, once it starts, attacks again and again.
-  // All but two, which are Hard's again. `claim` was bred down to 0.44 on maps two thirds as wide as today's; on these that left Full Spin
-  // without enough Alloy for a long game. And `first` was 2:08: computers don't mind, but a person had hardly one fighter when it came.
+  // All but two. `claim` is Hard's again: it was bred down to 0.44 on maps two thirds as wide as today's; on these that left Full Spin
+  // without enough Alloy for a long game. And `first` was 2:08: computers don't mind, but a person had hardly one fighter when it came. Ten
+  // minutes are for a person to get a defence up. The start page promises them (`about` in opponent.js).
   spin: {
     look: 8, hands: 1, queue: 1,
     builders: 8, yards: 6, digs: 40, claim: 0.65, guns: 0, posts: false, savvy: true,
     crew: 9, spend: 0.65, spark: 1.17, counts: 1,
     tech: 39, techAt: seconds(240), lead: 1.85, masters: 1, heavy: 2, siege: 0,
-    army: 90, lean: 0.86, first: seconds(420), rest: seconds(24), force: 525, swell: 1.38, mercy: 0, match: 0, odds: 1.45, patience: seconds(180), settle: 0.42, wary: 0.74, nerve: 0.65,
+    army: 90, lean: 0.86, first: seconds(600), rest: seconds(24), force: 525, swell: 1.38, mercy: 0, match: 0, odds: 1.45, patience: seconds(180), settle: 0.42, wary: 0.74, nerve: 0.65,
     prongs: 3, raids: 2, guard: 0.07,
     scouts: 2, radars: 0, jammers: 0, murks: 1,
     vents: 3, ventsAt: seconds(193), squad: 285, giants: 2, giantFrom: 55, synths: 3, skies: 1, silos: 1, jars: 1, parasols: 1, ducks: 1,

@@ -46,7 +46,7 @@ export const LEVELS = Object.freeze([
   { key: 'normal', name: 'Normal', about: 'Expands, defends itself and presses when it can' },
   { key: 'hard', name: 'Hard', about: 'Quick, greedy and hard to shake off' },
   // help: what the player starts with on top of the rest (`extras` in world.js). It plays by the rules, but it's in many places at once, and nobody else is.
-  { key: 'spin', name: 'Full Spin', about: 'Bred from thousands of games. You get two extra builders', help: ['builderBot', 'builderRover'] },
+  { key: 'spin', name: 'Full Spin', about: 'Bred from thousands of games. You get two extra builders, and ten minutes before it attacks', help: ['builderBot', 'builderRover'] },
 ].map(Object.freeze));
 
 const SURVEY = 3 * TICK_RATE;       // between looks at what changes slowly

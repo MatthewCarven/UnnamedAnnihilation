@@ -162,9 +162,10 @@ function stepChecks(check, of) {
   for (const [set, high, low] of STEPS) {
     const games = of('game', set), won = (level) => games.filter((g) => g.winner >= 0 && g.levels[g.winner] === level).length;
     check(won(high) >= 0.75 * games.length, `${high} won only ${won(high)} of ${games.length} against ${low}, who won ${won(low)}`);
-    // The gentler one attacks later, too. Normal and Hard are close: Hard starts sooner, but with more.
-    const first = (level) => median(games.map((g) => g.sides[g.levels.indexOf(level)].first).filter((t) => t >= 0));
-    check(first(low) + 60 * TICK_RATE >= first(high) || !(first(low) >= 0), `${low} attacks first at ${clock(first(low))}, ${high} at ${clock(first(high))}`);
+    // The gentler one attacks later, too. Normal and Hard are close: Hard starts sooner, but with more. Not so Full Spin, which promises ten minutes, and then not one attack may come sooner.
+    const firsts = (level) => games.map((g) => g.sides[g.levels.indexOf(level)].first).filter((t) => t >= 0), first = (level) => median(firsts(level));
+    if (high === 'spin') check(firsts(high).length > 0 && Math.min(...firsts(high)) >= SKILL.spin.first, `${high} attacks first at ${clock(Math.min(...firsts(high)))}, before the ${clock(SKILL.spin.first)} it promises`);
+    else check(first(low) + 60 * TICK_RATE >= first(high) || !(first(low) >= 0), `${low} attacks first at ${clock(first(low))}, ${high} at ${clock(first(high))}`);
     told.push(`${high} beat ${low} in ${won(high)} of ${games.length} (first attacks ${clock(first(high))} and ${clock(first(low))}, median length ${clock(median(games.map((g) => g.tick)))})`);
   }
   console.log(`levels ${told.join('; ')}`);

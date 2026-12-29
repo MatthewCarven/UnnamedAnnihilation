@@ -196,7 +196,7 @@ function begin() {
   acc = 0;
   last = performance.now();
   ready = true;
-  if (foe) say(`Destroy their Prime to win. Keep yours alive${helpAgainst(game.foe).length ? '. Two extra builders are here to help' : ''}`, 6000);
+  if (foe) say(`Destroy their Prime to win. Keep yours alive${helpAgainst(game.foe).length ? '. You have two extra builders, and ten minutes before they attack' : ''}`, 6000);
 }
 
 /** The start page, with whatever was chosen last. */

@@ -5,6 +5,7 @@ import { World } from '../game/src/sim/world.js';
 import { MAP_SIZES, TICK_RATE } from '../game/src/sim/constants.js';
 import { BUILDING_DEFS, UNIT_DEFS } from '../game/src/sim/defs.js';
 import { Rng } from '../game/src/sim/rng.js';
+import { SKILL } from '../game/src/ai/levels.js';
 import { FOES, helpAgainst } from '../game/src/ui/options.js';
 import { MID, run } from './combat-checks.mjs';
 import { close, events, headStart, play, until, WIDE } from './t1-checks.mjs';
@@ -38,11 +39,13 @@ function startChecks(check) {
   console.log(`start  ${counts.prime} unit each with a Prime only, ${counts.army} with an army, mirrored`);
 }
 
-// --- Two builders more for the player, against Full Spin alone. ---
+// --- Two builders more for the player, against Full Spin alone, and the ten minutes the start page and the first message promise. ---
 function helpChecks(check) {
   const helped = FOES.filter((o) => helpAgainst(o.key).length).map((o) => o.key), help = helpAgainst('spin');
   check(helped.join() === 'spin', `extra units against ${helped.join(', ') || 'nobody'}, not just Full Spin`);
   check(help.length === 2 && help.every((t) => UNIT_DEFS[t]?.builds?.includes('botYard')), `the help isn't two builders of tech level 1: ${help.join(', ')}`);
+  const said = /ten minutes before it attacks/.test(FOES.find((o) => o.key === 'spin').about);
+  check(said && SKILL.spin.first === 600 * TICK_RATE, `Full Spin may attack after ${SKILL.spin.first / TICK_RATE} s; the start page ${said ? 'says ten minutes' : "doesn't say when"}`);
   let games = 0;
   for (const size of Object.values(MAP_SIZES)) {
     for (const start of ['prime', 'army']) {
