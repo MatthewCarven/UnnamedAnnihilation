@@ -428,10 +428,13 @@ their code yet.
   and no radar, and makes mostly Anvils. Easy, Normal and Hard stay as they are, and Easy is still what a first game gets. `docs/bred.md` has what wins and what was measured.
 
 - **2026-12-29 — Full Spin's first attack waits until minute seven** (Matthew), as Hard's does. It was bred to leave from minute two, and was at the door before a person had more than a fighter or two. It builds from the first
-  second as before: Matthew didn't want it held back, as that would be cheating. It still beats Hard in 113 of 120.
+  second as before: Matthew didn't want it held back, as that would be cheating. It still beats Hard in 113 of 120. (Minute ten since the same evening: below.)
 
 - **2026-12-29 — Two extra builders for whoever plays Full Spin** (Matthew): a Builder Bot and a Builder Rover beside the Prime from the first second, for the player and not for it. The start page says so. The opponent
   gets nothing for free at any level; what it has over a person is being everywhere at once, and this is for that. With the same help Hard wins about 3 games in 10 against it, and 1 in 17 without.
+
+- **2026-12-29 — And ten minutes before it attacks** (Matthew), not seven: time for a proper defence, with a much bigger army at the end of it. The start page and the first message promise it, and the checks hold it to that: no attack and no raid
+  sooner. Its scouts still shoot at what they pass, and out on the map its squads still fight over Rift vents.
 
 ### The opponent's levels with Full Spin
 

@@ -448,3 +448,14 @@
 - `help` on the level in `LEVELS`, `extras` in `new World()`. With an army and base to start with they come on top. Restarting and links to a game keep them, as they go by the opponent.
 - What they're worth is in `docs/bred.md`: about twice the fighters at 5:30 or better, and Hard with the same help wins about 3 games in 10 against Full Spin.
 - Checks: a new one in `end` (18 starts: two for the player, none for the other side, none against other levels, nobody in a building, both can walk off). All eleven parts pass. `ai` wasn't run again: five games of all four levels come out the same to the last checksum as before.
+
+## 2026-12-29 — Ten minutes before Full Spin attacks
+
+- Matthew played it with seven minutes and the two builders and lost at about minute eleven or twelve: it came with everything it had, and one Spinner Post took out half of that. So: ten minutes, and the start page says so. Matthew doesn't expect it to
+  change the outcome much, "but if you get a good defensive design in the first ten minutes you might make it".
+- `first` in `levels.js`, `about` in `opponent.js`, the first message in `main.js`. The line under "Against" takes two lines now; it fits from 375 to 1920 wide.
+- Are the ten minutes quiet? Yes, but for scouts shooting at what they pass, and for skirmishes out on the map. Numbers in `docs/bred.md`.
+- `end` checks that the promise and the setting agree. `ai` wanted a harder level to attack no more than a minute later than an easier one, which is no longer so on purpose: for Full Spin it checks the ten minutes instead.
+- Matthew asked when it builds fusion: it doesn't, in 16 games of up to 20 minutes. Matthew had one under way at 3:30 and a second at 5:21.
+- Checks: all eleven parts pass. `ai` passes but for one of its time limits, with a game running on the same computer: a think on Hard took 0.152 and 0.153 ms where 0.15 are allowed, and 0.146 when that part ran by itself. Nothing of Hard's has changed. To be run
+  again on a quiet computer.
