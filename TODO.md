@@ -46,9 +46,10 @@
   - [ ] Things to try by hand first, as breeding only finds numbers: big guns of its own against somebody who digs in (`siege` is 0), not everybody down one road into two Downpours, more raids (five Gadflies did more than all its attacks), and an early attack on somebody without an army
   - [ ] Breed against the stand-in and Hard together, on ordinary maps and rich ones. As a level above Full Spin, which stays as it is. It can't have the ten minutes, if an early attack is to be part of it
   - [ ] More of Matthew's games, on ordinary maps too, or it learns to beat one base
-- [ ] **Save a game and take it up again** (Matthew's idea, 2026-12-29). Tried in Node: everything that hangs on the world and the opponent can be walked, written down as plain data and built anew, and the copy plays on to the same checksum, four minutes on a small map
-  and two on a large one. Freezing and thawing take about 50 ms each, and a save is 3 MB packed on a small map and 10 on a large one. What to look out for: the opponent holds functions (`chores`, and `place` in `economy.wants`), so freeze when `chores` is empty, which
-  took 34 ticks at most, and see about `place`. Still to do: keeping it in the browser (IndexedDB), the buttons, camera and groups, and saves from an older version of the game. The orders alone (`tools/story.mjs`) are a hundred times smaller, but take half a minute for ten minutes of play
+- [x] **Save a game and take it up again** (Matthew's idea; done 2026-12-29): the page of saved games from the start page, the menu and the result, Ctrl+S for a quick save, and Download replay. How it works is in `DESIGN.md`
+  - [ ] Matthew: save and load in a real game. Is standing still after loading right? Is one quick save enough?
+  - [ ] Perhaps: saving by itself every few minutes, and going on with a game after the page was reloaded (now it begins the same map anew)
+  - [ ] Perhaps: a save as a file, to take to another computer
 - [ ] M7 Polish and release
 
 

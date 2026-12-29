@@ -36,7 +36,7 @@ export function shield(el) {
 
 export class Input {
   /**
-   * handlers: { onKey(e), onSelect(sx, sy, shift, double), onSelectBox(box, shift),
+   * handlers: { onKey(e), onSave(held): Ctrl+S, true if there's a game to save, onSelect(sx, sy, shift, double), onSelectBox(box, shift),
    *             onOrder({ x, y } in world units, queue, screen point or null),
    *             armed(): is an order waiting for a click?, onPlace(same as onOrder),
    *             onDisarm(), onGesture(): any click or key, minimap, away(): is a page open over the game?,
@@ -56,6 +56,7 @@ export class Input {
     this.lastClick = { t: -1e9, x: 0, y: 0 };
 
     addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's' && handlers.onSave(e.repeat)) e.preventDefault(); // the game, not the page
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === 'F1') e.preventDefault(); // ours, not the browser's help
       handlers.onGesture();

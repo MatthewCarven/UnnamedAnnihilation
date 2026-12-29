@@ -6,6 +6,9 @@
 
 import { Opponent } from './ai/opponent.js';
 import { World } from './sim/world.js';
+import { gameOf, replayOf, saveOf } from './save/game.js';
+import * as shelf from './save/shelf.js';
+import { STAMP } from './save/stamp.js';
 import { BUILDING_DEFS, MISSILE_DEFS, SCRAP_SHARE, UNIT_DEFS } from './sim/defs.js';
 import { edgeDist2 } from './sim/common.js';
 import { MAP_SIZES, TICK_MS, TICK_RATE, HEIGHT_SCALE, SEA_LEVEL } from './sim/constants.js';
@@ -23,7 +26,7 @@ import { controlsPage } from './ui/controls.js';
 import { Demo } from './ui/demo.js';
 import { Ending } from './ui/ending.js';
 import { Finder, lookAt } from './ui/finding.js';
-import { gameMenu, resultPage } from './ui/gamePages.js';
+import { clockText, gameMenu, resultPage } from './ui/gamePages.js';
 import { Hud, primeOf, SPEEDS, speedText } from './ui/hud.js';
 import { DRAG_PX, Input, shield } from './ui/input.js';
 import { StartPage, fitTitle, titleBlock } from './ui/menu.js';
@@ -31,6 +34,7 @@ import { TITLE, addressOf, choices, helpAgainst, randomSeed, readAddress } from 
 import { Pages, calm } from './ui/pages.js';
 import { Panel, surgeText } from './ui/panel.js';
 import { Placing, plannedBuilds } from './ui/placing.js';
+import { SavesPage, linesOf } from './ui/savesPage.js';
 import { Selection, PLAYER_TEAM } from './ui/selection.js';
 import { Sound } from './ui/sound.js';
 import { Sweep, armedUnit, salvageOf, sweepers, tellWreck } from './ui/sweep.js';
@@ -71,7 +75,7 @@ const pages = new Pages($('pages'), [canvas, $('game')], () => {
   if (pages.top) input.letGo();
 });
 const demo = new Demo(renderer);
-const startPage = new StartPage({ onStart: startGame, onControls: openControls, sound });
+const startPage = new StartPage({ onStart: startGame, onLoad: openSaves, onControls: openControls, sound });
 const alerts = new Alerts((w) => {
   sound.cue(w.prime ? 'mayday' : 'alarm');
   pings.push({ x: w.x, y: w.y, prime: w.prime, at: w.at });
@@ -107,6 +111,9 @@ let showDebug = false;
 let paused = false;        // by the player. A page over the game can stop it as well: see `still`
 let speed = 1;
 let wasStill = false;
+let saved = null;          // { world, tick } as last saved
+let saving = false;        // a quick save is on its way
+let savesPage = null;      // the page of saved games, as last opened
 let clock = 0;             // ms of play so far, as the player lived it: it stops when the game does
 let acc = 0;
 let last = performance.now();
@@ -126,14 +133,41 @@ const known = () => world.known(PLAYER_TEAM);
 const still = () => paused || pages.stops;
 /** Can the player still order anybody about? */
 const inCharge = () => ready && !world.over?.beaten.includes(PLAYER_TEAM);
-/** Would leaving now throw a game away? */
-const atStake = () => ready && game.foe !== 'none' && !world.over;
+/** Would leaving now throw a game away? Not if it has just been saved. */
+const atStake = () => ready && game.foe !== 'none' && !world.over && !(saved?.world === world && saved.tick === world.tick);
 
 /** Back to your own base, at a playable zoom. */
 const home = () => lookAt(camera, world.map.starts[PLAYER_TEAM]);
 
 /** Begin a game: { seed, size, foe, start, fog }. */
-async function startGame(want) {
+function startGame(want) {
+  return putOn(want, want.foe === 'none' ? 'Making the map' : 'Destroy their Prime. Lose yours, and you have lost.', () => {
+    const against = want.foe !== 'none', extras = [];
+    extras[PLAYER_TEAM] = helpAgainst(want.foe);
+    const world = new World({
+      seed: want.seed, size: MAP_SIZES[want.size], startingForces: want.start, bases: want.start === 'army' ? [0, 1] : [], extras, victory: against ? 'prime' : null,
+      fog: want.fog !== 'off',
+    });
+    return { world, foe: against ? new Opponent(world, 1 - PLAYER_TEAM, want.foe) : null, screen: null };
+  });
+}
+
+/** Go on with a saved game (save/shelf.js). Throws, and leaves everything as it is, if that can't be done. */
+async function loadGame(entry) {
+  const bytes = await shelf.take(entry);
+  if (!bytes) throw new Error('That save is gone');
+  let kept;
+  try {
+    kept = gameOf(bytes, entry.stamp);
+  } catch (e) {
+    console.error('A save that can\'t be loaded:', e);
+    throw new Error(entry.stamp === STAMP ? "That save is damaged, and can't be loaded" : "That save is from another version of the game, and can't be loaded in this one");
+  }
+  await putOn(entry.game, `Back to ${clockText(entry.tick)}`, () => kept);
+}
+
+/** Put a game on the screen: what's being played, what to say meanwhile, and make(), which returns { world, foe, screen: how it was left, or null }. */
+async function putOn(want, saying, make) {
   const mine = ++loads, fromStart = pages.has(startPage.el);
   demo.hide();
   pages.clear();
@@ -143,33 +177,27 @@ async function startGame(want) {
   $('loading').hidden = false;
   fitTitle(loadingTitle, 64);
   $('loading-fill').style.width = '0%';
-  $('loading-text').textContent = want.foe === 'none' ? 'Making the map' : 'Destroy their Prime. Lose yours, and you have lost.';
+  $('loading-text').textContent = saying;
   await nextPaint();
   if (mine !== loads) return;
 
-  const t0 = performance.now(), against = want.foe !== 'none', extras = [];
-  extras[PLAYER_TEAM] = helpAgainst(want.foe);
-  const next = new World({
-    seed: want.seed, size: MAP_SIZES[want.size], startingForces: want.start, bases: want.start === 'army' ? [0, 1] : [], extras, victory: against ? 'prime' : null,
-    fog: want.fog !== 'off',
-  });
-  const t1 = performance.now();
-  const terrain = await bakeTerrain(next.map, (p) => {
+  const t0 = performance.now(), next = make(), t1 = performance.now();
+  const terrain = await bakeTerrain(next.world.map, (p) => {
     if (mine === loads) $('loading-fill').style.width = `${Math.round(p * 100)}%`;
   });
   if (mine !== loads) return;
   stats.genMs = t1 - t0;
   stats.bakeMs = performance.now() - t1;
 
-  world = next;
+  ({ world, foe } = next);
   game = { ...want };
-  foe = against ? new Opponent(world, 1 - PLAYER_TEAM, want.foe) : null;
   renderer.setTerrain(terrain, world.map);
   minimap.setTerrain(terrain, world.map);
   // From the start page a game is a step forward, so that the browser's Back comes back to it.
   if (location.search !== addressOf(game)) history[fromStart ? 'pushState' : 'replaceState'](null, '', addressOf(game));
   $('game').hidden = false;
   begin();
+  if (next.screen) asItWas(next.screen);
   $('loading').hidden = true;
 }
 
@@ -199,6 +227,19 @@ function begin() {
   if (foe) say(`Destroy their Prime to win. Keep yours alive${helpAgainst(game.foe).length ? '. You have two extra builders, and ten minutes before they attack' : ''}`, 6000);
 }
 
+/** The screen as a saved game left it, but standing still: whoever comes back wants to look round first. */
+function asItWas(screen) {
+  paused = true;
+  ({ clock } = screen);
+  if (SPEEDS.includes(screen.speed)) ({ speed } = screen);
+  camera.zoom = screen.zoom;
+  camera.centreOn(screen.x, screen.y);
+  selection.ids = new Set(screen.selected);
+  selection.prune(world);
+  saved = { world, tick: world.tick };
+  say(`Back at ${clockText(world.tick)}, and paused. P to go on`, 8000);
+}
+
 /** The start page, with whatever was chosen last. */
 function toStart() {
   loads++;
@@ -221,7 +262,7 @@ const startOver = () => startGame(game);
 /** Do something that throws the game away, but ask first if there's anything to lose. */
 function leaving(title, yes, does) {
   if (!atStake()) does();
-  else pages.ask({ title, text: 'This game will be lost.', yes, no: 'Carry on with this one', onYes: does });
+  else pages.ask({ title, text: saved?.world === world ? `You saved this game at ${clockText(saved.tick)}. What has happened since will be lost.` : 'This game will be lost.', yes, no: 'Carry on with this one', onYes: does });
 }
 /** The browser's Back or Forward: the address has changed, and the page follows, but not out of a game without asking. */
 function onHistory() {
@@ -243,6 +284,67 @@ function openControls() {
   if (!document.querySelector('.card.controls')) pages.open(el, { focus: back });
 }
 
+/** Is there a game that can be saved? Once it's over there's nothing to go on with. */
+const canSave = () => ready && !world.over;
+
+/** Save the game as it is, in a place of its own or, with an id, in that one's. Returns what to say about it. */
+async function saveGame(id = `game ${Date.now()}`) {
+  const { tick } = world, of = world, picture = document.createElement('canvas');
+  const bytes = saveOf({ world, foe, screen: { clock, speed, x: camera.x, y: camera.y, zoom: camera.zoom, selected: [...selection.ids] } });
+  picture.width = picture.height = 120;
+  picture.getContext('2d').drawImage($('minimap'), 0, 0, 120, 120);
+  try {
+    await shelf.keep({ id, at: Date.now(), tick, game: { ...game }, stamp: STAMP, picture: picture.toDataURL('image/jpeg', 0.8) }, bytes);
+  } catch (e) {
+    console.error('The game wasn\'t saved:', e);
+    throw new Error(e?.name === 'QuotaExceededError' ? 'No room for another save: delete one first' : "This browser won't let the game keep saves");
+  }
+  saved = { world: of, tick };
+  return `Saved at ${clockText(tick)}`;
+}
+
+/** Ctrl+S. held: the key is still down. Returns whether there was a game to save: if not, the key is the browser's. */
+function quickSave(held = false) {
+  if (!canSave()) return false;
+  if (held || saving) return true;
+  if (savesPage && pages.top?.el === savesPage.el) {
+    savesPage.busy('Saving', () => saveGame(shelf.QUICK));
+    return true;
+  }
+  saving = true;
+  saveGame(shelf.QUICK).then((text) => {
+    sound.cue('settle');
+    say(text, 2500);
+  }, (e) => {
+    sound.cue('deny');
+    say(e.message, 5000);
+  }).finally(() => { saving = false; });
+  return true;
+}
+
+/** The saved games: from the start page, the menu or the result. */
+function openSaves() {
+  const page = savesPage = new SavesPage({
+    save: canSave() ? () => saveGame() : null,
+    all: shelf.all,
+    load: (entry) => leaving('Load that game?', 'Load', () => page.busy('Loading', () => loadGame(entry))),
+    drop: (entry) => pages.ask({ title: 'Delete this save?', text: linesOf(entry)[0], yes: 'Delete', no: 'Keep it', onYes: () => page.busy('Deleting', () => shelf.drop(entry)) }),
+    replay: ready && foe ? downloadReplay : null,
+    back: () => pages.close(page.el),
+  });
+  pages.open(page.el, { focus: page.first });
+  page.show();
+}
+
+/** Every order of both sides, as a file: tools/story.mjs plays it over again. */
+function downloadReplay() {
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob([replayOf({ world, foe, game })], { type: 'application/json' }));
+  a.href = url;
+  a.download = `${TITLE.toLowerCase().replace(/\W+/g, '-')}-${game.seed}-${clockText(world.tick).replaceAll(':', '-')}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 /** The game menu; after the end, the result. */
 function openMenu() {
   if (!ready) return;
@@ -255,6 +357,7 @@ function openMenu() {
       pages.clear();
       paused = false;
     },
+    saves: openSaves,
     controls: openControls,
     sound: (b, just) => {
       if (!just) {
@@ -279,7 +382,7 @@ function giveUp() {
 
 function openResult(sudden) {
   const page = resultPage(world, game, {
-    again: startOver, newMap: () => newMap(), versus: (key) => newMap({ foe: key }), leave: toStart, look: () => pages.close(page),
+    again: startOver, newMap: () => newMap(), versus: (key) => newMap({ foe: key }), saves: openSaves, leave: toStart, look: () => pages.close(page),
   });
   pages.open(page, { stops: false, sudden });
 }
@@ -774,6 +877,7 @@ function enemyAttack() {
 
 const input = new Input(canvas, camera, {
   onKey,
+  onSave: quickSave,
   onSelect: (sx, sy, shift, double) => inCharge() && selection.click(world, camera, sx, sy, shift, double),
   onSelectBox: (box, shift) => inCharge() && selection.box(world, camera, box, shift),
   onOrder,
@@ -1032,6 +1136,12 @@ window.UA = {
   start: (want = {}) => startGame({ seed: want.seed ?? randomSeed(), ...choices(want) }),
   /** The same game on another map. */
   newGame: (seed) => newMap({ seed }),
+  /** Save it, with an id in that one's place; what there is; go on with one of those; Ctrl+S; and what a replay's file would hold. */
+  save: saveGame,
+  saves: shelf.all,
+  load: loadGame,
+  quickSave,
+  replay: () => replayOf({ world, foe, game }),
   /** The start page. */
   toStart,
   /** What's being played, { seed, size, foe, start, fog }, or null. */

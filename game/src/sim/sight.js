@@ -291,6 +291,11 @@ export class Sight {
     return view;
   }
 
+  /** Let go of what `known` has handed out this tick. It makes the same again when asked. */
+  forget() {
+    this.views = [];
+  }
+
   lookAt(team) {
     const w = this.world, bit = 1 << team, memory = this.memory[team], seen = (o) => (o.seenBy & bit) !== 0;
     const buildings = w.buildings.filter(seen);

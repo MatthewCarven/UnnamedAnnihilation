@@ -6,8 +6,7 @@
 // would say itself isn't heard, so its mind is what it was. The last line says whether it came out the same as the game that was
 // saved. It does only with the rules the game was played by. A large map takes half a minute for ten minutes of play.
 //
-// The file comes out of the page's console, while the game or its result is on the screen:
-//   (()=>{const w=UA.world,d={game:UA.game,first:UA.foe.army.first,temper:UA.foe.temper.key,tick:w.tick,over:w.over,sum:w.checksum(),tally:w.tally,log:w.commandLog},a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d)]));a.download='my-game.json';a.click()})()
+// The file comes from the game: Save or load, and there Download replay; after the end from the result, under Load.
 
 import fs from 'node:fs';
 import { World } from '../game/src/sim/world.js';

@@ -54,8 +54,8 @@ function picks(parent, name, legend, list, onPick) {
 }
 
 export class StartPage {
-  /** onStart({ seed, size, foe, start, fog }), onControls(), sound: to switch it on and off, and for the clicks. */
-  constructor({ onStart, onControls, sound }) {
+  /** onStart({ seed, size, foe, start, fog }), onLoad(), onControls(), sound: to switch it on and off, and for the clicks. */
+  constructor({ onStart, onLoad, onControls, sound }) {
     this.sound = sound;
     this.want = choices();
     this.typed = '';         // the seed as the player typed it; '' if the map is just any map
@@ -97,6 +97,7 @@ export class StartPage {
     const go = el('div', 'go', form);
     this.go = el('button', 'main', go, 'Start');
     this.go.type = 'submit';
+    button(go, '', 'Load', onLoad, 'Go on with a saved game');
     button(go, '', 'Controls', onControls);
     this.mute = button(go, 'mute', '', () => {
       this.sound.toggleMute();

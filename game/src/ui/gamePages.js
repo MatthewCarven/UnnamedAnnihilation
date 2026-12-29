@@ -22,7 +22,7 @@ const foeName = (foe) => (foe === 'none' ? 'The other side' : `${nameOf(FOES, fo
 export const gameLine = ({ foe, size, start, seed, fog }) => `${foeName(foe)}  ·  ${nameOf(SIZES, size)} map ${seed}  ·  ${nameOf(STARTS, start)}${fog === 'off' ? '  ·  No fog' : ''}`;
 
 /**
- * The game menu. does: { carryOn, controls, sound: (button) => void, giveUp (null if there's nothing to give up),
+ * The game menu. does: { carryOn, saves, controls, sound: (button) => void, giveUp (null if there's nothing to give up),
  * startOver, newMap, leave }. Returns the page, and the button to begin on.
  */
 export function gameMenu(game, does) {
@@ -33,6 +33,7 @@ export function gameMenu(game, does) {
   el('p', 'what', card, gameLine(game));
   const list = el('div', 'list-of-buttons', card);
   const first = button(list, 'main', 'Carry on', does.carryOn);
+  button(list, '', 'Save or load', does.saves);
   button(list, '', 'Controls', does.controls);
   const sound = button(list, '', '', () => does.sound(sound));
   does.sound(sound, true);
@@ -83,7 +84,7 @@ function tallyRow(table, name, mine, theirs) {
   side(theirs, 'theirs');
 }
 
-/** The result. does: { again, newMap, versus(foe), leave, look }. */
+/** The result. does: { again, newMap, versus(foe), saves, leave, look }. */
 export function resultPage(world, game, does) {
   const { over, tally } = world, how = outcome(over), [title, why] = WORDS[how];
   const page = el('section', `page over result ${how}`);
@@ -103,6 +104,7 @@ export function resultPage(world, game, does) {
   button(go, 'main', 'Again on this map', does.again);
   button(go, '', 'New map', does.newMap);
   if (next) button(go, '', how === 'win' ? `Take on ${next.name}` : `Try ${next.name}`, () => does.versus(next.key), `A new map, against the ${next.name} opponent`);
+  button(go, '', 'Load', does.saves, 'Go back to a saved game, or download a replay of this one');
   button(go, '', 'Start page', does.leave);
   button(go, '', 'Look round', does.look, 'Close this, and see what is left. The Result button brings it back');
   return page;

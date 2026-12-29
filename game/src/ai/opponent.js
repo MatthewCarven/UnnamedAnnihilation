@@ -106,6 +106,13 @@ export class Opponent {
     this.chores.shift()();
   }
 
+  /** Drop what's left of this round and begin another at the next turn. For a save (save/game.js): chores and wants are functions, and can't be written down. */
+  startAfresh() {
+    if (this.chores.length) this.nextLook = this.nextSurvey = 0;
+    this.chores = [];
+    this.economy.wants = [];
+  }
+
   /** A round's chores: look, look after what can't wait, then the army, then the base. */
   round() {
     const { view, army, economy, skill } = this, chores = [];

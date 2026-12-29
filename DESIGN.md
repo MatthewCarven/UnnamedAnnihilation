@@ -436,6 +436,10 @@ their code yet.
 - **2026-12-29 — And ten minutes before it attacks** (Matthew), not seven: time for a proper defence, with a much bigger army at the end of it. The start page and the first message promise it, and the checks hold it to that: no attack and no raid
   sooner. Its scouts still shoot at what they pass, and out on the map its squads still fight over Rift vents.
 
+- **2026-12-29 — A game can be saved and taken up again** (Matthew's idea). As many saves as there's room for, and one quick save (Ctrl+S) that the next one replaces. They stay in the browser. A loaded game stands still until the player goes on, so that there's time to look round.
+  A save is the whole state and not the orders: played over again from its orders, twenty minutes on a large map would take a minute or more to load. What comes back plays on exactly as the first would have, but for the opponent beginning a new round of thinking as it's saved,
+  which it does in both. A save from an older version of the game takes today's numbers for units and buildings; it's tried out on a copy first, and refused if that goes wrong.
+
 ### The opponent's levels with Full Spin
 
 In the fog, on today's bigger maps, each map from both sides, on maps nothing was tuned on. With its first attack as bred, from 2:08; from 7:00 it wins 57 of 60 and 56 of 60 against Hard. More in `docs/bred.md`.

@@ -470,3 +470,14 @@
   then the bigger one, stayed at home, as it does while tech level 2 is young (`settling`). Then all 73 at once, for the Prime.
 - Played on from there without another order from the player: 74 of its fighters are gone by 13:30, for one turret, three other buildings and three units. Two or three Downpours with radar and turrets in front are more than it has an answer to: it never builds a big gun of its own.
 - Its best moment was minute six: 18 fighters against none, and nine turrets, some of them at an outpost. It wasn't allowed to go yet.
+
+## 2026-12-29 — Saving and loading
+
+- Matthew was "dreaming of a way to save and restore my progress from a certain point". `src/save/` walks everything that hangs on the world and the opponent and writes each object down once; classes and constants by name. 2 MB packed on a small map, 5 to 10 on a large one.
+- In the browser: the game stops for 64 ms to save on a large map at minute 7:33 (0.6 s in all, the packing is out of the way), and 3 s to load, most of it painting the ground. A small map loads in under a second.
+- The opponent held functions: what's left of its round, and where each thing it wants is to go. Saving drops them and it begins a new round, in the game that's saved as well, so both go on the same.
+- First try in Node had looked perfect and wasn't: the copy's view of the world still belonged to the first game, and came out right only because that one was a step ahead. Now the check plays the copy on first, and then looks whether the first has changed.
+- The second trap: the constants in `defs.js` aren't frozen, so they were copied rather than referred to. An old save would have kept old numbers for its units, and new ones for those built later.
+- `tools/stamp.mjs` stamps the version of the rules, for saves to know theirs from another.
+- Checks: `save`, a new part of `headless.mjs`. Odd values, every class, three games between opponents saved four times each and gone on with from the save, every unit and building at once with missiles in the air, and saves that are broken or of another version. All twelve parts pass.
+- Tried in the browser: saving from the menu and with Ctrl+S, loading from the menu, the start page and the result, deleting, a broken save, one of another version, a browser that keeps nothing, and 375 wide. The next 75 seconds after loading came out the same as the first time.

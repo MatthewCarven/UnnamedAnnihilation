@@ -40,6 +40,9 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
     Its parts read `mind.world`, the world as its side knows it. `late.js` is what Isotope goes on and what answers the enemy's; `ducking.js` gets everybody out from under a Sunfall, and every order goes past its `allow`. `opponent.js` lists the other files at its top. How a level plays is numbers in `levels.js`, each explained there; start with those.
     `spin` is Full Spin, the level above Hard: its numbers were bred, not chosen (`docs/bred.md`), and it has temperaments of its own (`tempersOf(level)`).
     Against it the player starts with two extra builders: `help` in `LEVELS`, handed to the world as `extras` (by team) by `main.js`. Games between opponents don't have them.
+  - `src/save/`: saving a game and taking it up again. `freeze.js` turns the world, the opponent and all that hangs on them into bytes and back, `known.js` has the classes and constants a save refers to by name, `game.js` what the page calls
+    (and Node), `shelf.js` keeps them in the browser (IndexedDB). What lasts from one tick to the next in `src/sim/` and `src/ai/` has to be plain data, typed arrays with a buffer each, Maps, Sets or a class in `known.js`: no functions (`Opponent.startAfresh`
+    drops the few there are). After any change to those three folders: `node tools/stamp.mjs`, which writes `stamp.js`, so that saves can tell which version they're from. The `save` checks fail if either was forgotten.
   - `src/render/`: drawing. `terrainPaint.js` stays DOM-free so Node can use it.
     `units.js` is the unit artwork (hull and turret apart), `buildings.js` the building
     artwork, `wrecks.js` wrecks and rubble (baked), their outlines, circles and labels,
@@ -54,7 +57,7 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
     will look like), `ending.js` (the banner when a game ends): all UI state, never in the sim; and `sound.js`
     (synthesized, from the same events; starts on the first click or key).
     - Pages lie over the game (`pages.js`, `pages.css`): `menu.js` the start page, with `demo.js` behind it; `gamePages.js` the
-      game menu and the result; `controls.js` every key and click. A new key goes in there too.
+      game menu and the result; `savesPage.js` the saved games; `controls.js` every key and click. A new key goes in there too.
     - `options.js`: the title (`TITLE`; also `<title>` in `index.html`), the choices, the address and what's remembered.
 - `tools/`: Node scripts, never uploaded.
 
@@ -64,9 +67,9 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
   starts that game straight away; without `seed` it's the start page).
   In the desktop app's browser pane: `preview_start` with name `game`.
 - After any sim change: `node tools/headless.mjs` (exits 1 on failure). It
-  splits into `move`, `combat`, `base`, `t1`, `t2`, `fog`, `rift`, `t3`, `sun`, `wrecks` and `end` (`node tools/headless.mjs base`), which
-  can run side by side: about 30 s together, well over a minute in one go. The last ten are
-  `tools/combat-checks.mjs`, `base-checks.mjs`, `t1-checks.mjs`, `t2-checks.mjs`, `fog-checks.mjs`, `rift-checks.mjs`, `t3-checks.mjs`, `missile-checks.mjs`, `wreck-checks.mjs` and `end-checks.mjs`. After changing a weapon, read its `duel` and
+  splits into `move`, `combat`, `base`, `t1`, `t2`, `fog`, `rift`, `t3`, `sun`, `wrecks`, `end` and `save` (`node tools/headless.mjs base`), which
+  can run side by side: about 30 s together, well over a minute in one go. The last eleven are
+  `tools/combat-checks.mjs`, `base-checks.mjs`, `t1-checks.mjs`, `t2-checks.mjs`, `fog-checks.mjs`, `rift-checks.mjs`, `t3-checks.mjs`, `missile-checks.mjs`, `wreck-checks.mjs`, `end-checks.mjs` and `save-checks.mjs`. After changing a weapon, read its `duel` and
   `rotary` lines, update the table in `DESIGN.md`, and measure `AGAINST` and `EDGE` again (`tools/trials.mjs`, below). After changing `RECLAIM_RATE` or `SALVAGE`, read the `field` line of `wrecks`:
   what a battle leaves, and how long either side of it takes.
 - After a change to the opponent, a weapon or a price: `node tools/headless.mjs ai` (`tools/ai-checks.mjs`) as well. Whole games, a minute
@@ -82,11 +85,11 @@ A browser RTS in plain ES-module JavaScript: no build step, no dependencies.
 - Breeding numbers for the opponent: `node tools/breed.mjs run | read | numbers | test` (at its top, with how it works). `run` goes on where it was after being stopped, and changes some 60 numbers at once;
   `read` says what each is worth; `test --who spin --foe hard --seeds 9001-9060` plays every map twice, once from either side, as some maps favour one side whoever plays it. Its files go in `breeding/`, which git leaves alone.
   Results count only for the rules and map sizes they were played with. Try whatever wins on all sizes, and see how it does in long games by themselves: half the breeding's are over by minute 13.
-- A game somebody played, told minute by minute: `node tools/story.mjs breeding/games/a.json` (at its top, with the line for the console that saves one).
+- A game somebody played, told minute by minute: `node tools/story.mjs breeding/games/a.json` (at its top). The file comes from Download replay, on the page of saved games.
 - See terrain without a browser: `node tools/map-preview.mjs <seed> <size> <outdir>`,
   then read the PNGs.
 - In the pane, `window.UA` exposes `start({ seed, size, foe, start })`, `toStart()`, `game`, `foe` (the opponent), `pause(on)`, `speed(n)`,
-  `frame(ms)` (one frame of the real loop), `alerts`, `tips`, `pages`, `world`, `known` (the world as the player's side knows it), `camera`, `renderer`, `minimap`,
+  `frame(ms)` (one frame of the real loop), `save(id)`, `saves()`, `load(entry)`, `quickSave()`, `replay()`, `alerts`, `tips`, `pages`, `world`, `known` (the world as the player's side knows it), `camera`, `renderer`, `minimap`,
   `selection`, `input`, `sound`, `armed`, `enemyAttack()`, `hold(true)`, `step(n)`, `draw()`, `select(ids)`,
   `order(x, y, queue)`, `screenOf(id)`, `fmathFingerprint()`, and for bases `armBuild(type)`,
   `aim(x, y)`, `place(x, y)`, `make(type, count)`, `armLaunch()` and `launch(x, y, more)` for Sunfalls, `rightClick(x, y)`, `under(x, y)` (what a right-click would do),

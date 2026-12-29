@@ -10,6 +10,7 @@
 //   node tools/headless.mjs sun        only the Sunfall Silo and the Parasol (missile-checks.mjs)
 //   node tools/headless.mjs wrecks     only wrecks: reclaim and salvage (wreck-checks.mjs)
 //   node tools/headless.mjs end        only how a game ends, and what it starts with (end-checks.mjs)
+//   node tools/headless.mjs save       only saving a game and taking it up again (save-checks.mjs)
 //   node tools/headless.mjs move       only the rest: maps, trig, movement, the idle world
 //   node tools/headless.mjs ai         only the computer opponent (ai-checks.mjs): whole games, about a minute with six workers
 // The parts share nothing, so they can run side by side; `ai` is best left to itself.
@@ -35,6 +36,7 @@ import { t3Checks } from './t3-checks.mjs';
 import { missileChecks } from './missile-checks.mjs';
 import { wreckChecks } from './wreck-checks.mjs';
 import { endChecks } from './end-checks.mjs';
+import { saveChecks } from './save-checks.mjs';
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -49,7 +51,7 @@ const finish = () => {
   console.log(failures ? `\n${failures} check(s) FAILED` : '\nall checks passed');
   process.exit(failures ? 1 : 0);
 };
-const PARTS = { combat: combatChecks, base: baseChecks, t1: t1Checks, t2: t2Checks, fog: fogChecks, rift: riftChecks, t3: t3Checks, sun: missileChecks, wrecks: wreckChecks, end: endChecks };
+const PARTS = { combat: combatChecks, base: baseChecks, t1: t1Checks, t2: t2Checks, fog: fogChecks, rift: riftChecks, t3: t3Checks, sun: missileChecks, wrecks: wreckChecks, end: endChecks, save: saveChecks };
 if (process.argv[2] === 'ai') {
   const { aiChecks } = await import('./ai-checks.mjs');
   await aiChecks(check);

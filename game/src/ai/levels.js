@@ -144,7 +144,7 @@ export const TEMPERS = Object.freeze([
  * And Full Spin's own. The first is as it was bred; the others lean another way, but not far. They come out
  * about even with it or a little behind, and with the leanings that TEMPERS have they lost clearly (docs/bred.md).
  */
-const SPINS = Object.freeze([
+export const SPINS = Object.freeze([
   {
     key: 'anvils', raiders: 6, haste: 1, guns: 1, wheels: 0.62, finish: ['giants', 'guns', 'sunfalls'],
     opening: ['solar', 'extractor', 'botYard', 'extractor', 'solar', 'extractor', 'solar', 'motorYard'],

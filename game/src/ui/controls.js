@@ -54,6 +54,7 @@ const KEYS = [
     ['P', 'Pause. You can still look round and give orders'],
     ['[ and ]', 'Slow time down, or speed it up: from ¼× to 3×'],
     ['Esc', 'Cancel, then select nothing, then the menu'],
+    ['Ctrl+S', 'Quick save. The menu has more: Save or load'],
     ['M', 'Sound on or off'],
     ['N', 'New map'],
     ['F1', 'This page'],
