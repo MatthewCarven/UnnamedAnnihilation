@@ -84,7 +84,7 @@ function tallyRow(table, name, mine, theirs) {
   side(theirs, 'theirs');
 }
 
-/** The result. does: { again, newMap, versus(foe), saves, leave, look }. */
+/** The result. does: { again, newMap, versus(foe), saves, leave, look, replay (or null) }. */
 export function resultPage(world, game, does) {
   const { over, tally } = world, how = outcome(over), [title, why] = WORDS[how];
   const page = el('section', `page over result ${how}`);
@@ -104,8 +104,13 @@ export function resultPage(world, game, does) {
   button(go, 'main', 'Again on this map', does.again);
   button(go, '', 'New map', does.newMap);
   if (next) button(go, '', how === 'win' ? `Take on ${next.name}` : `Try ${next.name}`, () => does.versus(next.key), `A new map, against the ${next.name} opponent`);
-  button(go, '', 'Load', does.saves, 'Go back to a saved game, or download a replay of this one');
+  button(go, '', 'Load', does.saves, 'Go back to a saved game');
   button(go, '', 'Start page', does.leave);
   button(go, '', 'Look round', does.look, 'Close this, and see what is left. The Result button brings it back');
+  if (does.replay) {
+    const keep = el('div', 'keep', card);
+    el('p', '', keep, 'Want to keep this game? A replay is a small file with all of it, from first order to last.');
+    button(keep, '', 'Download replay', does.replay);
+  }
   return page;
 }

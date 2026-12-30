@@ -500,3 +500,7 @@ Large map 806928790, with the ten minutes of peace. Saved at 21:36 and 37:55, bo
 - For its next big attack it wanted 68,244 worth of fighters. It had 2,200.
 - It never had more than two turrets. Carousels went for its base from 33:24 on: nearly all of the 49 buildings have gone since, for two of the four.
 - In the end Matthew was short of Alloy and of nothing else: 100 a second since minute 14, with 3,157 Isotope over.
+
+## 2026-12-30 — Download replay on the result
+
+- Matthew won and found no way to keep the game: the button was behind Load, on the page of saved games. It's on the result itself now, on a line of its own. A replay from there has the end in it (`over`).

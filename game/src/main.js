@@ -383,6 +383,7 @@ function giveUp() {
 function openResult(sudden) {
   const page = resultPage(world, game, {
     again: startOver, newMap: () => newMap(), versus: (key) => newMap({ foe: key }), saves: openSaves, leave: toStart, look: () => pages.close(page),
+    replay: foe ? downloadReplay : null,
   });
   pages.open(page, { stops: false, sudden });
 }

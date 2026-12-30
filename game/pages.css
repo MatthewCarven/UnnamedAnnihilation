@@ -328,6 +328,9 @@
 .result.loss .verdict { color: #ffb08e; }
 .result .go { justify-content: center; margin-top: 18px; }
 .result .go button { min-height: 36px; }
+.result .keep { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.result .keep p { margin: 0; color: var(--steel); }
+.result .keep button { min-height: 32px; }
 
 .tally { width: 100%; margin-top: 14px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .tally th { font-weight: 400; color: var(--steel); }

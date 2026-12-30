@@ -6,7 +6,7 @@
 // would say itself isn't heard, so its mind is what it was. The last line says whether it came out the same as the game that was
 // saved. It does only with the rules the game was played by. A large map takes half a minute for ten minutes of play.
 //
-// The file comes from the game: Save or load, and there Download replay; after the end from the result, under Load.
+// The file comes from the game: Save or load, and there Download replay; after the end from the result.
 
 import fs from 'node:fs';
 import { World } from '../game/src/sim/world.js';
