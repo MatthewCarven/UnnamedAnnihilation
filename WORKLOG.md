@@ -504,3 +504,10 @@ Large map 806928790, with the ten minutes of peace. Saved at 21:36 and 37:55, bo
 ## 2026-12-30 — Download replay on the result
 
 - Matthew won and found no way to keep the game: the button was behind Load, on the page of saved games. It's on the result itself now, on a line of its own. A replay from there has the end in it (`over`).
+
+## 2026-12-30 — Full Spin beaten
+
+- Matthew won at 31:30, the first win against Full Spin by a person that we know of. Large map 806928790, played on from the save at 21:36; the whole game is in `breeding/games/`, and comes out the same when it's played over.
+- From the save to the end it took 39 orders: a Crucible, 17 Synthesizers, 5 Fusion Plants and 5 Carousels, and off they went. Lost over the whole game: 76 units and 4 buildings, for 579 and 22.
+- Full Spin's Prime stood at one spot from 21:00 at least until the Carousels were on it, about 31:15. Three of them had it dead at 31:30.
+- There are three ways on from 21:36 now: digging in further (to 37:55), Synthesizers (to 31:26), and straight for the Prime. The last was the quickest by far.
